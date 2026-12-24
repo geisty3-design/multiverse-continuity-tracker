@@ -147,13 +147,13 @@ interface TmdbApiService {
         const val BASE_URL = "https://api.themoviedb.org/"
         const val IMAGE_W500_PREFIX = "https://image.tmdb.org/t/p/w500"
 
-        // Marvel Studios (420), Marvel Entertainment (7505), Marvel Animation (13252)
-        const val MARVEL_COMPANIES_PIPE_QUERY = "420|7505|13252"
+        // Marvel Studios (420), Marvel Entertainment (7505), Marvel Animation (13252), Marvel Television (38679)
+        const val MARVEL_COMPANIES_PIPE_QUERY = "420|7505|13252|38679"
 
         // Marvel Comics keyword (180547)
         const val MARVEL_COMICS_KEYWORD_ID = "180547"
 
-        val TRACKED_MARVEL_COMPANY_IDS = setOf(420, 7505, 13252)
+        val TRACKED_MARVEL_COMPANY_IDS = setOf(420, 7505, 13252, 38679)
 
         fun buildPosterUrl(posterPath: String?): String? =
             posterPath?.takeIf { it.startsWith("/") }?.let { "$IMAGE_W500_PREFIX$it" }

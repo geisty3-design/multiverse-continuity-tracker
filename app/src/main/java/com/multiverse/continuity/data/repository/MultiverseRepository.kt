@@ -52,12 +52,18 @@ class MultiverseRepository(
      */
     suspend fun ensureSeedCatalogLoaded() = withContext(Dispatchers.IO) {
         syncMutex.withLock {
-            val seedItems = seedCatalogLoader.loadBundledSeed()
-            val isFirstInstall = mediaCatalogDao.countCatalogItems() == 0
+            val envelope = seedCatalogLoader.loadBundledSeedEnvelope()
+            val appliedVersion = settingsDataStore.getSnapshot().appliedSeedVersion
+            val isFirstOrUpgradedSeed = mediaCatalogDao.countCatalogItems() == 0 ||
+                envelope.schemaVersion > appliedVersion
+
             mediaCatalogDao.upsertCatalogPreservingPins(
-                items = seedItems,
-                overwriteExistingPlacement = isFirstInstall
+                items = envelope.items,
+                overwriteExistingPlacement = isFirstOrUpgradedSeed
             )
+            if (envelope.schemaVersion > appliedVersion) {
+                settingsDataStore.recordAppliedSeedVersion(envelope.schemaVersion)
+            }
         }
     }
 

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -20,7 +21,8 @@ data class AppSettingsSnapshot(
     val geminiApiKey: String = "",
     val remoteManifestUrl: String = "",
     val lastSyncEpochMs: Long? = null,
-    val lastSyncSummary: String = "Bundled seed catalog ready"
+    val lastSyncSummary: String = "Bundled seed catalog ready",
+    val appliedSeedVersion: Int = 0
 )
 
 class AppSettingsDataStore(private val context: Context) {
@@ -31,7 +33,8 @@ class AppSettingsDataStore(private val context: Context) {
             geminiApiKey = prefs[KEY_GEMINI_API_KEY].orEmpty(),
             remoteManifestUrl = prefs[KEY_REMOTE_MANIFEST_URL].orEmpty(),
             lastSyncEpochMs = prefs[KEY_LAST_SYNC_EPOCH_MS],
-            lastSyncSummary = prefs[KEY_LAST_SYNC_SUMMARY] ?: "Bundled seed catalog ready"
+            lastSyncSummary = prefs[KEY_LAST_SYNC_SUMMARY] ?: "Bundled seed catalog ready",
+            appliedSeedVersion = prefs[KEY_APPLIED_SEED_VERSION] ?: 0
         )
     }
 
@@ -56,11 +59,18 @@ class AppSettingsDataStore(private val context: Context) {
         }
     }
 
+    suspend fun recordAppliedSeedVersion(version: Int) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_APPLIED_SEED_VERSION] = version
+        }
+    }
+
     companion object {
         private val KEY_TMDB_BEARER_TOKEN = stringPreferencesKey("tmdb_bearer_token")
         private val KEY_GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
         private val KEY_REMOTE_MANIFEST_URL = stringPreferencesKey("remote_manifest_url")
         private val KEY_LAST_SYNC_EPOCH_MS = longPreferencesKey("last_sync_epoch_ms")
         private val KEY_LAST_SYNC_SUMMARY = stringPreferencesKey("last_sync_summary")
+        private val KEY_APPLIED_SEED_VERSION = intPreferencesKey("applied_seed_version")
     }
 }

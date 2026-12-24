@@ -17,10 +17,13 @@ class SeedCatalogLoader(
     private val context: Context,
     private val json: Json = Json { ignoreUnknownKeys = true }
 ) {
-    suspend fun loadBundledSeed(): List<MediaCatalogEntity> = withContext(Dispatchers.IO) {
+    suspend fun loadBundledSeedEnvelope(): BundledSeedEnvelopeDto = withContext(Dispatchers.IO) {
         val raw = context.assets.open(SEED_ASSET_PATH).bufferedReader().use { it.readText() }
-        json.decodeFromString<BundledSeedEnvelopeDto>(raw).items
+        json.decodeFromString<BundledSeedEnvelopeDto>(raw)
     }
+
+    suspend fun loadBundledSeed(): List<MediaCatalogEntity> =
+        loadBundledSeedEnvelope().items
 
     companion object {
         const val SEED_ASSET_PATH = "multiverse_seed.json"
