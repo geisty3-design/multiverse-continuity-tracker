@@ -1,0 +1,66 @@
+package com.multiverse.continuity.data.preferences
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "multiverse_tracker_settings"
+)
+
+data class AppSettingsSnapshot(
+    val tmdbReadAccessToken: String = "",
+    val geminiApiKey: String = "",
+    val remoteManifestUrl: String = "",
+    val lastSyncEpochMs: Long? = null,
+    val lastSyncSummary: String = "Bundled seed catalog ready"
+)
+
+class AppSettingsDataStore(private val context: Context) {
+
+    val settingsFlow: Flow<AppSettingsSnapshot> = context.dataStore.data.map { prefs ->
+        AppSettingsSnapshot(
+            tmdbReadAccessToken = prefs[KEY_TMDB_BEARER_TOKEN].orEmpty(),
+            geminiApiKey = prefs[KEY_GEMINI_API_KEY].orEmpty(),
+            remoteManifestUrl = prefs[KEY_REMOTE_MANIFEST_URL].orEmpty(),
+            lastSyncEpochMs = prefs[KEY_LAST_SYNC_EPOCH_MS],
+            lastSyncSummary = prefs[KEY_LAST_SYNC_SUMMARY] ?: "Bundled seed catalog ready"
+        )
+    }
+
+    suspend fun getSnapshot(): AppSettingsSnapshot = settingsFlow.first()
+
+    suspend fun updateCredentials(
+        tmdbReadAccessToken: String,
+        geminiApiKey: String,
+        remoteManifestUrl: String
+    ) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_TMDB_BEARER_TOKEN] = tmdbReadAccessToken.trim()
+            prefs[KEY_GEMINI_API_KEY] = geminiApiKey.trim()
+            prefs[KEY_REMOTE_MANIFEST_URL] = remoteManifestUrl.trim()
+        }
+    }
+
+    suspend fun recordSyncOutcome(epochMs: Long, summary: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_LAST_SYNC_EPOCH_MS] = epochMs
+            prefs[KEY_LAST_SYNC_SUMMARY] = summary
+        }
+    }
+
+    companion object {
+        private val KEY_TMDB_BEARER_TOKEN = stringPreferencesKey("tmdb_bearer_token")
+        private val KEY_GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
+        private val KEY_REMOTE_MANIFEST_URL = stringPreferencesKey("remote_manifest_url")
+        private val KEY_LAST_SYNC_EPOCH_MS = longPreferencesKey("last_sync_epoch_ms")
+        private val KEY_LAST_SYNC_SUMMARY = stringPreferencesKey("last_sync_summary")
+    }
+}

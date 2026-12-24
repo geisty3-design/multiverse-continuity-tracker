@@ -1,0 +1,526 @@
+package com.multiverse.continuity.data.repository
+
+import com.multiverse.continuity.core.model.FractionalSortCalculator
+import com.multiverse.continuity.core.model.MediaType
+import com.multiverse.continuity.core.model.PlacementSource
+import com.multiverse.continuity.data.local.dao.MediaCatalogDao
+import com.multiverse.continuity.data.local.dao.UserWatchStateDao
+import com.multiverse.continuity.data.local.entity.MediaCatalogEntity
+import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
+import com.multiverse.continuity.data.local.entity.UserWatchStateEntity
+import com.multiverse.continuity.data.preferences.AppSettingsDataStore
+import com.multiverse.continuity.data.remote.manifest.RemoteManifestApiService
+import com.multiverse.continuity.data.remote.tmdb.TmdbApiService
+import com.multiverse.continuity.data.remote.tmdb.TmdbMovieDetailDto
+import com.multiverse.continuity.data.remote.tmdb.TmdbSeasonSummaryDto
+import com.multiverse.continuity.data.remote.tmdb.TmdbTvDetailDto
+import com.multiverse.continuity.domain.placement.CompositeTimelinePlacementResolver
+import com.multiverse.continuity.domain.placement.DiscoveredTmdbCandidate
+import com.multiverse.continuity.domain.placement.TimelineAnchorSummary
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+
+data class SyncExecutionReport(
+    val newItemsDiscovered: Int,
+    val existingItemsRefreshed: Int,
+    val manifestOverridesApplied: Int,
+    val summaryMessage: String
+)
+
+class MultiverseRepository(
+    private val mediaCatalogDao: MediaCatalogDao,
+    private val userWatchStateDao: UserWatchStateDao,
+    private val seedCatalogLoader: SeedCatalogLoader,
+    private val settingsDataStore: AppSettingsDataStore,
+    private val tmdbApiService: TmdbApiService,
+    private val remoteManifestApiService: RemoteManifestApiService,
+    private val placementResolver: CompositeTimelinePlacementResolver
+) {
+    private val syncMutex = Mutex()
+
+    val timelineEntriesFlow: Flow<List<TimelineEntryRelation>> =
+        mediaCatalogDao.observeAllTimelineEntries()
+
+    /**
+     * Ensures the bundled `assets/multiverse_seed.json` catalog is loaded on first launch and
+     * merges any newly shipped seed entries on app upgrades without overwriting personal watch
+     * logs or `USER_PINNED` positions.
+     */
+    suspend fun ensureSeedCatalogLoaded() = withContext(Dispatchers.IO) {
+        syncMutex.withLock {
+            val seedItems = seedCatalogLoader.loadBundledSeed()
+            val isFirstInstall = mediaCatalogDao.countCatalogItems() == 0
+            mediaCatalogDao.upsertCatalogPreservingPins(
+                items = seedItems,
+                overwriteExistingPlacement = isFirstInstall
+            )
+        }
+    }
+
+    /**
+     * Runs the full self-updating sync pipeline (invoked by WorkManager and Pull-to-Refresh):
+     *  1. Ensures bundled seed data is present.
+     *  2. Fetches optional Remote Manifest overrides (GitHub raw JSON) if configured.
+     *  3. Queries TMDB v3 `discover/movie` and `discover/tv` for Marvel Studios (420),
+     *     Marvel Entertainment (7505), Marvel Animation (13252), and Marvel Comics keyword (180547).
+     *  4. Detects newly announced films, series, new Disney+ seasons, and release-date shifts.
+     *  5. Runs [CompositeTimelinePlacementResolver] (Manifest -> Gemini -> Heuristic) for new items,
+     *     never overwriting `USER_PINNED` titles or `UserWatchStateEntity`.
+     */
+    suspend fun runFullSync(): Result<SyncExecutionReport> = withContext(Dispatchers.IO) {
+        runCatching {
+            ensureSeedCatalogLoaded()
+
+            syncMutex.withLock {
+                val now = System.currentTimeMillis()
+                val settings = settingsDataStore.getSnapshot()
+                var manifestApplied = 0
+                var newDiscovered = 0
+                var existingRefreshed = 0
+
+                // Step A: Optional remote GitHub raw JSON manifest overrides
+                if (settings.remoteManifestUrl.isNotBlank()) {
+                    val manifestResult = runCatching {
+                        remoteManifestApiService.fetchManifest(settings.remoteManifestUrl)
+                    }
+                    manifestResult.getOrNull()?.let { manifest ->
+                        placementResolver.updateManifestOverrides(manifest.overrides)
+                        for (override in manifest.overrides) {
+                            val existing = mediaCatalogDao.getById(override.tmdbId)
+                            if (existing != null && existing.placementSource != PlacementSource.USER_PINNED) {
+                                mediaCatalogDao.updatePlacementIfNotUserPinned(
+                                    tmdbId = override.tmdbId,
+                                    earthId = override.earthId,
+                                    inUniverseYearStart = override.inUniverseYearStart,
+                                    chronologicalSortKey = override.chronologicalSortKey,
+                                    narrativeMultiverseSortKey = override.narrativeMultiverseSortKey,
+                                    placementSource = PlacementSource.CURATED,
+                                    placementReasoning = override.placementReasoning,
+                                    isPlacementConfirmed = true,
+                                    updatedAtEpochMs = now
+                                )
+                                manifestApplied++
+                            }
+                        }
+                    }
+                } else {
+                    placementResolver.updateManifestOverrides(emptyList())
+                }
+
+                // Step B: TMDB v3 Auto-Discovery
+                val rawToken = settings.tmdbReadAccessToken.trim()
+                if (rawToken.isBlank()) {
+                    val msg = if (manifestApplied > 0) {
+                        "Applied $manifestApplied remote manifest overrides (add TMDB token in Settings for live TMDB discovery)."
+                    } else {
+                        "Seed catalog verified (configure TMDB Read Access Token in Settings for live discovery)."
+                    }
+                    settingsDataStore.recordSyncOutcome(now, msg)
+                    return@withLock SyncExecutionReport(
+                        newItemsDiscovered = 0,
+                        existingItemsRefreshed = 0,
+                        manifestOverridesApplied = manifestApplied,
+                        summaryMessage = msg
+                    )
+                }
+
+                val bearerHeader = if (rawToken.startsWith("Bearer ", ignoreCase = true)) {
+                    rawToken
+                } else {
+                    "Bearer $rawToken"
+                }
+
+                val currentCatalog = mediaCatalogDao.getAllCatalogItemsSnapshot().toMutableList()
+                val existingById = currentCatalog.associateBy { it.tmdbId }.toMutableMap()
+                val existingByNumericMovieId = currentCatalog
+                    .filter { it.mediaType != MediaType.TV && it.rawTmdbNumericId != null }
+                    .associateBy { it.rawTmdbNumericId!! }
+
+                // Discover movies by Marvel companies (420|7505|13252) + Marvel Comics keyword (180547)
+                val discoveredMovieIds = linkedSetOf<Int>()
+                for (page in 1..2) {
+                    tmdbApiService.discoverMovies(
+                        bearerAuth = bearerHeader,
+                        withCompaniesPipeOr = TmdbApiService.MARVEL_COMPANIES_PIPE_QUERY,
+                        page = page
+                    ).results.forEach { discoveredMovieIds.add(it.id) }
+                }
+                tmdbApiService.discoverMovies(
+                    bearerAuth = bearerHeader,
+                    withKeywords = TmdbApiService.MARVEL_COMICS_KEYWORD_ID,
+                    page = 1
+                ).results.forEach { discoveredMovieIds.add(it.id) }
+
+                // Discover TV series by Marvel companies (420|7505|13252) + Marvel Comics keyword (180547)
+                val discoveredTvIds = linkedSetOf<Int>()
+                for (page in 1..2) {
+                    tmdbApiService.discoverTv(
+                        bearerAuth = bearerHeader,
+                        withCompaniesPipeOr = TmdbApiService.MARVEL_COMPANIES_PIPE_QUERY,
+                        page = page
+                    ).results.forEach { discoveredTvIds.add(it.id) }
+                }
+                tmdbApiService.discoverTv(
+                    bearerAuth = bearerHeader,
+                    withKeywords = TmdbApiService.MARVEL_COMICS_KEYWORD_ID,
+                    page = 1
+                ).results.forEach { discoveredTvIds.add(it.id) }
+
+                // Also include tracked multi-season TV series already in the database so new S2/S3/S4 renewals are caught immediately
+                currentCatalog.mapNotNull { it.parentSeriesTmdbId }.forEach { discoveredTvIds.add(it) }
+
+                var batchOffset = 0
+
+                // Process discovered movies (detect brand-new movies & release-date shifts)
+                for (movieId in discoveredMovieIds) {
+                    val detail = runCatching {
+                        tmdbApiService.getMovieDetails(bearerAuth = bearerHeader, movieId = movieId)
+                    }.getOrNull() ?: continue
+
+                    if (!isEligibleMarvelMovie(detail)) continue
+
+                    val matchedExisting = existingByNumericMovieId[movieId]
+                        ?: existingById["movie:$movieId"]
+                        ?: existingById["special:$movieId"]
+                        ?: existingById["short:$movieId"]
+
+                    if (matchedExisting != null) {
+                        val refreshed = refreshExistingFromMovieDetail(matchedExisting, detail, now)
+                        if (refreshed) existingRefreshed++
+                    } else {
+                        val candidate = detail.toDiscoveredCandidate()
+                        val anchors = existingById.values.map(TimelineAnchorSummary::fromEntity)
+                        val placement = placementResolver.resolvePlacement(
+                            candidate = candidate,
+                            anchors = anchors,
+                            batchOffsetIndex = batchOffset++
+                        )
+                        val newEntity = MediaCatalogEntity(
+                            tmdbId = candidate.tmdbId,
+                            mediaType = candidate.mediaType,
+                            title = candidate.title,
+                            posterUrl = candidate.posterUrl,
+                            releaseDate = candidate.releaseDate,
+                            productionStudio = candidate.productionStudio,
+                            earthId = placement.earthId,
+                            inUniverseYearStart = placement.inUniverseYearStart,
+                            chronologicalSortKey = placement.chronologicalSortKey,
+                            narrativeMultiverseSortKey = placement.narrativeMultiverseSortKey,
+                            placementSource = placement.placementSource,
+                            placementReasoning = placement.placementReasoning,
+                            overview = candidate.overview,
+                            rawTmdbNumericId = candidate.rawTmdbNumericId,
+                            collectionId = candidate.collectionId,
+                            isPlacementConfirmed = !placement.placementSource.isAutoPlaced,
+                            lastUpdatedEpochMs = now
+                        )
+                        mediaCatalogDao.upsertCatalogPreservingPins(
+                            items = listOf(newEntity),
+                            overwriteExistingPlacement = false
+                        )
+                        existingById[newEntity.tmdbId] = newEntity
+                        newDiscovered++
+                    }
+                }
+
+                // Process discovered TV series and individual seasons
+                for (seriesId in discoveredTvIds) {
+                    val detail = runCatching {
+                        tmdbApiService.getTvDetails(bearerAuth = bearerHeader, seriesId = seriesId)
+                    }.getOrNull() ?: continue
+
+                    if (!isEligibleMarvelTv(detail)) continue
+
+                    val validSeasons = detail.seasons
+                        .filter { it.seasonNumber >= 1 }
+                        .ifEmpty {
+                            listOf(
+                                TmdbSeasonSummaryDto(
+                                    id = detail.id,
+                                    seasonNumber = 1,
+                                    name = "Season 1",
+                                    overview = detail.overview,
+                                    airDate = detail.firstAirDate,
+                                    posterPath = detail.posterPath,
+                                    episodeCount = 1
+                                )
+                            )
+                        }
+
+                    for (season in validSeasons) {
+                        val seasonKey = "tv:${detail.id}:s${season.seasonNumber}"
+                        val matchedSeason = existingById[seasonKey]
+                        if (matchedSeason != null) {
+                            val refreshed = refreshExistingFromTvSeason(matchedSeason, detail, season, now)
+                            if (refreshed) existingRefreshed++
+                        } else {
+                            val candidate = detail.toSeasonCandidate(
+                                season = season,
+                                totalRegularSeasons = validSeasons.size
+                            )
+                            val anchors = existingById.values.map(TimelineAnchorSummary::fromEntity)
+                            val placement = placementResolver.resolvePlacement(
+                                candidate = candidate,
+                                anchors = anchors,
+                                batchOffsetIndex = batchOffset++
+                            )
+                            val newEntity = MediaCatalogEntity(
+                                tmdbId = candidate.tmdbId,
+                                mediaType = MediaType.TV,
+                                title = candidate.title,
+                                posterUrl = candidate.posterUrl,
+                                releaseDate = candidate.releaseDate,
+                                productionStudio = candidate.productionStudio,
+                                earthId = placement.earthId,
+                                inUniverseYearStart = placement.inUniverseYearStart,
+                                chronologicalSortKey = placement.chronologicalSortKey,
+                                narrativeMultiverseSortKey = placement.narrativeMultiverseSortKey,
+                                placementSource = placement.placementSource,
+                                placementReasoning = placement.placementReasoning,
+                                overview = candidate.overview,
+                                rawTmdbNumericId = detail.id,
+                                parentSeriesTmdbId = detail.id,
+                                seasonNumber = season.seasonNumber,
+                                isPlacementConfirmed = !placement.placementSource.isAutoPlaced,
+                                lastUpdatedEpochMs = now
+                            )
+                            mediaCatalogDao.upsertCatalogPreservingPins(
+                                items = listOf(newEntity),
+                                overwriteExistingPlacement = false
+                            )
+                            existingById[newEntity.tmdbId] = newEntity
+                            newDiscovered++
+                        }
+                    }
+                }
+
+                val summary = buildString {
+                    append("Synced: $newDiscovered new")
+                    append(", $existingRefreshed refreshed")
+                    if (manifestApplied > 0) append(", $manifestApplied manifest overrides")
+                }
+                settingsDataStore.recordSyncOutcome(now, summary)
+
+                SyncExecutionReport(
+                    newItemsDiscovered = newDiscovered,
+                    existingItemsRefreshed = existingRefreshed,
+                    manifestOverridesApplied = manifestApplied,
+                    summaryMessage = summary
+                )
+            }
+        }
+    }
+
+    suspend fun toggleWatched(tmdbId: String, watched: Boolean) {
+        userWatchStateDao.toggleWatched(
+            tmdbId = tmdbId,
+            watched = watched,
+            todayIsoDate = LocalDate.now().toString()
+        )
+    }
+
+    suspend fun saveUserWatchState(watchState: UserWatchStateEntity) {
+        userWatchStateDao.upsertWatchState(watchState)
+    }
+
+    suspend fun confirmAutoPlacement(tmdbId: String) {
+        mediaCatalogDao.confirmAutoPlacement(
+            tmdbId = tmdbId,
+            updatedAtEpochMs = System.currentTimeMillis()
+        )
+    }
+
+    /**
+     * Persists a drag-to-reorder fractional sort key between [neighborBeforeKey] and [neighborAfterKey],
+     * marking the catalog entry `USER_PINNED` and saving `customSortOverrideKey` on [UserWatchStateEntity].
+     */
+    suspend fun pinItemBetweenNeighbors(
+        tmdbId: String,
+        neighborBeforeKey: Double?,
+        neighborAfterKey: Double?,
+        neighborBeforeTitle: String?,
+        neighborAfterTitle: String?
+    ) {
+        val fractionalKey = FractionalSortCalculator.between(neighborBeforeKey, neighborAfterKey)
+        val existing = mediaCatalogDao.getById(tmdbId)
+        val chronoKey = existing?.chronologicalSortKey ?: fractionalKey
+        val reason = when {
+            neighborBeforeTitle != null && neighborAfterTitle != null ->
+                "User-pinned between \"$neighborBeforeTitle\" and \"$neighborAfterTitle\" (key ${"%.4f".format(fractionalKey)})."
+            neighborBeforeTitle != null ->
+                "User-pinned directly after \"$neighborBeforeTitle\" (key ${"%.4f".format(fractionalKey)})."
+            neighborAfterTitle != null ->
+                "User-pinned directly before \"$neighborAfterTitle\" (key ${"%.4f".format(fractionalKey)})."
+            else ->
+                "User-pinned custom timeline order (key ${"%.4f".format(fractionalKey)})."
+        }
+
+        mediaCatalogDao.pinCustomPlacement(
+            tmdbId = tmdbId,
+            newChronologicalKey = chronoKey,
+            newNarrativeKey = fractionalKey,
+            pinReason = reason,
+            updatedAtEpochMs = System.currentTimeMillis()
+        )
+        userWatchStateDao.updateSortOverrideKey(tmdbId = tmdbId, overrideKey = fractionalKey)
+    }
+
+    suspend fun clearUserPin(tmdbId: String) {
+        userWatchStateDao.updateSortOverrideKey(tmdbId = tmdbId, overrideKey = null)
+        val seedMatch = seedCatalogLoader.loadBundledSeed().firstOrNull { it.tmdbId == tmdbId }
+        if (seedMatch != null) {
+            mediaCatalogDao.pinCustomPlacement(
+                tmdbId = tmdbId,
+                newChronologicalKey = seedMatch.chronologicalSortKey,
+                newNarrativeKey = seedMatch.narrativeMultiverseSortKey,
+                pinReason = seedMatch.placementReasoning,
+                updatedAtEpochMs = System.currentTimeMillis()
+            )
+            mediaCatalogDao.updatePlacementIfNotUserPinned(
+                tmdbId = tmdbId,
+                earthId = seedMatch.earthId,
+                inUniverseYearStart = seedMatch.inUniverseYearStart,
+                chronologicalSortKey = seedMatch.chronologicalSortKey,
+                narrativeMultiverseSortKey = seedMatch.narrativeMultiverseSortKey,
+                placementSource = PlacementSource.CURATED,
+                placementReasoning = seedMatch.placementReasoning,
+                isPlacementConfirmed = true,
+                updatedAtEpochMs = System.currentTimeMillis()
+            )
+        }
+    }
+
+    private suspend fun refreshExistingFromMovieDetail(
+        existing: MediaCatalogEntity,
+        detail: TmdbMovieDetailDto,
+        now: Long
+    ): Boolean {
+        val freshPoster = TmdbApiService.buildPosterUrl(detail.posterPath) ?: existing.posterUrl
+        val freshRelease = detail.releaseDate?.takeIf { it.isNotBlank() } ?: existing.releaseDate
+        val studio = detail.productionCompanies.joinToString(" / ") { it.name }.ifBlank { existing.productionStudio }
+        val changed = freshPoster != existing.posterUrl ||
+            freshRelease != existing.releaseDate ||
+            detail.title != existing.title
+
+        mediaCatalogDao.updateDescriptiveMetadataOnly(
+            tmdbId = existing.tmdbId,
+            title = detail.title.ifBlank { existing.title },
+            posterUrl = freshPoster,
+            releaseDate = freshRelease,
+            productionStudio = studio,
+            overview = detail.overview.ifBlank { existing.overview },
+            rawTmdbNumericId = detail.id,
+            parentSeriesTmdbId = null,
+            seasonNumber = null,
+            collectionId = detail.belongsToCollection?.id ?: existing.collectionId,
+            updatedAtEpochMs = now
+        )
+        return changed
+    }
+
+    private suspend fun refreshExistingFromTvSeason(
+        existing: MediaCatalogEntity,
+        detail: TmdbTvDetailDto,
+        season: TmdbSeasonSummaryDto,
+        now: Long
+    ): Boolean {
+        val freshPoster = TmdbApiService.buildPosterUrl(season.posterPath ?: detail.posterPath) ?: existing.posterUrl
+        val freshAirDate = season.airDate?.takeIf { it.isNotBlank() }
+            ?: detail.firstAirDate?.takeIf { it.isNotBlank() }
+            ?: existing.releaseDate
+        val studio = detail.productionCompanies.joinToString(" / ") { it.name }.ifBlank { existing.productionStudio }
+        val changed = freshPoster != existing.posterUrl || freshAirDate != existing.releaseDate
+
+        mediaCatalogDao.updateDescriptiveMetadataOnly(
+            tmdbId = existing.tmdbId,
+            title = existing.title,
+            posterUrl = freshPoster,
+            releaseDate = freshAirDate,
+            productionStudio = studio,
+            overview = season.overview.ifBlank { detail.overview.ifBlank { existing.overview } },
+            rawTmdbNumericId = detail.id,
+            parentSeriesTmdbId = detail.id,
+            seasonNumber = season.seasonNumber,
+            collectionId = existing.collectionId,
+            updatedAtEpochMs = now
+        )
+        return changed
+    }
+
+    private fun isEligibleMarvelMovie(detail: TmdbMovieDetailDto): Boolean {
+        val companyIds = detail.productionCompanies.map { it.id }.toSet()
+        if (companyIds.intersect(TmdbApiService.TRACKED_MARVEL_COMPANY_IDS).isNotEmpty()) return true
+        val companyText = detail.productionCompanies.joinToString(" ") { it.name }.lowercase()
+        return companyText.contains("marvel") || companyText.contains("columbia") || companyText.contains("20th century")
+    }
+
+    private fun isEligibleMarvelTv(detail: TmdbTvDetailDto): Boolean {
+        val companyIds = detail.productionCompanies.map { it.id }.toSet()
+        if (companyIds.intersect(TmdbApiService.TRACKED_MARVEL_COMPANY_IDS).isNotEmpty()) return true
+        val companyText = detail.productionCompanies.joinToString(" ") { it.name }.lowercase()
+        return companyText.contains("marvel")
+    }
+
+    private fun TmdbMovieDetailDto.toDiscoveredCandidate(): DiscoveredTmdbCandidate {
+        val inferredType = when {
+            runtime != null && runtime in 1..25 -> MediaType.SHORT
+            runtime != null && runtime in 26..65 &&
+                (title.contains("special", ignoreCase = true) || overview.contains("special presentation", ignoreCase = true)) ->
+                MediaType.SPECIAL
+            else -> MediaType.MOVIE
+        }
+        val prefix = when (inferredType) {
+            MediaType.SHORT -> "short"
+            MediaType.SPECIAL -> "special"
+            else -> "movie"
+        }
+        return DiscoveredTmdbCandidate(
+            tmdbId = "$prefix:$id",
+            rawTmdbNumericId = id,
+            mediaType = inferredType,
+            title = title,
+            overview = overview,
+            posterUrl = TmdbApiService.buildPosterUrl(posterPath),
+            releaseDate = releaseDate?.takeIf { it.isNotBlank() },
+            productionStudio = productionCompanies.joinToString(" / ") { it.name }.ifBlank { "Marvel Studios" },
+            companyIds = productionCompanies.map { it.id },
+            topCast = credits?.cast?.take(8)?.map {
+                if (!it.character.isNullOrBlank()) "${it.name} (${it.character})" else it.name
+            }.orEmpty(),
+            collectionId = belongsToCollection?.id,
+            collectionName = belongsToCollection?.name
+        )
+    }
+
+    private fun TmdbTvDetailDto.toSeasonCandidate(
+        season: TmdbSeasonSummaryDto,
+        totalRegularSeasons: Int
+    ): DiscoveredTmdbCandidate {
+        val formattedTitle = if (totalRegularSeasons > 1 || season.seasonNumber > 1) {
+            "$name (Season ${season.seasonNumber})"
+        } else {
+            name
+        }
+        return DiscoveredTmdbCandidate(
+            tmdbId = "tv:$id:s${season.seasonNumber}",
+            rawTmdbNumericId = id,
+            mediaType = MediaType.TV,
+            title = formattedTitle,
+            overview = season.overview.ifBlank { overview },
+            posterUrl = TmdbApiService.buildPosterUrl(season.posterPath ?: posterPath),
+            releaseDate = (season.airDate ?: firstAirDate)?.takeIf { it.isNotBlank() },
+            productionStudio = productionCompanies.joinToString(" / ") { it.name }.ifBlank { "Marvel Studios" },
+            companyIds = productionCompanies.map { it.id },
+            topCast = credits?.cast?.take(8)?.map {
+                if (!it.character.isNullOrBlank()) "${it.name} (${it.character})" else it.name
+            }.orEmpty(),
+            parentSeriesTmdbId = id,
+            parentSeriesTitle = name,
+            seasonNumber = season.seasonNumber
+        )
+    }
+}

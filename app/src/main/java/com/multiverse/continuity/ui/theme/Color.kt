@@ -1,0 +1,29 @@
+package com.multiverse.continuity.ui.theme
+
+import androidx.compose.ui.graphics.Color
+import com.multiverse.continuity.core.model.EarthId
+
+val CosmicBackground = Color(0xFF0B0E17)
+val CosmicSurface = Color(0xFF131826)
+val CosmicSurfaceContainer = Color(0xFF1B2235)
+val CosmicSurfaceBright = Color(0xFF252E47)
+
+val YggdrasilEmerald = Color(0xFF5EEAD4)
+val YggdrasilOnPrimary = Color(0xFF003731)
+val YggdrasilPrimaryContainer = Color(0xFF005048)
+
+val QuantumViolet = Color(0xFFC4B5FD)
+val QuantumSecondaryContainer = Color(0xFF362C5E)
+
+val SacredAmber = Color(0xFFFBBF24)
+val SacredTertiaryContainer = Color(0xFF543C00)
+
+fun EarthId.badgeColor(): Color = when (this) {
+    EarthId.EARTH_616 -> Color(0xFF38BDF8)      // Sacred Timeline Sky Blue
+    EarthId.EARTH_10005 -> Color(0xFFFACC15)    // X-Men / Wolverine Gold
+    EarthId.EARTH_96283 -> Color(0xFFF87171)    // Raimi Crimson
+    EarthId.EARTH_120703 -> Color(0xFF60A5FA)   // Webb Electric Blue
+    EarthId.SPIDER_VERSE -> Color(0xFFF472B6)   // Spider-Verse Neon Magenta
+    EarthId.TVA_VOID -> Color(0xFFFB923C)       // TVA TemPad Amber-Orange
+    EarthId.ALTERNATE -> Color(0xFFA78BFA)      // Branched Reality Violet
+}
