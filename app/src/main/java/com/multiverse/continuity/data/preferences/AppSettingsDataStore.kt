@@ -20,10 +20,15 @@ data class AppSettingsSnapshot(
     val tmdbReadAccessToken: String = "",
     val geminiApiKey: String = "",
     val remoteManifestUrl: String = "",
+    val githubUpdateRepo: String = DEFAULT_GITHUB_REPO,
     val lastSyncEpochMs: Long? = null,
     val lastSyncSummary: String = "Bundled seed catalog ready",
     val appliedSeedVersion: Int = 0
-)
+) {
+    companion object {
+        const val DEFAULT_GITHUB_REPO = "geisty3-design/multiverse-continuity-tracker"
+    }
+}
 
 class AppSettingsDataStore(private val context: Context) {
 
@@ -32,6 +37,9 @@ class AppSettingsDataStore(private val context: Context) {
             tmdbReadAccessToken = prefs[KEY_TMDB_BEARER_TOKEN].orEmpty(),
             geminiApiKey = prefs[KEY_GEMINI_API_KEY].orEmpty(),
             remoteManifestUrl = prefs[KEY_REMOTE_MANIFEST_URL].orEmpty(),
+            githubUpdateRepo = prefs[KEY_GITHUB_UPDATE_REPO]
+                ?.takeIf { it.isNotBlank() }
+                ?: AppSettingsSnapshot.DEFAULT_GITHUB_REPO,
             lastSyncEpochMs = prefs[KEY_LAST_SYNC_EPOCH_MS],
             lastSyncSummary = prefs[KEY_LAST_SYNC_SUMMARY] ?: "Bundled seed catalog ready",
             appliedSeedVersion = prefs[KEY_APPLIED_SEED_VERSION] ?: 0
@@ -43,12 +51,15 @@ class AppSettingsDataStore(private val context: Context) {
     suspend fun updateCredentials(
         tmdbReadAccessToken: String,
         geminiApiKey: String,
-        remoteManifestUrl: String
+        remoteManifestUrl: String,
+        githubUpdateRepo: String = AppSettingsSnapshot.DEFAULT_GITHUB_REPO
     ) {
         context.dataStore.edit { prefs ->
             prefs[KEY_TMDB_BEARER_TOKEN] = tmdbReadAccessToken.trim()
             prefs[KEY_GEMINI_API_KEY] = geminiApiKey.trim()
             prefs[KEY_REMOTE_MANIFEST_URL] = remoteManifestUrl.trim()
+            prefs[KEY_GITHUB_UPDATE_REPO] = githubUpdateRepo.trim()
+                .ifBlank { AppSettingsSnapshot.DEFAULT_GITHUB_REPO }
         }
     }
 
@@ -69,6 +80,7 @@ class AppSettingsDataStore(private val context: Context) {
         private val KEY_TMDB_BEARER_TOKEN = stringPreferencesKey("tmdb_bearer_token")
         private val KEY_GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
         private val KEY_REMOTE_MANIFEST_URL = stringPreferencesKey("remote_manifest_url")
+        private val KEY_GITHUB_UPDATE_REPO = stringPreferencesKey("github_update_repo")
         private val KEY_LAST_SYNC_EPOCH_MS = longPreferencesKey("last_sync_epoch_ms")
         private val KEY_LAST_SYNC_SUMMARY = stringPreferencesKey("last_sync_summary")
         private val KEY_APPLIED_SEED_VERSION = intPreferencesKey("applied_seed_version")

@@ -218,6 +218,33 @@ fun TimelineScreen(
                     }
                 }
 
+                state.availableAppUpdateTag?.let { newTag ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "App update $newTag is available on GitHub Releases",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = onNavigateToSettings) {
+                                Text("Update", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
                 state.statusBannerMessage?.let { banner ->
                     Surface(
                         color = MaterialTheme.colorScheme.secondaryContainer,

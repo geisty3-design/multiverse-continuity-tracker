@@ -14,15 +14,36 @@ android {
         applicationId = "com.multiverse.continuity"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 10300
+        versionName = "1.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH") ?: ""
+    val keystoreFile = if (keystorePath.isNotBlank()) file(keystorePath) else file("nonexistent.jks")
+    val keystorePass = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: ""
+    val keyAliasVal = System.getenv("ANDROID_KEY_ALIAS") ?: "geist-key"
+
+    signingConfigs {
+        create("release") {
+            if (keystoreFile.exists()) {
+                storeFile = keystoreFile
+                storePassword = keystorePass
+                keyAlias = keyAliasVal
+                keyPassword = keystorePass
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = if (keystoreFile.exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

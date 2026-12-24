@@ -5,22 +5,37 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.multiverse.continuity.BuildConfig
 import com.multiverse.continuity.data.preferences.AppSettingsDataStore
 import com.multiverse.continuity.data.preferences.AppSettingsSnapshot
 import com.multiverse.continuity.data.repository.MultiverseRepository
 import com.multiverse.continuity.data.repository.WatchStateBackupManager
 import com.multiverse.continuity.sync.SyncScheduler
+import com.multiverse.continuity.update.AppUpdater
+import com.multiverse.continuity.update.InstallPromptOutcome
+import com.multiverse.continuity.update.ReleaseUpdateInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.io.File
+
+data class AppUpdateUiState(
+    val isCheckingRelease: Boolean = false,
+    val isDownloadingApk: Boolean = false,
+    val downloadProgressPercent: Int = 0,
+    val latestRelease: ReleaseUpdateInfo? = null,
+    val cachedReadyApkPath: String? = null,
+    val updateStatusMessage: String? = null
+)
 
 data class SettingsUiState(
     val savedSettings: AppSettingsSnapshot = AppSettingsSnapshot(),
     val isSyncRunning: Boolean = false,
-    val feedbackMessage: String? = null
+    val feedbackMessage: String? = null,
+    val appUpdate: AppUpdateUiState = AppUpdateUiState()
 )
 
 class SettingsViewModel(
@@ -32,16 +47,19 @@ class SettingsViewModel(
 
     private val isSyncRunning = MutableStateFlow(false)
     private val feedbackMessage = MutableStateFlow<String?>(null)
+    private val appUpdateState = MutableStateFlow(AppUpdateUiState())
 
     val uiState: StateFlow<SettingsUiState> = combine(
         settingsDataStore.settingsFlow,
         isSyncRunning,
-        feedbackMessage
-    ) { settings, syncing, message ->
+        feedbackMessage,
+        appUpdateState
+    ) { settings, syncing, message, updateState ->
         SettingsUiState(
             savedSettings = settings,
             isSyncRunning = syncing,
-            feedbackMessage = message
+            feedbackMessage = message,
+            appUpdate = updateState
         )
     }.stateIn(
         scope = viewModelScope,
@@ -49,25 +67,152 @@ class SettingsViewModel(
         initialValue = SettingsUiState()
     )
 
+    init {
+        viewModelScope.launch {
+            val repoSlug = settingsDataStore.getSnapshot().githubUpdateRepo
+            checkForAppUpdate(repoSlug, silentIfNoReleaseYet = true)
+        }
+    }
+
     fun saveSettings(
         tmdbToken: String,
         geminiKey: String,
-        manifestUrl: String
+        manifestUrl: String,
+        githubRepo: String
     ) {
         viewModelScope.launch {
             settingsDataStore.updateCredentials(
                 tmdbReadAccessToken = tmdbToken,
                 geminiApiKey = geminiKey,
-                remoteManifestUrl = manifestUrl
+                remoteManifestUrl = manifestUrl,
+                githubUpdateRepo = githubRepo
             )
-            feedbackMessage.value = "API keys and manifest preferences saved."
+            feedbackMessage.value = "Settings saved."
+        }
+    }
+
+    fun checkForAppUpdate(
+        githubRepoDraft: String,
+        silentIfNoReleaseYet: Boolean = false
+    ) {
+        if (appUpdateState.value.isCheckingRelease || appUpdateState.value.isDownloadingApk) return
+        viewModelScope.launch {
+            appUpdateState.value = appUpdateState.value.copy(
+                isCheckingRelease = true,
+                updateStatusMessage = "Checking GitHub Releases..."
+            )
+            val currentSettings = settingsDataStore.getSnapshot()
+            if (githubRepoDraft.isNotBlank() && githubRepoDraft.trim() != currentSettings.githubUpdateRepo) {
+                settingsDataStore.updateCredentials(
+                    tmdbReadAccessToken = currentSettings.tmdbReadAccessToken,
+                    geminiApiKey = currentSettings.geminiApiKey,
+                    remoteManifestUrl = currentSettings.remoteManifestUrl,
+                    githubUpdateRepo = githubRepoDraft
+                )
+            }
+
+            val result = AppUpdater.checkLatestRelease(
+                repoSlug = githubRepoDraft.ifBlank { AppUpdater.DEFAULT_GITHUB_REPO },
+                currentVersion = BuildConfig.VERSION_NAME
+            )
+            result.fold(
+                onSuccess = { info ->
+                    val msg = when {
+                        info.isNewer && info.apkDownloadUrl.isNotBlank() ->
+                            "New update ${info.tagName} is ready to download and install!"
+                        info.isNewer ->
+                            "Release ${info.tagName} found on GitHub (no .apk asset attached yet)."
+                        else ->
+                            "You're on the latest version (v${BuildConfig.VERSION_NAME} • Latest release: ${info.tagName})."
+                    }
+                    appUpdateState.value = appUpdateState.value.copy(
+                        isCheckingRelease = false,
+                        latestRelease = info,
+                        updateStatusMessage = msg
+                    )
+                },
+                onFailure = { err ->
+                    appUpdateState.value = appUpdateState.value.copy(
+                        isCheckingRelease = false,
+                        updateStatusMessage = if (silentIfNoReleaseYet) {
+                            "Installed v${BuildConfig.VERSION_NAME} • Tap Check for Update anytime."
+                        } else {
+                            err.localizedMessage ?: "Unable to check GitHub Releases."
+                        }
+                    )
+                }
+            )
+        }
+    }
+
+    fun downloadAndInstallLatestApk() {
+        val release = appUpdateState.value.latestRelease ?: return
+        if (appUpdateState.value.isDownloadingApk) return
+        if (release.apkDownloadUrl.isBlank()) {
+            feedbackMessage.value = "Release ${release.tagName} has no .apk asset attached."
+            return
+        }
+
+        viewModelScope.launch {
+            appUpdateState.value = appUpdateState.value.copy(
+                isDownloadingApk = true,
+                downloadProgressPercent = 0,
+                updateStatusMessage = "Downloading ${release.tagName} APK..."
+            )
+            val result = AppUpdater.downloadApkToCache(
+                context = appContext,
+                downloadUrl = release.apkDownloadUrl,
+                onProgress = { pct ->
+                    appUpdateState.value = appUpdateState.value.copy(
+                        downloadProgressPercent = pct
+                    )
+                }
+            )
+            result.fold(
+                onSuccess = { apkFile ->
+                    val outcome = AppUpdater.promptInstallApk(appContext, apkFile)
+                    val postMsg = when (outcome) {
+                        InstallPromptOutcome.LAUNCHED_INSTALLER ->
+                            "Launching Android package installer for ${release.tagName}..."
+                        InstallPromptOutcome.REQUESTED_UNKNOWN_SOURCES_PERMISSION ->
+                            "Grant 'Allow from this source', then tap 'Install Downloaded APK' below."
+                    }
+                    appUpdateState.value = appUpdateState.value.copy(
+                        isDownloadingApk = false,
+                        downloadProgressPercent = 100,
+                        cachedReadyApkPath = apkFile.absolutePath,
+                        updateStatusMessage = postMsg
+                    )
+                },
+                onFailure = { err ->
+                    appUpdateState.value = appUpdateState.value.copy(
+                        isDownloadingApk = false,
+                        updateStatusMessage = "Download failed: ${err.localizedMessage}"
+                    )
+                }
+            )
+        }
+    }
+
+    fun installCachedApk() {
+        val path = appUpdateState.value.cachedReadyApkPath ?: return
+        val file = File(path)
+        if (!file.exists()) {
+            feedbackMessage.value = "Cached APK expired; tap Download & Install Update again."
+            appUpdateState.value = appUpdateState.value.copy(cachedReadyApkPath = null)
+            return
+        }
+        val outcome = AppUpdater.promptInstallApk(appContext, file)
+        if (outcome == InstallPromptOutcome.REQUESTED_UNKNOWN_SOURCES_PERMISSION) {
+            feedbackMessage.value = "Please enable 'Install unknown apps' for Multiverse Continuity Tracker first."
         }
     }
 
     fun triggerSyncNow(
         tmdbTokenDraft: String,
         geminiKeyDraft: String,
-        manifestUrlDraft: String
+        manifestUrlDraft: String,
+        githubRepoDraft: String
     ) {
         if (isSyncRunning.value) return
         viewModelScope.launch {
@@ -75,9 +220,9 @@ class SettingsViewModel(
             settingsDataStore.updateCredentials(
                 tmdbReadAccessToken = tmdbTokenDraft,
                 geminiApiKey = geminiKeyDraft,
-                remoteManifestUrl = manifestUrlDraft
+                remoteManifestUrl = manifestUrlDraft,
+                githubUpdateRepo = githubRepoDraft
             )
-            // Schedule background WorkManager job and run foreground sync for instant UI feedback
             SyncScheduler.enqueueImmediateSync(appContext)
             val result = repository.runFullSync()
             feedbackMessage.value = result.fold(

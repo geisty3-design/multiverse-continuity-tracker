@@ -40,7 +40,10 @@ private fun MultiverseTrackerNavHost(container: AppContainer) {
     ) {
         composable("timeline") {
             val timelineViewModel: TimelineViewModel = viewModel(
-                factory = TimelineViewModel.Factory(container.repository)
+                factory = TimelineViewModel.Factory(
+                    repository = container.repository,
+                    githubUpdateRepoProvider = { container.settingsDataStore.getSnapshot().githubUpdateRepo }
+                )
             )
             TimelineScreen(
                 viewModel = timelineViewModel,

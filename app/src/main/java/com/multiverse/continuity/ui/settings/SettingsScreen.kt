@@ -20,7 +20,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.InstallMobile
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -31,12 +34,14 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -53,6 +58,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.multiverse.continuity.BuildConfig
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -75,6 +81,9 @@ fun SettingsScreen(
     }
     var manifestUrl by rememberSaveable(state.savedSettings.remoteManifestUrl) {
         mutableStateOf(state.savedSettings.remoteManifestUrl)
+    }
+    var githubRepo by rememberSaveable(state.savedSettings.githubUpdateRepo) {
+        mutableStateOf(state.savedSettings.githubUpdateRepo)
     }
 
     var showTmdbToken by remember { mutableStateOf(false) }
@@ -104,7 +113,7 @@ fun SettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Sync & Backup Settings", fontWeight = FontWeight.Bold) },
+                title = { Text("Sync, Updates & Backup", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -122,6 +131,170 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // In-App GitHub Releases Auto-Updater Card
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.SystemUpdate,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "In-App Auto-Updater",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = "v${BuildConfig.VERSION_NAME}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Checks GitHub Releases for new MultiverseContinuityTracker.apk builds and installs updates directly in-place without touching your Room watch logs.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    OutlinedTextField(
+                        value = githubRepo,
+                        onValueChange = { githubRepo = it },
+                        label = { Text("GitHub Releases Repository (owner/repo)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    state.appUpdate.updateStatusMessage?.let { status ->
+                        Text(
+                            text = status,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (state.appUpdate.latestRelease?.isNewer == true) {
+                                MaterialTheme.colorScheme.tertiary
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
+                    state.appUpdate.latestRelease?.let { rel ->
+                        if (rel.isNewer && rel.releaseNotes.isNotBlank()) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Text(
+                                        text = "What's New in ${rel.tagName}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = rel.releaseNotes,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (state.appUpdate.isDownloadingApk) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            LinearProgressIndicator(
+                                progress = {
+                                    (state.appUpdate.downloadProgressPercent / 100f).coerceIn(0f, 1f)
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(
+                                text = "Downloading APK... ${state.appUpdate.downloadProgressPercent}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { viewModel.checkForAppUpdate(githubRepo) },
+                            enabled = !state.appUpdate.isCheckingRelease && !state.appUpdate.isDownloadingApk,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (state.appUpdate.isCheckingRelease) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Checking...")
+                            } else {
+                                Icon(Icons.Default.Refresh, contentDescription = null)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Check Update")
+                            }
+                        }
+
+                        val latest = state.appUpdate.latestRelease
+                        if (latest != null && latest.apkDownloadUrl.isNotBlank()) {
+                            Button(
+                                onClick = { viewModel.downloadAndInstallLatestApk() },
+                                enabled = !state.appUpdate.isDownloadingApk,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Default.InstallMobile, contentDescription = null)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    if (latest.isNewer) "Update (${latest.tagName})"
+                                    else "Reinstall ${latest.tagName}"
+                                )
+                            }
+                        }
+                    }
+
+                    if (state.appUpdate.cachedReadyApkPath != null && !state.appUpdate.isDownloadingApk) {
+                        Button(
+                            onClick = { viewModel.installCachedApk() },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.InstallMobile, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Install Downloaded APK")
+                        }
+                    }
+                }
+            }
+
             // API Configuration Card
             Card(
                 shape = RoundedCornerShape(16.dp),
@@ -140,7 +313,7 @@ fun SettingsScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "TMDB v3 queries Marvel Studios (420), Marvel Entertainment (7505), Marvel Animation (13252), and Marvel Comics (180547). Gemini uses structured JSON output to place newly announced projects.",
+                        text = "TMDB v3 queries Marvel Studios (420), Marvel Entertainment (7505), Marvel Animation (13252), Marvel Television (38679), and Marvel Comics (180547). Gemini uses structured JSON output to place newly announced projects.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -211,14 +384,15 @@ fun SettingsScreen(
                             viewModel.saveSettings(
                                 tmdbToken = tmdbToken,
                                 geminiKey = geminiKey,
-                                manifestUrl = manifestUrl
+                                manifestUrl = manifestUrl,
+                                githubRepo = githubRepo
                             )
                         },
                         modifier = Modifier.align(Alignment.End)
                     ) {
                         Icon(Icons.Default.Save, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Save Credentials")
+                        Text("Save Settings")
                     }
                 }
             }
@@ -236,7 +410,7 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Self-Updating Sync Pipeline",
+                        text = "Self-Updating Catalog Sync Pipeline",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -261,7 +435,8 @@ fun SettingsScreen(
                             viewModel.triggerSyncNow(
                                 tmdbTokenDraft = tmdbToken,
                                 geminiKeyDraft = geminiKey,
-                                manifestUrlDraft = manifestUrl
+                                manifestUrlDraft = manifestUrl,
+                                githubRepoDraft = githubRepo
                             )
                         },
                         enabled = !state.isSyncRunning,

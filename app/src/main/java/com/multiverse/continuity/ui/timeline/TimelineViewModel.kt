@@ -3,11 +3,13 @@ package com.multiverse.continuity.ui.timeline
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.multiverse.continuity.BuildConfig
 import com.multiverse.continuity.core.model.EarthId
 import com.multiverse.continuity.core.model.TimelineViewMode
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
 import com.multiverse.continuity.data.local.entity.UserWatchStateEntity
 import com.multiverse.continuity.data.repository.MultiverseRepository
+import com.multiverse.continuity.update.AppUpdater
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +30,7 @@ data class TimelineUiState(
     val searchQuery: String = "",
     val isRefreshing: Boolean = false,
     val statusBannerMessage: String? = null,
+    val availableAppUpdateTag: String? = null,
     val orderedEntries: List<TimelineEntryRelation> = emptyList(),
     val groupedByEarth: Map<EarthId, List<TimelineEntryRelation>> = emptyMap(),
     val totalCatalogCount: Int = 0,
@@ -41,7 +44,8 @@ data class TimelineUiState(
 }
 
 class TimelineViewModel(
-    private val repository: MultiverseRepository
+    private val repository: MultiverseRepository,
+    private val githubUpdateRepoProvider: suspend () -> String = { AppUpdater.DEFAULT_GITHUB_REPO }
 ) : ViewModel() {
 
     private val selectedViewMode = MutableStateFlow(TimelineViewMode.NARRATIVE_MULTIVERSE)
@@ -49,14 +53,32 @@ class TimelineViewModel(
     private val searchQuery = MutableStateFlow("")
     private val isRefreshing = MutableStateFlow(false)
     private val statusBanner = MutableStateFlow<String?>(null)
+    private val availableUpdateTag = MutableStateFlow<String?>(null)
+
+    init {
+        viewModelScope.launch {
+            val repoSlug = runCatching { githubUpdateRepoProvider() }
+                .getOrDefault(AppUpdater.DEFAULT_GITHUB_REPO)
+            AppUpdater.checkLatestRelease(
+                repoSlug = repoSlug,
+                currentVersion = BuildConfig.VERSION_NAME
+            ).getOrNull()?.let { release ->
+                if (release.isNewer && release.apkDownloadUrl.isNotBlank()) {
+                    availableUpdateTag.value = release.tagName
+                }
+            }
+        }
+    }
 
     val uiState: StateFlow<TimelineUiState> = combine(
         repository.timelineEntriesFlow,
         selectedViewMode,
         selectedFilterMode,
         searchQuery,
-        combine(isRefreshing, statusBanner) { refreshing, banner -> refreshing to banner }
-    ) { allEntries, mode, filter, query, (refreshing, banner) ->
+        combine(isRefreshing, statusBanner, availableUpdateTag) { refreshing, banner, updateTag ->
+            Triple(refreshing, banner, updateTag)
+        }
+    ) { allEntries, mode, filter, query, (refreshing, banner, updateTag) ->
         val filtered = allEntries.filter { entry ->
             val matchesFilter = when (filter) {
                 QuickFilterMode.ALL -> true
@@ -91,6 +113,7 @@ class TimelineViewModel(
             searchQuery = query,
             isRefreshing = refreshing,
             statusBannerMessage = banner,
+            availableAppUpdateTag = updateTag,
             orderedEntries = ordered,
             groupedByEarth = grouped,
             totalCatalogCount = allEntries.size,
@@ -222,10 +245,13 @@ class TimelineViewModel(
             )
     }
 
-    class Factory(private val repository: MultiverseRepository) : ViewModelProvider.Factory {
+    class Factory(
+        private val repository: MultiverseRepository,
+        private val githubUpdateRepoProvider: suspend () -> String = { AppUpdater.DEFAULT_GITHUB_REPO }
+    ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return TimelineViewModel(repository) as T
+            return TimelineViewModel(repository, githubUpdateRepoProvider) as T
         }
     }
 }
