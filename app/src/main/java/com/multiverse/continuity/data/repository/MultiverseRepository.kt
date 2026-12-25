@@ -38,7 +38,8 @@ class MultiverseRepository(
     private val settingsDataStore: AppSettingsDataStore,
     private val tmdbApiService: TmdbApiService,
     private val remoteManifestApiService: RemoteManifestApiService,
-    private val placementResolver: CompositeTimelinePlacementResolver
+    private val placementResolver: CompositeTimelinePlacementResolver,
+    private val onHomeWidgetRefreshRequested: () -> Unit = {}
 ) {
     private val syncMutex = Mutex()
 
@@ -47,8 +48,9 @@ class MultiverseRepository(
 
     /**
      * Ensures the bundled `assets/multiverse_seed.json` catalog is loaded on first launch and
-     * merges any newly shipped seed entries on app upgrades without overwriting personal watch
-     * logs or `USER_PINNED` positions.
+     * merges any newly shipped seed entries / v2.0 metadata (`sagaName`, `runtimeMinutes`,
+     * `totalEpisodes`, `postCreditsCount`, `postCreditsHint`, `prerequisiteTmdbIds`) on app
+     * upgrades without overwriting personal watch logs or `USER_PINNED` positions.
      */
     suspend fun ensureSeedCatalogLoaded() = withContext(Dispatchers.IO) {
         syncMutex.withLock {
@@ -59,24 +61,16 @@ class MultiverseRepository(
 
             mediaCatalogDao.upsertCatalogPreservingPins(
                 items = envelope.items,
-                overwriteExistingPlacement = isFirstOrUpgradedSeed
+                overwriteExistingPlacement = isFirstOrUpgradedSeed,
+                updatePrerequisites = true
             )
             if (envelope.schemaVersion > appliedVersion) {
                 settingsDataStore.recordAppliedSeedVersion(envelope.schemaVersion)
             }
         }
+        onHomeWidgetRefreshRequested()
     }
 
-    /**
-     * Runs the full self-updating sync pipeline (invoked by WorkManager and Pull-to-Refresh):
-     *  1. Ensures bundled seed data is present.
-     *  2. Fetches optional Remote Manifest overrides (GitHub raw JSON) if configured.
-     *  3. Queries TMDB v3 `discover/movie` and `discover/tv` for Marvel Studios (420),
-     *     Marvel Entertainment (7505), Marvel Animation (13252), and Marvel Comics keyword (180547).
-     *  4. Detects newly announced films, series, new Disney+ seasons, and release-date shifts.
-     *  5. Runs [CompositeTimelinePlacementResolver] (Manifest -> Gemini -> Heuristic) for new items,
-     *     never overwriting `USER_PINNED` titles or `UserWatchStateEntity`.
-     */
     suspend fun runFullSync(): Result<SyncExecutionReport> = withContext(Dispatchers.IO) {
         runCatching {
             ensureSeedCatalogLoaded()
@@ -146,7 +140,6 @@ class MultiverseRepository(
                     .filter { it.mediaType != MediaType.TV && it.rawTmdbNumericId != null }
                     .associateBy { it.rawTmdbNumericId!! }
 
-                // Discover movies by Marvel companies (420|7505|13252) + Marvel Comics keyword (180547)
                 val discoveredMovieIds = linkedSetOf<Int>()
                 for (page in 1..2) {
                     tmdbApiService.discoverMovies(
@@ -161,7 +154,6 @@ class MultiverseRepository(
                     page = 1
                 ).results.forEach { discoveredMovieIds.add(it.id) }
 
-                // Discover TV series by Marvel companies (420|7505|13252) + Marvel Comics keyword (180547)
                 val discoveredTvIds = linkedSetOf<Int>()
                 for (page in 1..2) {
                     tmdbApiService.discoverTv(
@@ -176,12 +168,10 @@ class MultiverseRepository(
                     page = 1
                 ).results.forEach { discoveredTvIds.add(it.id) }
 
-                // Also include tracked multi-season TV series already in the database so new S2/S3/S4 renewals are caught immediately
                 currentCatalog.mapNotNull { it.parentSeriesTmdbId }.forEach { discoveredTvIds.add(it) }
 
                 var batchOffset = 0
 
-                // Process discovered movies (detect brand-new movies & release-date shifts)
                 for (movieId in discoveredMovieIds) {
                     val detail = runCatching {
                         tmdbApiService.getMovieDetails(bearerAuth = bearerHeader, movieId = movieId)
@@ -222,18 +212,22 @@ class MultiverseRepository(
                             rawTmdbNumericId = candidate.rawTmdbNumericId,
                             collectionId = candidate.collectionId,
                             isPlacementConfirmed = !placement.placementSource.isAutoPlaced,
-                            lastUpdatedEpochMs = now
+                            lastUpdatedEpochMs = now,
+                            sagaName = "Multiverse Saga",
+                            runtimeMinutes = (detail.runtime ?: 125).coerceAtLeast(15),
+                            totalEpisodes = 1,
+                            postCreditsCount = if (candidate.mediaType == MediaType.MOVIE) 2 else 0
                         )
                         mediaCatalogDao.upsertCatalogPreservingPins(
                             items = listOf(newEntity),
-                            overwriteExistingPlacement = false
+                            overwriteExistingPlacement = false,
+                            updatePrerequisites = false
                         )
                         existingById[newEntity.tmdbId] = newEntity
                         newDiscovered++
                     }
                 }
 
-                // Process discovered TV series and individual seasons
                 for (seriesId in discoveredTvIds) {
                     val detail = runCatching {
                         tmdbApiService.getTvDetails(bearerAuth = bearerHeader, seriesId = seriesId)
@@ -252,7 +246,7 @@ class MultiverseRepository(
                                     overview = detail.overview,
                                     airDate = detail.firstAirDate,
                                     posterPath = detail.posterPath,
-                                    episodeCount = 1
+                                    episodeCount = 8
                                 )
                             )
                         }
@@ -274,6 +268,11 @@ class MultiverseRepository(
                                 anchors = anchors,
                                 batchOffsetIndex = batchOffset++
                             )
+                            val epCount = season.episodeCount.takeIf { it > 0 } ?: 8
+                            val predecessorKey = if (season.seasonNumber > 1) {
+                                "tv:${detail.id}:s${season.seasonNumber - 1}"
+                            } else null
+
                             val newEntity = MediaCatalogEntity(
                                 tmdbId = candidate.tmdbId,
                                 mediaType = MediaType.TV,
@@ -292,11 +291,16 @@ class MultiverseRepository(
                                 parentSeriesTmdbId = detail.id,
                                 seasonNumber = season.seasonNumber,
                                 isPlacementConfirmed = !placement.placementSource.isAutoPlaced,
-                                lastUpdatedEpochMs = now
+                                lastUpdatedEpochMs = now,
+                                sagaName = "Multiverse Saga",
+                                runtimeMinutes = epCount * 44,
+                                totalEpisodes = epCount,
+                                prerequisiteTmdbIds = listOfNotNull(predecessorKey)
                             )
                             mediaCatalogDao.upsertCatalogPreservingPins(
                                 items = listOf(newEntity),
-                                overwriteExistingPlacement = false
+                                overwriteExistingPlacement = false,
+                                updatePrerequisites = false
                             )
                             existingById[newEntity.tmdbId] = newEntity
                             newDiscovered++
@@ -310,6 +314,7 @@ class MultiverseRepository(
                     if (manifestApplied > 0) append(", $manifestApplied manifest overrides")
                 }
                 settingsDataStore.recordSyncOutcome(now, summary)
+                onHomeWidgetRefreshRequested()
 
                 SyncExecutionReport(
                     newItemsDiscovered = newDiscovered,
@@ -322,15 +327,29 @@ class MultiverseRepository(
     }
 
     suspend fun toggleWatched(tmdbId: String, watched: Boolean) {
+        val totalEps = mediaCatalogDao.getById(tmdbId)?.totalEpisodes ?: 1
         userWatchStateDao.toggleWatched(
             tmdbId = tmdbId,
             watched = watched,
+            todayIsoDate = LocalDate.now().toString(),
+            totalEpisodes = totalEps
+        )
+        onHomeWidgetRefreshRequested()
+    }
+
+    suspend fun incrementWatchedEpisode(tmdbId: String) {
+        val totalEps = mediaCatalogDao.getById(tmdbId)?.totalEpisodes ?: 1
+        userWatchStateDao.incrementEpisodeProgress(
+            tmdbId = tmdbId,
+            totalEpisodes = totalEps,
             todayIsoDate = LocalDate.now().toString()
         )
+        onHomeWidgetRefreshRequested()
     }
 
     suspend fun saveUserWatchState(watchState: UserWatchStateEntity) {
         userWatchStateDao.upsertWatchState(watchState)
+        onHomeWidgetRefreshRequested()
     }
 
     suspend fun confirmAutoPlacement(tmdbId: String) {
@@ -340,10 +359,6 @@ class MultiverseRepository(
         )
     }
 
-    /**
-     * Persists a drag-to-reorder fractional sort key between [neighborBeforeKey] and [neighborAfterKey],
-     * marking the catalog entry `USER_PINNED` and saving `customSortOverrideKey` on [UserWatchStateEntity].
-     */
     suspend fun pinItemBetweenNeighbors(
         tmdbId: String,
         neighborBeforeKey: Double?,
@@ -373,6 +388,7 @@ class MultiverseRepository(
             updatedAtEpochMs = System.currentTimeMillis()
         )
         userWatchStateDao.updateSortOverrideKey(tmdbId = tmdbId, overrideKey = fractionalKey)
+        onHomeWidgetRefreshRequested()
     }
 
     suspend fun clearUserPin(tmdbId: String) {
@@ -398,6 +414,7 @@ class MultiverseRepository(
                 updatedAtEpochMs = System.currentTimeMillis()
             )
         }
+        onHomeWidgetRefreshRequested()
     }
 
     private suspend fun refreshExistingFromMovieDetail(
@@ -408,9 +425,11 @@ class MultiverseRepository(
         val freshPoster = TmdbApiService.buildPosterUrl(detail.posterPath) ?: existing.posterUrl
         val freshRelease = detail.releaseDate?.takeIf { it.isNotBlank() } ?: existing.releaseDate
         val studio = detail.productionCompanies.joinToString(" / ") { it.name }.ifBlank { existing.productionStudio }
+        val freshRuntime = detail.runtime?.takeIf { it > 0 } ?: existing.runtimeMinutes
         val changed = freshPoster != existing.posterUrl ||
             freshRelease != existing.releaseDate ||
-            detail.title != existing.title
+            detail.title != existing.title ||
+            freshRuntime != existing.runtimeMinutes
 
         mediaCatalogDao.updateDescriptiveMetadataOnly(
             tmdbId = existing.tmdbId,
@@ -423,6 +442,14 @@ class MultiverseRepository(
             parentSeriesTmdbId = null,
             seasonNumber = null,
             collectionId = detail.belongsToCollection?.id ?: existing.collectionId,
+            sagaName = existing.sagaName,
+            runtimeMinutes = freshRuntime,
+            totalEpisodes = 1,
+            postCreditsCount = existing.postCreditsCount,
+            postCreditsHint = existing.postCreditsHint,
+            prerequisiteTmdbIds = existing.prerequisiteTmdbIds,
+            updatePrerequisites = false,
+            isExpandedLegacyLayer = existing.isExpandedLegacyLayer,
             updatedAtEpochMs = now
         )
         return changed
@@ -439,7 +466,10 @@ class MultiverseRepository(
             ?: detail.firstAirDate?.takeIf { it.isNotBlank() }
             ?: existing.releaseDate
         val studio = detail.productionCompanies.joinToString(" / ") { it.name }.ifBlank { existing.productionStudio }
-        val changed = freshPoster != existing.posterUrl || freshAirDate != existing.releaseDate
+        val freshEpisodes = season.episodeCount.takeIf { it > 0 } ?: existing.totalEpisodes
+        val changed = freshPoster != existing.posterUrl ||
+            freshAirDate != existing.releaseDate ||
+            freshEpisodes != existing.totalEpisodes
 
         mediaCatalogDao.updateDescriptiveMetadataOnly(
             tmdbId = existing.tmdbId,
@@ -452,6 +482,14 @@ class MultiverseRepository(
             parentSeriesTmdbId = detail.id,
             seasonNumber = season.seasonNumber,
             collectionId = existing.collectionId,
+            sagaName = existing.sagaName,
+            runtimeMinutes = if (freshEpisodes != existing.totalEpisodes) freshEpisodes * 44 else existing.runtimeMinutes,
+            totalEpisodes = freshEpisodes,
+            postCreditsCount = existing.postCreditsCount,
+            postCreditsHint = existing.postCreditsHint,
+            prerequisiteTmdbIds = existing.prerequisiteTmdbIds,
+            updatePrerequisites = false,
+            isExpandedLegacyLayer = existing.isExpandedLegacyLayer,
             updatedAtEpochMs = now
         )
         return changed

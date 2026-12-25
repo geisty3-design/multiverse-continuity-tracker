@@ -41,18 +41,55 @@ interface UserWatchStateDao {
     }
 
     @Transaction
-    suspend fun toggleWatched(tmdbId: String, watched: Boolean, todayIsoDate: String) {
+    suspend fun toggleWatched(
+        tmdbId: String,
+        watched: Boolean,
+        todayIsoDate: String,
+        totalEpisodes: Int = 1
+    ) {
+        val safeTotal = totalEpisodes.coerceAtLeast(1)
         val current = getById(tmdbId)
         val updated = if (current != null) {
             current.copy(
                 isWatched = watched,
-                watchedDate = if (watched) (current.watchedDate ?: todayIsoDate) else current.watchedDate
+                watchedDate = if (watched) (current.watchedDate ?: todayIsoDate) else current.watchedDate,
+                watchedEpisodesCount = if (watched) safeTotal else 0
             )
         } else {
             UserWatchStateEntity(
                 tmdbId = tmdbId,
                 isWatched = watched,
-                watchedDate = if (watched) todayIsoDate else null
+                watchedDate = if (watched) todayIsoDate else null,
+                watchedEpisodesCount = if (watched) safeTotal else 0
+            )
+        }
+        upsertWatchState(updated)
+    }
+
+    @Transaction
+    suspend fun incrementEpisodeProgress(
+        tmdbId: String,
+        totalEpisodes: Int,
+        todayIsoDate: String
+    ) {
+        val safeTotal = totalEpisodes.coerceAtLeast(1)
+        val current = getById(tmdbId)
+        val currentCount = if (current?.isWatched == true) safeTotal else (current?.watchedEpisodesCount ?: 0)
+        val nextCount = (currentCount + 1).coerceAtMost(safeTotal)
+        val completed = nextCount >= safeTotal
+
+        val updated = if (current != null) {
+            current.copy(
+                watchedEpisodesCount = nextCount,
+                isWatched = completed,
+                watchedDate = if (completed) (current.watchedDate ?: todayIsoDate) else current.watchedDate
+            )
+        } else {
+            UserWatchStateEntity(
+                tmdbId = tmdbId,
+                watchedEpisodesCount = nextCount,
+                isWatched = completed,
+                watchedDate = if (completed) todayIsoDate else null
             )
         }
         upsertWatchState(updated)

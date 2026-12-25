@@ -1,5 +1,6 @@
 package com.multiverse.continuity.ui.timeline
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -12,25 +13,35 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.MovieFilter
+import androidx.compose.material.icons.filled.PlaylistAddCheck
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,6 +49,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -66,13 +78,27 @@ fun WatchLogBottomSheet(
     entry: TimelineEntryRelation,
     onDismiss: () -> Unit,
     onSave: (UserWatchStateEntity) -> Unit,
-    onResetPin: (String) -> Unit
+    onResetPin: (String) -> Unit,
+    onJumpToPrepPlanner: ((String) -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val existing = entry.watchState
+    val totalEps = entry.totalEpisodes
 
     var isWatched by remember(entry.catalog.tmdbId) {
         mutableStateOf(existing?.isWatched ?: false)
+    }
+    var watchedEpisodes by remember(entry.catalog.tmdbId) {
+        mutableIntStateOf(entry.effectiveWatchedEpisodes)
+    }
+    var midCreditsWatched by remember(entry.catalog.tmdbId) {
+        mutableStateOf(existing?.midCreditsWatched ?: false)
+    }
+    var postCreditsWatched by remember(entry.catalog.tmdbId) {
+        mutableStateOf(existing?.postCreditsWatched ?: false)
+    }
+    var revealPostCreditsHint by remember(entry.catalog.tmdbId) {
+        mutableStateOf(existing?.isWatched == true)
     }
     var watchedDate by remember(entry.catalog.tmdbId) {
         mutableStateOf(existing?.watchedDate.orEmpty())
@@ -109,7 +135,7 @@ fun WatchLogBottomSheet(
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "${entry.catalog.earthId.canonicalName} • In-Universe ${entry.catalog.inUniverseYearStart} • ${entry.catalog.mediaType.displayLabel}",
+                text = "${entry.catalog.earthId.canonicalName} • ${entry.catalog.sagaName} • Year ${entry.catalog.inUniverseYearStart} • ${entry.catalog.runtimeMinutes}m",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.primary
             )
@@ -118,6 +144,21 @@ fun WatchLogBottomSheet(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            if (entry.catalog.prerequisiteTmdbIds.isNotEmpty() && onJumpToPrepPlanner != null) {
+                OutlinedButton(
+                    onClick = {
+                        val targetId = entry.catalog.tmdbId
+                        onDismiss()
+                        onJumpToPrepPlanner(targetId)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.PlaylistAddCheck, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("View Prep Watchlist (${entry.catalog.prerequisiteTmdbIds.size} Direct Prerequisites)")
+                }
+            }
 
             if (entry.isUserPinned) {
                 Row(
@@ -171,11 +212,183 @@ fun WatchLogBottomSheet(
                     checked = isWatched,
                     onCheckedChange = { checked ->
                         isWatched = checked
+                        watchedEpisodes = if (checked) totalEps else 0
                         if (checked && watchedDate.isBlank()) {
                             watchedDate = LocalDate.now().toString()
                         }
                     }
                 )
+            }
+
+            // Episode-Level TV Season Progress Tracker
+            if (entry.isTvMultiEpisode) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Episode Progress: $watchedEpisodes / $totalEps",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                FilledTonalIconButton(
+                                    onClick = {
+                                        val next = (watchedEpisodes - 1).coerceAtLeast(0)
+                                        watchedEpisodes = next
+                                        isWatched = next >= totalEps
+                                    },
+                                    enabled = watchedEpisodes > 0
+                                ) {
+                                    Icon(Icons.Default.Remove, contentDescription = "-1 Episode")
+                                }
+                                FilledTonalIconButton(
+                                    onClick = {
+                                        val next = (watchedEpisodes + 1).coerceAtMost(totalEps)
+                                        watchedEpisodes = next
+                                        if (next >= totalEps) {
+                                            isWatched = true
+                                            if (watchedDate.isBlank()) {
+                                                watchedDate = LocalDate.now().toString()
+                                            }
+                                        }
+                                    },
+                                    enabled = watchedEpisodes < totalEps
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = "+1 Episode")
+                                }
+                            }
+                        }
+
+                        LinearProgressIndicator(
+                            progress = {
+                                (watchedEpisodes.toFloat() / totalEps.toFloat()).coerceIn(0f, 1f)
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+
+            // Mid-Credits & Post-Credits Stinger Checklists + Spoiler-Guarded Continuity Hint
+            if (entry.catalog.postCreditsCount > 0 || entry.catalog.postCreditsHint.isNotBlank()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.MovieFilter,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.tertiary
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Credits Stinger Checklist (${entry.catalog.postCreditsCount} Scene${if (entry.catalog.postCreditsCount == 1) "" else "s"})",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.clickable { midCreditsWatched = !midCreditsWatched }
+                            ) {
+                                Checkbox(
+                                    checked = midCreditsWatched,
+                                    onCheckedChange = { midCreditsWatched = it }
+                                )
+                                Text(
+                                    text = if (entry.catalog.postCreditsCount == 1) "Credits Stinger" else "Mid-Credits",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+
+                            if (entry.catalog.postCreditsCount >= 2) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.clickable { postCreditsWatched = !postCreditsWatched }
+                                ) {
+                                    Checkbox(
+                                        checked = postCreditsWatched,
+                                        onCheckedChange = { postCreditsWatched = it }
+                                    )
+                                    Text(
+                                        text = if (entry.catalog.postCreditsCount > 2) {
+                                            "Post-Credits (+${entry.catalog.postCreditsCount - 1})"
+                                        } else {
+                                            "End Post-Credits"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                            }
+                        }
+
+                        if (entry.catalog.postCreditsHint.isNotBlank()) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface,
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { revealPostCreditsHint = !revealPostCreditsHint }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = if (revealPostCreditsHint) {
+                                            entry.catalog.postCreditsHint
+                                        } else {
+                                            "Spoiler Shield Active — Tap to reveal post-credits multiverse hook"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (revealPostCreditsHint) {
+                                            MaterialTheme.colorScheme.onSurface
+                                        } else {
+                                            MaterialTheme.colorScheme.tertiary
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Icon(
+                                        imageVector = if (revealPostCreditsHint) {
+                                            Icons.Default.VisibilityOff
+                                        } else {
+                                            Icons.Default.Visibility
+                                        },
+                                        contentDescription = "Toggle Spoiler Shield",
+                                        tint = MaterialTheme.colorScheme.tertiary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             Row(
@@ -187,7 +400,7 @@ fun WatchLogBottomSheet(
                     value = watchedDate,
                     onValueChange = { watchedDate = it },
                     label = { Text("Watched Date (YYYY-MM-DD)") },
-                    placeholder = { Text("2026-12-24") },
+                    placeholder = { Text("2026-12-25") },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
@@ -195,6 +408,7 @@ fun WatchLogBottomSheet(
                     onClick = {
                         watchedDate = LocalDate.now().toString()
                         isWatched = true
+                        watchedEpisodes = totalEps
                     },
                     label = { Text("Today") }
                 )
@@ -314,15 +528,19 @@ fun WatchLogBottomSheet(
                 }
                 Button(
                     onClick = {
+                        val finalEps = if (isWatched) totalEps else watchedEpisodes.coerceIn(0, totalEps)
                         onSave(
                             UserWatchStateEntity(
                                 tmdbId = entry.catalog.tmdbId,
-                                isWatched = isWatched,
+                                isWatched = isWatched || finalEps >= totalEps,
                                 watchedDate = watchedDate.trim().takeIf { it.isNotEmpty() },
                                 watchedWithTags = selectedTags.toList(),
                                 personalRating = if (hasRating) ratingValue else null,
                                 continuityNotes = continuityNotes.trim(),
-                                customSortOverrideKey = existing?.customSortOverrideKey
+                                customSortOverrideKey = existing?.customSortOverrideKey,
+                                watchedEpisodesCount = finalEps,
+                                midCreditsWatched = midCreditsWatched,
+                                postCreditsWatched = postCreditsWatched
                             )
                         )
                         onDismiss()

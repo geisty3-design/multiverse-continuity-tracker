@@ -8,6 +8,7 @@ import com.multiverse.continuity.core.model.EarthId
 import com.multiverse.continuity.core.model.TimelineViewMode
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
 import com.multiverse.continuity.data.local.entity.UserWatchStateEntity
+import com.multiverse.continuity.data.preferences.AppSettingsDataStore
 import com.multiverse.continuity.data.repository.MultiverseRepository
 import com.multiverse.continuity.update.AppUpdater
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,7 +21,7 @@ import kotlinx.coroutines.launch
 enum class QuickFilterMode(val label: String) {
     ALL("All"),
     UNWATCHED("Unwatched"),
-    AUTO_PLACED("New / Auto-Placed"),
+    AUTO_PLACED("New / Auto"),
     PINNED("Pinned")
 }
 
@@ -28,9 +29,11 @@ data class TimelineUiState(
     val viewMode: TimelineViewMode = TimelineViewMode.NARRATIVE_MULTIVERSE,
     val filterMode: QuickFilterMode = QuickFilterMode.ALL,
     val searchQuery: String = "",
+    val includeExpandedLegacyLayer: Boolean = true,
     val isRefreshing: Boolean = false,
     val statusBannerMessage: String? = null,
     val availableAppUpdateTag: String? = null,
+    val activeEntries: List<TimelineEntryRelation> = emptyList(),
     val orderedEntries: List<TimelineEntryRelation> = emptyList(),
     val groupedByEarth: Map<EarthId, List<TimelineEntryRelation>> = emptyMap(),
     val totalCatalogCount: Int = 0,
@@ -45,7 +48,7 @@ data class TimelineUiState(
 
 class TimelineViewModel(
     private val repository: MultiverseRepository,
-    private val githubUpdateRepoProvider: suspend () -> String = { AppUpdater.DEFAULT_GITHUB_REPO }
+    private val settingsDataStore: AppSettingsDataStore
 ) : ViewModel() {
 
     private val selectedViewMode = MutableStateFlow(TimelineViewMode.NARRATIVE_MULTIVERSE)
@@ -57,7 +60,7 @@ class TimelineViewModel(
 
     init {
         viewModelScope.launch {
-            val repoSlug = runCatching { githubUpdateRepoProvider() }
+            val repoSlug = runCatching { settingsDataStore.getSnapshot().githubUpdateRepo }
                 .getOrDefault(AppUpdater.DEFAULT_GITHUB_REPO)
             AppUpdater.checkLatestRelease(
                 repoSlug = repoSlug,
@@ -72,14 +75,20 @@ class TimelineViewModel(
 
     val uiState: StateFlow<TimelineUiState> = combine(
         repository.timelineEntriesFlow,
+        settingsDataStore.settingsFlow,
         selectedViewMode,
         selectedFilterMode,
-        searchQuery,
-        combine(isRefreshing, statusBanner, availableUpdateTag) { refreshing, banner, updateTag ->
-            Triple(refreshing, banner, updateTag)
+        combine(searchQuery, isRefreshing, statusBanner, availableUpdateTag) { q, ref, ban, upd ->
+            Quad(q, ref, ban, upd)
         }
-    ) { allEntries, mode, filter, query, (refreshing, banner, updateTag) ->
-        val filtered = allEntries.filter { entry ->
+    ) { allDbEntries, settings, mode, filter, (query, refreshing, banner, updateTag) ->
+        val layerFiltered = if (settings.includeExpandedLegacyLayer) {
+            allDbEntries
+        } else {
+            allDbEntries.filter { !it.catalog.isExpandedLegacyLayer }
+        }
+
+        val filtered = layerFiltered.filter { entry ->
             val matchesFilter = when (filter) {
                 QuickFilterMode.ALL -> true
                 QuickFilterMode.UNWATCHED -> !entry.isWatched
@@ -92,6 +101,7 @@ class TimelineViewModel(
                 val q = query.trim()
                 entry.catalog.title.contains(q, ignoreCase = true) ||
                     entry.catalog.earthId.canonicalName.contains(q, ignoreCase = true) ||
+                    entry.catalog.sagaName.contains(q, ignoreCase = true) ||
                     entry.catalog.productionStudio.contains(q, ignoreCase = true) ||
                     entry.watchState?.continuityNotes?.contains(q, ignoreCase = true) == true ||
                     entry.watchState?.watchedWithTags?.any { it.contains(q, ignoreCase = true) } == true
@@ -111,14 +121,16 @@ class TimelineViewModel(
             viewMode = mode,
             filterMode = filter,
             searchQuery = query,
+            includeExpandedLegacyLayer = settings.includeExpandedLegacyLayer,
             isRefreshing = refreshing,
             statusBannerMessage = banner,
             availableAppUpdateTag = updateTag,
+            activeEntries = layerFiltered,
             orderedEntries = ordered,
             groupedByEarth = grouped,
-            totalCatalogCount = allEntries.size,
-            watchedCount = allEntries.count { it.isWatched },
-            unconfirmedAutoPlacedCount = allEntries.count { it.showNewAutoPlacedBadge }
+            totalCatalogCount = layerFiltered.size,
+            watchedCount = layerFiltered.count { it.isWatched },
+            unconfirmedAutoPlacedCount = layerFiltered.count { it.showNewAutoPlacedBadge }
         )
     }.stateIn(
         scope = viewModelScope,
@@ -136,6 +148,12 @@ class TimelineViewModel(
 
     fun setSearchQuery(query: String) {
         searchQuery.value = query
+    }
+
+    fun setIncludeExpandedLegacyLayer(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setIncludeExpandedLegacyLayer(enabled)
+        }
     }
 
     fun dismissBanner() {
@@ -161,6 +179,12 @@ class TimelineViewModel(
         }
     }
 
+    fun incrementEpisode(tmdbId: String) {
+        viewModelScope.launch {
+            repository.incrementWatchedEpisode(tmdbId)
+        }
+    }
+
     fun saveWatchLog(state: UserWatchStateEntity) {
         viewModelScope.launch {
             repository.saveUserWatchState(state)
@@ -181,10 +205,6 @@ class TimelineViewModel(
         }
     }
 
-    /**
-     * Commits a drag-reorder move in Narrative Multiverse view by computing a fractional sort key
-     * strictly between the new upper and lower neighbors and marking the title `USER_PINNED`.
-     */
     fun commitReorder(fromIndex: Int, toIndex: Int) {
         val currentList = uiState.value.orderedEntries
         if (fromIndex == toIndex ||
@@ -245,13 +265,20 @@ class TimelineViewModel(
             )
     }
 
+    private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D) {
+        operator fun component1() = a
+        operator fun component2() = b
+        operator fun component3() = c
+        operator fun component4() = d
+    }
+
     class Factory(
         private val repository: MultiverseRepository,
-        private val githubUpdateRepoProvider: suspend () -> String = { AppUpdater.DEFAULT_GITHUB_REPO }
+        private val settingsDataStore: AppSettingsDataStore
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return TimelineViewModel(repository, githubUpdateRepoProvider) as T
+            return TimelineViewModel(repository, settingsDataStore) as T
         }
     }
 }

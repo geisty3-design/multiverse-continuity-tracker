@@ -18,6 +18,10 @@ interface MediaCatalogDao {
     @Query("SELECT * FROM media_catalog ORDER BY narrativeMultiverseSortKey ASC")
     fun observeAllTimelineEntries(): Flow<List<TimelineEntryRelation>>
 
+    @Transaction
+    @Query("SELECT * FROM media_catalog ORDER BY narrativeMultiverseSortKey ASC")
+    suspend fun getAllTimelineEntriesSnapshot(): List<TimelineEntryRelation>
+
     @Query("SELECT * FROM media_catalog ORDER BY chronologicalSortKey ASC")
     suspend fun getAllCatalogItemsSnapshot(): List<MediaCatalogEntity>
 
@@ -42,6 +46,13 @@ interface MediaCatalogDao {
             parentSeriesTmdbId = COALESCE(:parentSeriesTmdbId, parentSeriesTmdbId),
             seasonNumber = COALESCE(:seasonNumber, seasonNumber),
             collectionId = COALESCE(:collectionId, collectionId),
+            sagaName = CASE WHEN :sagaName != '' THEN :sagaName ELSE sagaName END,
+            runtimeMinutes = CASE WHEN :runtimeMinutes > 0 THEN :runtimeMinutes ELSE runtimeMinutes END,
+            totalEpisodes = CASE WHEN :totalEpisodes > 0 THEN :totalEpisodes ELSE totalEpisodes END,
+            postCreditsCount = CASE WHEN :postCreditsCount >= 0 THEN :postCreditsCount ELSE postCreditsCount END,
+            postCreditsHint = CASE WHEN :postCreditsHint != '' THEN :postCreditsHint ELSE postCreditsHint END,
+            prerequisiteTmdbIds = CASE WHEN :updatePrerequisites = 1 THEN :prerequisiteTmdbIds ELSE prerequisiteTmdbIds END,
+            isExpandedLegacyLayer = :isExpandedLegacyLayer,
             lastUpdatedEpochMs = :updatedAtEpochMs
         WHERE tmdbId = :tmdbId
         """
@@ -57,6 +68,14 @@ interface MediaCatalogDao {
         parentSeriesTmdbId: Int?,
         seasonNumber: Int?,
         collectionId: Int?,
+        sagaName: String,
+        runtimeMinutes: Int,
+        totalEpisodes: Int,
+        postCreditsCount: Int,
+        postCreditsHint: String,
+        prerequisiteTmdbIds: List<String>,
+        updatePrerequisites: Boolean,
+        isExpandedLegacyLayer: Boolean,
         updatedAtEpochMs: Long
     )
 
@@ -124,7 +143,8 @@ interface MediaCatalogDao {
     @Transaction
     suspend fun upsertCatalogPreservingPins(
         items: List<MediaCatalogEntity>,
-        overwriteExistingPlacement: Boolean
+        overwriteExistingPlacement: Boolean,
+        updatePrerequisites: Boolean = true
     ) {
         for (item in items) {
             val insertedRowId = insertIgnore(item)
@@ -140,6 +160,14 @@ interface MediaCatalogDao {
                     parentSeriesTmdbId = item.parentSeriesTmdbId,
                     seasonNumber = item.seasonNumber,
                     collectionId = item.collectionId,
+                    sagaName = item.sagaName,
+                    runtimeMinutes = item.runtimeMinutes,
+                    totalEpisodes = item.totalEpisodes,
+                    postCreditsCount = item.postCreditsCount,
+                    postCreditsHint = item.postCreditsHint,
+                    prerequisiteTmdbIds = item.prerequisiteTmdbIds,
+                    updatePrerequisites = updatePrerequisites,
+                    isExpandedLegacyLayer = item.isExpandedLegacyLayer,
                     updatedAtEpochMs = item.lastUpdatedEpochMs
                 )
                 if (overwriteExistingPlacement) {

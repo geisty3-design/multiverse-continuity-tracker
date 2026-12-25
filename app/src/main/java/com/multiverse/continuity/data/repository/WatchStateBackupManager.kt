@@ -108,6 +108,7 @@ class WatchStateBackupManager(
             }
 
             userWatchStateDao.upsertAllWatchStates(importedStates)
+            com.multiverse.continuity.widget.MultiverseUpNextWidgetProvider.refreshAllWidgets(context)
             importedStates.size
         }
     }

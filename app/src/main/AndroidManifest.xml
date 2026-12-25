@@ -24,6 +24,20 @@
             </intent-filter>
         </activity>
 
+        <receiver
+            android:name=".widget.MultiverseUpNextWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_up_next_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.multiverse.continuity.ACTION_WIDGET_ADVANCE_UP_NEXT" />
+                <action android:name="com.multiverse.continuity.ACTION_WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/multiverse_up_next_widget_info" />
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

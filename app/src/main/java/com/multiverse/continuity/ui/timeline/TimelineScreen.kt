@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,19 +23,20 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.MovieFilter
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -47,21 +49,17 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -75,7 +73,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.multiverse.continuity.core.model.EarthId
 import com.multiverse.continuity.core.model.TimelineViewMode
@@ -85,238 +82,202 @@ import com.multiverse.continuity.ui.theme.badgeColor
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun TimelineScreen(
-    viewModel: TimelineViewModel,
-    onNavigateToSettings: () -> Unit
+    state: TimelineUiState,
+    showSearchBar: Boolean,
+    onSelectViewMode: (TimelineViewMode) -> Unit,
+    onSelectFilterMode: (QuickFilterMode) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onToggleExpandedLegacyLayer: (Boolean) -> Unit,
+    onPullToRefresh: () -> Unit,
+    onDismissBanner: () -> Unit,
+    onNavigateToSettings: () -> Unit,
+    onOpenWatchLog: (TimelineEntryRelation) -> Unit,
+    onToggleWatched: (String, Boolean) -> Unit,
+    onIncrementEpisode: (String) -> Unit,
+    onConfirmAutoPlacement: (String) -> Unit,
+    onCommitReorder: (Int, Int) -> Unit
 ) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var showSearchBar by remember { mutableStateOf(false) }
-    var activeWatchLogEntry by remember { mutableStateOf<TimelineEntryRelation?>(null) }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = "Multiverse Continuity",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "${state.watchedCount} / ${state.totalCatalogCount} watched" +
-                                if (state.unconfirmedAutoPlacedCount > 0) {
-                                    " • ${state.unconfirmedAutoPlacedCount} new auto-placed"
-                                } else "",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { showSearchBar = !showSearchBar }) {
-                        Icon(Icons.Default.Search, contentDescription = "Search Timeline")
-                    }
-                    IconButton(onClick = { viewModel.pullToRefresh() }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Sync Now")
-                    }
-                    IconButton(onClick = onNavigateToSettings) {
-                        Icon(Icons.Default.Settings, contentDescription = "Settings & Backup")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
-            )
-        }
-    ) { innerPadding ->
+    Column(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (state.totalCatalogCount > 0) {
-                LinearProgressIndicator(
-                    progress = {
-                        (state.watchedCount.toFloat() / state.totalCatalogCount.toFloat())
-                            .coerceIn(0f, 1f)
+            // Top Segmented View Switcher:
+            // "Narrative Multiverse", "Strict In-Universe Year", "Release Order", and "By Earth"
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                val modes = TimelineViewMode.entries
+                modes.forEachIndexed { index, mode ->
+                    SegmentedButton(
+                        shape = SegmentedButtonDefaults.itemShape(
+                            index = index,
+                            count = modes.size
+                        ),
+                        onClick = { onSelectViewMode(mode) },
+                        selected = state.viewMode == mode,
+                        icon = {},
+                        label = {
+                            Text(
+                                text = mode.shortLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    )
+                }
+            }
+
+            Text(
+                text = "${state.viewMode.fullTitle}: ${state.viewMode.description}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (showSearchBar) {
+                OutlinedTextField(
+                    value = state.searchQuery,
+                    onValueChange = onSearchQueryChange,
+                    placeholder = { Text("Filter by title, Saga, Earth, studio, tag, or notes...") },
+                    singleLine = true,
+                    trailingIcon = {
+                        if (state.searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { onSearchQueryChange("") }) {
+                                Icon(Icons.Default.Close, contentDescription = "Clear Search")
+                            }
+                        }
                     },
                     modifier = Modifier.fillMaxWidth()
                 )
             }
 
-            // Top Segmented View Switcher:
-            // "Narrative Multiverse", "Strict In-Universe Year", "Release Order", and "By Earth"
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    val modes = TimelineViewMode.entries
-                    modes.forEachIndexed { index, mode ->
-                        SegmentedButton(
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = modes.size
-                            ),
-                            onClick = { viewModel.setViewMode(mode) },
-                            selected = state.viewMode == mode,
-                            icon = {},
-                            label = {
-                                Text(
-                                    text = mode.shortLabel,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                QuickFilterMode.entries.forEach { filter ->
+                    FilterChip(
+                        selected = state.filterMode == filter,
+                        onClick = { onSelectFilterMode(filter) },
+                        label = {
+                            val text = if (filter == QuickFilterMode.AUTO_PLACED && state.unconfirmedAutoPlacedCount > 0) {
+                                "${filter.label} (${state.unconfirmedAutoPlacedCount})"
+                            } else {
+                                filter.label
                             }
-                        )
-                    }
-                }
-
-                Text(
-                    text = "${state.viewMode.fullTitle}: ${state.viewMode.description}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                if (showSearchBar) {
-                    OutlinedTextField(
-                        value = state.searchQuery,
-                        onValueChange = viewModel::setSearchQuery,
-                        placeholder = { Text("Filter by title, Earth, studio, tag, or notes...") },
-                        singleLine = true,
-                        trailingIcon = {
-                            if (state.searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { viewModel.setSearchQuery("") }) {
-                                    Icon(Icons.Default.Close, contentDescription = "Clear Search")
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
+                            Text(text, style = MaterialTheme.typography.labelSmall)
+                        }
                     )
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    QuickFilterMode.entries.forEach { filter ->
-                        FilterChip(
-                            selected = state.filterMode == filter,
-                            onClick = { viewModel.setFilterMode(filter) },
-                            label = {
-                                val text = if (filter == QuickFilterMode.AUTO_PLACED && state.unconfirmedAutoPlacedCount > 0) {
-                                    "${filter.label} (${state.unconfirmedAutoPlacedCount})"
-                                } else {
-                                    filter.label
-                                }
-                                Text(text, style = MaterialTheme.typography.labelSmall)
-                            }
+                FilterChip(
+                    selected = state.includeExpandedLegacyLayer,
+                    onClick = { onToggleExpandedLegacyLayer(!state.includeExpandedLegacyLayer) },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Default.Layers,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = if (state.includeExpandedLegacyLayer) "Legacy + SSU: ON" else "Core Only",
+                            style = MaterialTheme.typography.labelSmall
                         )
                     }
-                }
+                )
+            }
 
-                state.availableAppUpdateTag?.let { newTag ->
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
+            state.availableAppUpdateTag?.let { newTag ->
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "App update $newTag is available on GitHub Releases",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(onClick = onNavigateToSettings) {
-                                Text("Update", fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-
-                state.statusBannerMessage?.let { banner ->
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = banner,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.weight(1f)
-                            )
-                            IconButton(
-                                onClick = viewModel::dismissBanner,
-                                modifier = Modifier.size(24.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = "Dismiss",
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
+                        Text(
+                            text = "App update $newTag is available on GitHub Releases",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = onNavigateToSettings) {
+                            Text("Update", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
             }
 
-            PullToRefreshBox(
-                isRefreshing = state.isRefreshing,
-                onRefresh = viewModel::pullToRefresh,
-                modifier = Modifier.fillMaxSize()
-            ) {
-                if (state.viewMode == TimelineViewMode.BY_EARTH) {
-                    ByEarthGroupedList(
-                        groupedEntries = state.groupedByEarth,
-                        onCardClick = { activeWatchLogEntry = it },
-                        onToggleWatched = viewModel::toggleWatched,
-                        onConfirmAutoPlacement = viewModel::confirmAutoPlacement
-                    )
-                } else {
-                    ReorderableTimelineLazyList(
-                        entries = state.orderedEntries,
-                        isDragEnabled = state.isDragReorderSupported,
-                        onCommitReorder = viewModel::commitReorder,
-                        onCardClick = { activeWatchLogEntry = it },
-                        onToggleWatched = viewModel::toggleWatched,
-                        onConfirmAutoPlacement = viewModel::confirmAutoPlacement
-                    )
+            state.statusBannerMessage?.let { banner ->
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = banner,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = onDismissBanner,
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = "Dismiss",
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
-    }
 
-    activeWatchLogEntry?.let { selected ->
-        // Always reflect latest Room snapshot if edited
-        val liveEntry = state.orderedEntries.firstOrNull {
-            it.catalog.tmdbId == selected.catalog.tmdbId
-        } ?: selected
-
-        WatchLogBottomSheet(
-            entry = liveEntry,
-            onDismiss = { activeWatchLogEntry = null },
-            onSave = viewModel::saveWatchLog,
-            onResetPin = viewModel::resetCustomPin
-        )
+        PullToRefreshBox(
+            isRefreshing = state.isRefreshing,
+            onRefresh = onPullToRefresh,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            if (state.viewMode == TimelineViewMode.BY_EARTH) {
+                ByEarthGroupedList(
+                    groupedEntries = state.groupedByEarth,
+                    onCardClick = onOpenWatchLog,
+                    onToggleWatched = onToggleWatched,
+                    onIncrementEpisode = onIncrementEpisode,
+                    onConfirmAutoPlacement = onConfirmAutoPlacement
+                )
+            } else {
+                ReorderableTimelineLazyList(
+                    entries = state.orderedEntries,
+                    isDragEnabled = state.isDragReorderSupported,
+                    onCommitReorder = onCommitReorder,
+                    onCardClick = onOpenWatchLog,
+                    onToggleWatched = onToggleWatched,
+                    onIncrementEpisode = onIncrementEpisode,
+                    onConfirmAutoPlacement = onConfirmAutoPlacement
+                )
+            }
+        }
     }
 }
 
@@ -327,6 +288,7 @@ private fun ReorderableTimelineLazyList(
     onCommitReorder: (fromIndex: Int, toIndex: Int) -> Unit,
     onCardClick: (TimelineEntryRelation) -> Unit,
     onToggleWatched: (String, Boolean) -> Unit,
+    onIncrementEpisode: (String) -> Unit,
     onConfirmAutoPlacement: (String) -> Unit
 ) {
     val listState: LazyListState = rememberLazyListState()
@@ -363,6 +325,7 @@ private fun ReorderableTimelineLazyList(
                     isHighlightedDropTarget = isDropTarget,
                     onCardClick = { onCardClick(entry) },
                     onToggleWatched = { onToggleWatched(entry.catalog.tmdbId, !entry.isWatched) },
+                    onIncrementEpisode = { onIncrementEpisode(entry.catalog.tmdbId) },
                     onConfirmAutoPlacement = { onConfirmAutoPlacement(entry.catalog.tmdbId) },
                     onStepMoveUp = if (isDragEnabled && index > 0) {
                         { onCommitReorder(index, index - 1) }
@@ -425,6 +388,7 @@ private fun ByEarthGroupedList(
     groupedEntries: Map<EarthId, List<TimelineEntryRelation>>,
     onCardClick: (TimelineEntryRelation) -> Unit,
     onToggleWatched: (String, Boolean) -> Unit,
+    onIncrementEpisode: (String) -> Unit,
     onConfirmAutoPlacement: (String) -> Unit
 ) {
     LazyColumn(
@@ -479,6 +443,7 @@ private fun ByEarthGroupedList(
                     isHighlightedDropTarget = false,
                     onCardClick = { onCardClick(entry) },
                     onToggleWatched = { onToggleWatched(entry.catalog.tmdbId, !entry.isWatched) },
+                    onIncrementEpisode = { onIncrementEpisode(entry.catalog.tmdbId) },
                     onConfirmAutoPlacement = { onConfirmAutoPlacement(entry.catalog.tmdbId) },
                     onStepMoveUp = null,
                     onStepMoveDown = null,
@@ -497,6 +462,7 @@ private fun TimelineEntryCard(
     isHighlightedDropTarget: Boolean,
     onCardClick: () -> Unit,
     onToggleWatched: () -> Unit,
+    onIncrementEpisode: () -> Unit,
     onConfirmAutoPlacement: () -> Unit,
     onStepMoveUp: (() -> Unit)?,
     onStepMoveDown: (() -> Unit)?,
@@ -522,7 +488,6 @@ private fun TimelineEntryCard(
             .clickable(onClick = onCardClick)
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
-            // "New / Auto-Placed" banner with placement reasoning & one-tap Confirm
             if (entry.showNewAutoPlacedBadge) {
                 Surface(
                     color = MaterialTheme.colorScheme.tertiaryContainer,
@@ -569,7 +534,6 @@ private fun TimelineEntryCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top
             ) {
-                // Poster thumbnail or stylized multiverse monogram
                 Box(
                     modifier = Modifier
                         .width(68.dp)
@@ -654,12 +618,79 @@ private fun TimelineEntryCard(
                     )
 
                     Text(
-                        text = "${entry.catalog.mediaType.displayLabel} • ${entry.catalog.releaseDate ?: "TBA"} • ${entry.catalog.productionStudio}",
+                        text = "${entry.catalog.mediaType.displayLabel} • ${entry.catalog.releaseDate ?: "TBA"} • ${entry.catalog.sagaName}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+
+                    // Episode-level progress bar or Post-Credits Stinger pill
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (entry.isTvMultiEpisode) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = "Ep ${entry.effectiveWatchedEpisodes}/${entry.totalEpisodes}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = "${entry.catalog.runtimeMinutes}m",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        if (entry.catalog.postCreditsCount > 0) {
+                            val checkedBoth = entry.watchState?.midCreditsWatched == true &&
+                                (entry.catalog.postCreditsCount == 1 || entry.watchState.postCreditsWatched)
+                            Surface(
+                                color = if (checkedBoth) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.MovieFilter,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.tertiary,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text(
+                                        text = "${entry.catalog.postCreditsCount} Stinger${if (entry.catalog.postCreditsCount == 1) "" else "s"}",
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (entry.isTvMultiEpisode && entry.effectiveWatchedEpisodes in 1 until entry.totalEpisodes) {
+                        LinearProgressIndicator(
+                            progress = { entry.episodeProgressFraction },
+                            color = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                        )
+                    }
 
                     if (!entry.showNewAutoPlacedBadge) {
                         Text(
@@ -671,7 +702,6 @@ private fun TimelineEntryCard(
                         )
                     }
 
-                    // Personal watch-state summary chips
                     entry.watchState?.let { ws ->
                         if (ws.personalRating != null || ws.watchedWithTags.isNotEmpty() || ws.continuityNotes.isNotBlank()) {
                             Row(
@@ -706,7 +736,7 @@ private fun TimelineEntryCard(
                     }
                 }
 
-                // Right column: Watched toggle + Drag-to-reposition handle (sets USER_PINNED)
+                // Right column: Watched toggle, +1 Episode button, & Drag-to-reposition handle
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -725,6 +755,20 @@ private fun TimelineEntryCard(
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             }
                         )
+                    }
+
+                    if (entry.isTvMultiEpisode && !entry.isWatched) {
+                        IconButton(
+                            onClick = onIncrementEpisode,
+                            modifier = Modifier.size(30.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AddCircleOutline,
+                                contentDescription = "+1 Episode",
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
 
                     if (isDragEnabled) {

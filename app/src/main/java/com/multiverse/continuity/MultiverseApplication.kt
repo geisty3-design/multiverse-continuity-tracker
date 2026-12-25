@@ -80,7 +80,10 @@ class AppContainer(context: Application) {
         settingsDataStore = settingsDataStore,
         tmdbApiService = tmdbApiService,
         remoteManifestApiService = remoteManifestApiService,
-        placementResolver = placementResolver
+        placementResolver = placementResolver,
+        onHomeWidgetRefreshRequested = {
+            com.multiverse.continuity.widget.MultiverseUpNextWidgetProvider.refreshAllWidgets(context)
+        }
     )
 
     val backupManager: WatchStateBackupManager = WatchStateBackupManager(

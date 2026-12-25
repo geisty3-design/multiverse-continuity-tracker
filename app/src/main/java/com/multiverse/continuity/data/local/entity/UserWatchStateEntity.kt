@@ -1,5 +1,6 @@
 package com.multiverse.continuity.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.PrimaryKey
@@ -34,5 +35,11 @@ data class UserWatchStateEntity(
     val watchedWithTags: List<String> = emptyList(),
     val personalRating: Float? = null,
     val continuityNotes: String = "",
-    val customSortOverrideKey: Double? = null
+    val customSortOverrideKey: Double? = null,
+    @ColumnInfo(defaultValue = "0")
+    val watchedEpisodesCount: Int = 0,
+    @ColumnInfo(defaultValue = "0")
+    val midCreditsWatched: Boolean = false,
+    @ColumnInfo(defaultValue = "0")
+    val postCreditsWatched: Boolean = false
 )

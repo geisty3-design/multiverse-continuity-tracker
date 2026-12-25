@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Multiverse Continuity Tracker</string>
+    <string name="widget_up_next_label">Multiverse Up Next</string>
+    <string name="widget_up_next_description">Shows your Multiverse completion percentage and Up Next project with one-tap Mark Watched or +1 Episode.</string>
 </resources>

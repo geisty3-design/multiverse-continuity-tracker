@@ -1,5 +1,6 @@
 package com.multiverse.continuity.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -23,7 +24,8 @@ import kotlinx.serialization.Serializable
         Index(value = ["earthId"]),
         Index(value = ["releaseDate"]),
         Index(value = ["parentSeriesTmdbId", "seasonNumber"]),
-        Index(value = ["collectionId"])
+        Index(value = ["collectionId"]),
+        Index(value = ["sagaName"])
     ]
 )
 data class MediaCatalogEntity(
@@ -46,5 +48,19 @@ data class MediaCatalogEntity(
     val seasonNumber: Int? = null,
     val collectionId: Int? = null,
     val isPlacementConfirmed: Boolean = true,
-    val lastUpdatedEpochMs: Long = 0L
+    val lastUpdatedEpochMs: Long = 0L,
+    @ColumnInfo(defaultValue = "Multiverse Saga")
+    val sagaName: String = "Multiverse Saga",
+    @ColumnInfo(defaultValue = "120")
+    val runtimeMinutes: Int = 120,
+    @ColumnInfo(defaultValue = "1")
+    val totalEpisodes: Int = 1,
+    @ColumnInfo(defaultValue = "0")
+    val postCreditsCount: Int = 0,
+    @ColumnInfo(defaultValue = "")
+    val postCreditsHint: String = "",
+    @ColumnInfo(defaultValue = "[]")
+    val prerequisiteTmdbIds: List<String> = emptyList(),
+    @ColumnInfo(defaultValue = "0")
+    val isExpandedLegacyLayer: Boolean = false
 )

@@ -1,6 +1,90 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "items": [
+    {
+      "tmdbId": "movie:10658",
+      "mediaType": "MOVIE",
+      "title": "Howard the Duck",
+      "posterUrl": null,
+      "releaseDate": "1986-08-01",
+      "productionStudio": "Lucasfilm / Marvel",
+      "earthId": "Alternate",
+      "inUniverseYearStart": 1986,
+      "chronologicalSortKey": 120.0,
+      "narrativeMultiverseSortKey": 10.0,
+      "placementSource": "CURATED",
+      "placementReasoning": "1986 George Lucas / Marvel live-action pioneer (Earth-58470) foreshadowing Howard's Guardians of the Galaxy cameos.",
+      "overview": "1986 George Lucas / Marvel live-action pioneer (Earth-58470) foreshadowing Howard's Guardians of the Galaxy cameos.",
+      "rawTmdbNumericId": 10658,
+      "parentSeriesTmdbId": null,
+      "seasonNumber": null,
+      "collectionId": null,
+      "isPlacementConfirmed": true,
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Legacy & Animated Classics",
+      "runtimeMinutes": 110,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": true
+    },
+    {
+      "tmdbId": "movie:8867",
+      "mediaType": "MOVIE",
+      "title": "The Punisher (1989)",
+      "posterUrl": null,
+      "releaseDate": "1989-10-05",
+      "productionStudio": "New World Pictures",
+      "earthId": "Alternate",
+      "inUniverseYearStart": 1989,
+      "chronologicalSortKey": 130.0,
+      "narrativeMultiverseSortKey": 20.0,
+      "placementSource": "CURATED",
+      "placementReasoning": "Earth-58627 Dolph Lundgren Frank Castle legacy film.",
+      "overview": "Earth-58627 Dolph Lundgren Frank Castle legacy film.",
+      "rawTmdbNumericId": 8867,
+      "parentSeriesTmdbId": null,
+      "seasonNumber": null,
+      "collectionId": null,
+      "isPlacementConfirmed": true,
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Legacy & Animated Classics",
+      "runtimeMinutes": 89,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": true
+    },
+    {
+      "tmdbId": "movie:31909",
+      "mediaType": "MOVIE",
+      "title": "Nick Fury: Agent of S.H.I.E.L.D.",
+      "posterUrl": null,
+      "releaseDate": "1998-05-26",
+      "productionStudio": "20th Century Fox Television",
+      "earthId": "Alternate",
+      "inUniverseYearStart": 1998,
+      "chronologicalSortKey": 190.0,
+      "narrativeMultiverseSortKey": 30.0,
+      "placementSource": "CURATED",
+      "placementReasoning": "Earth-5724 David Hasselhoff S.H.I.E.L.D. vs. HYDRA telefilm.",
+      "overview": "Earth-5724 David Hasselhoff S.H.I.E.L.D. vs. HYDRA telefilm.",
+      "rawTmdbNumericId": 31909,
+      "parentSeriesTmdbId": null,
+      "seasonNumber": null,
+      "collectionId": null,
+      "isPlacementConfirmed": true,
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Legacy & Animated Classics",
+      "runtimeMinutes": 94,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": true
+    },
     {
       "tmdbId": "movie:1726",
       "mediaType": "MOVIE",
@@ -10,8 +94,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2008,
-      "chronologicalSortKey": 320.0,
-      "narrativeMultiverseSortKey": 10.0,
+      "chronologicalSortKey": 390.0,
+      "narrativeMultiverseSortKey": 40.0,
       "placementSource": "CURATED",
       "placementReasoning": "Foundational Earth-616 anchor; Tony Stark reveals himself as Iron Man.",
       "overview": "Foundational Earth-616 anchor; Tony Stark reveals himself as Iron Man.",
@@ -20,7 +104,42 @@
       "seasonNumber": null,
       "collectionId": 131292,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Infinity Saga",
+      "runtimeMinutes": 126,
+      "totalEpisodes": 1,
+      "postCreditsCount": 1,
+      "postCreditsHint": "Nick Fury emerges from the shadows to discuss the Avenger Initiative.",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
+    },
+    {
+      "tmdbId": "movie:1927",
+      "mediaType": "MOVIE",
+      "title": "Hulk (2003)",
+      "posterUrl": "https://image.tmdb.org/t/p/w500/UllIft2jK223iE3w4f4W0G3p4R.jpg",
+      "releaseDate": "2003-06-20",
+      "productionStudio": "Universal Pictures",
+      "earthId": "Alternate",
+      "inUniverseYearStart": 2003,
+      "chronologicalSortKey": 250.0,
+      "narrativeMultiverseSortKey": 50.0,
+      "placementSource": "CURATED",
+      "placementReasoning": "Ang Lee's Earth-400083 Bruce Banner origin ending in South America (spiritual precursor to The Incredible Hulk's opening).",
+      "overview": "Ang Lee's Earth-400083 Bruce Banner origin ending in South America (spiritual precursor to The Incredible Hulk's opening).",
+      "rawTmdbNumericId": 1927,
+      "parentSeriesTmdbId": null,
+      "seasonNumber": null,
+      "collectionId": null,
+      "isPlacementConfirmed": true,
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Legacy & Animated Classics",
+      "runtimeMinutes": 138,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": true
     },
     {
       "tmdbId": "movie:1724",
@@ -31,8 +150,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2010,
-      "chronologicalSortKey": 330.0,
-      "narrativeMultiverseSortKey": 20.0,
+      "chronologicalSortKey": 440.0,
+      "narrativeMultiverseSortKey": 60.0,
       "placementSource": "CURATED",
       "placementReasoning": "Concurrent with Fury's Big Week on Earth-616.",
       "overview": "Concurrent with Fury's Big Week on Earth-616.",
@@ -41,7 +160,14 @@
       "seasonNumber": null,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Infinity Saga",
+      "runtimeMinutes": 112,
+      "totalEpisodes": 1,
+      "postCreditsCount": 1,
+      "postCreditsHint": "Tony Stark approaches General Thaddeus Ross in a bar about putting a team together.",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:10138",
@@ -52,8 +178,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2010,
-      "chronologicalSortKey": 340.0,
-      "narrativeMultiverseSortKey": 30.0,
+      "chronologicalSortKey": 450.0,
+      "narrativeMultiverseSortKey": 70.0,
       "placementSource": "CURATED",
       "placementReasoning": "Set six months after Tony's announcement during Fury's Big Week.",
       "overview": "Set six months after Tony's announcement during Fury's Big Week.",
@@ -62,7 +188,16 @@
       "seasonNumber": null,
       "collectionId": 131292,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Infinity Saga",
+      "runtimeMinutes": 124,
+      "totalEpisodes": 1,
+      "postCreditsCount": 1,
+      "postCreditsHint": "Agent Phil Coulson arrives at a New Mexico crater containing Thor's hammer Mjolnir.",
+      "prerequisiteTmdbIds": [
+        "movie:1726"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "short:76535",
@@ -73,8 +208,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2010,
-      "chronologicalSortKey": 350.0,
-      "narrativeMultiverseSortKey": 40.0,
+      "chronologicalSortKey": 460.0,
+      "narrativeMultiverseSortKey": 80.0,
       "placementSource": "CURATED",
       "placementReasoning": "Bridges Agent Coulson's departure from Stark's Malibu lab toward New Mexico.",
       "overview": "Bridges Agent Coulson's departure from Stark's Malibu lab toward New Mexico.",
@@ -83,7 +218,14 @@
       "seasonNumber": null,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Infinity Saga",
+      "runtimeMinutes": 4,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:10195",
@@ -94,8 +236,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2010,
-      "chronologicalSortKey": 360.0,
-      "narrativeMultiverseSortKey": 50.0,
+      "chronologicalSortKey": 470.0,
+      "narrativeMultiverseSortKey": 90.0,
       "placementSource": "CURATED",
       "placementReasoning": "Culminates Fury's Big Week in Puente Antiguo, New Mexico.",
       "overview": "Culminates Fury's Big Week in Puente Antiguo, New Mexico.",
@@ -104,7 +246,14 @@
       "seasonNumber": null,
       "collectionId": 131296,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Infinity Saga",
+      "runtimeMinutes": 115,
+      "totalEpisodes": 1,
+      "postCreditsCount": 1,
+      "postCreditsHint": "Loki subtly influences Dr. Erik Selvig as Nick Fury unveils the Tesseract.",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "short:76122",
@@ -115,8 +264,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2010,
-      "chronologicalSortKey": 370.0,
-      "narrativeMultiverseSortKey": 60.0,
+      "chronologicalSortKey": 480.0,
+      "narrativeMultiverseSortKey": 100.0,
       "placementSource": "CURATED",
       "placementReasoning": "Coulson and Sitwell dispatch Stark to meet General Ross after Harlem.",
       "overview": "Coulson and Sitwell dispatch Stark to meet General Ross after Harlem.",
@@ -125,7 +274,14 @@
       "seasonNumber": null,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Infinity Saga",
+      "runtimeMinutes": 4,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:1771",
@@ -137,7 +293,7 @@
       "earthId": "Earth-616",
       "inUniverseYearStart": 1943,
       "chronologicalSortKey": 30.0,
-      "narrativeMultiverseSortKey": 70.0,
+      "narrativeMultiverseSortKey": 110.0,
       "placementSource": "CURATED",
       "placementReasoning": "WWII origin of Steve Rogers and the Tesseract (1943–1945) framing his 2011 awakening.",
       "overview": "WWII origin of Steve Rogers and the Tesseract (1943–1945) framing his 2011 awakening.",
@@ -146,7 +302,14 @@
       "seasonNumber": null,
       "collectionId": 131295,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Infinity Saga",
+      "runtimeMinutes": 124,
+      "totalEpisodes": 1,
+      "postCreditsCount": 1,
+      "postCreditsHint": "Nick Fury recruits awakened Steve Rogers in a 2011 NYC gym to save the world.",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:61550:s1",
@@ -158,7 +321,7 @@
       "earthId": "Earth-616",
       "inUniverseYearStart": 1946,
       "chronologicalSortKey": 40.0,
-      "narrativeMultiverseSortKey": 80.0,
+      "narrativeMultiverseSortKey": 120.0,
       "placementSource": "CURATED",
       "placementReasoning": "1946 New York SSR mission clearing Howard Stark's name alongside Edwin Jarvis (later cameoed in Endgame).",
       "overview": "1946 New York SSR mission clearing Howard Stark's name alongside Edwin Jarvis (later cameoed in Endgame).",
@@ -167,7 +330,16 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Marvel Television (ABC/Hulu)",
+      "runtimeMinutes": 336,
+      "totalEpisodes": 8,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "movie:1771"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:61550:s2",
@@ -179,7 +351,7 @@
       "earthId": "Earth-616",
       "inUniverseYearStart": 1947,
       "chronologicalSortKey": 50.0,
-      "narrativeMultiverseSortKey": 90.0,
+      "narrativeMultiverseSortKey": 130.0,
       "placementSource": "CURATED",
       "placementReasoning": "1947 Los Angeles investigation into Zero Matter / Darkforce with Peggy Carter, Sousa, and Jarvis.",
       "overview": "1947 Los Angeles investigation into Zero Matter / Darkforce with Peggy Carter, Sousa, and Jarvis.",
@@ -188,7 +360,16 @@
       "seasonNumber": 2,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Marvel Television (ABC/Hulu)",
+      "runtimeMinutes": 420,
+      "totalEpisodes": 10,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:61550:s1"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "short:211387",
@@ -200,7 +381,7 @@
       "earthId": "Earth-616",
       "inUniverseYearStart": 1947,
       "chronologicalSortKey": 60.0,
-      "narrativeMultiverseSortKey": 100.0,
+      "narrativeMultiverseSortKey": 140.0,
       "placementSource": "CURATED",
       "placementReasoning": "Post-WWII Zodiac mission culminating in Howard Stark recruiting Peggy to co-found S.H.I.E.L.D.",
       "overview": "Post-WWII Zodiac mission culminating in Howard Stark recruiting Peggy to co-found S.H.I.E.L.D.",
@@ -209,7 +390,74 @@
       "seasonNumber": null,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Infinity Saga",
+      "runtimeMinutes": 15,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "movie:1771"
+      ],
+      "isExpandedLegacyLayer": false
+    },
+    {
+      "tmdbId": "tv:33623:s1",
+      "mediaType": "TV",
+      "title": "The Avengers: Earth's Mightiest Heroes (Season 1)",
+      "posterUrl": null,
+      "releaseDate": "2010-09-22",
+      "productionStudio": "Marvel Animation",
+      "earthId": "Alternate",
+      "inUniverseYearStart": 2010,
+      "chronologicalSortKey": 490.0,
+      "narrativeMultiverseSortKey": 150.0,
+      "placementSource": "CURATED",
+      "placementReasoning": "Earth-8096 acclaimed animated Avengers assembly adapting Breakout, Ultron, and Kang.",
+      "overview": "Earth-8096 acclaimed animated Avengers assembly adapting Breakout, Ultron, and Kang.",
+      "rawTmdbNumericId": 33623,
+      "parentSeriesTmdbId": 33623,
+      "seasonNumber": 1,
+      "collectionId": null,
+      "isPlacementConfirmed": true,
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Legacy & Animated Classics",
+      "runtimeMinutes": 572,
+      "totalEpisodes": 26,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": true
+    },
+    {
+      "tmdbId": "tv:33623:s2",
+      "mediaType": "TV",
+      "title": "The Avengers: Earth's Mightiest Heroes (Season 2)",
+      "posterUrl": null,
+      "releaseDate": "2012-04-01",
+      "productionStudio": "Marvel Animation",
+      "earthId": "Alternate",
+      "inUniverseYearStart": 2012,
+      "chronologicalSortKey": 510.0,
+      "narrativeMultiverseSortKey": 160.0,
+      "placementSource": "CURATED",
+      "placementReasoning": "Earth-8096 Secret Invasion, Kree-Skrull War, and Galactus finale.",
+      "overview": "Earth-8096 Secret Invasion, Kree-Skrull War, and Galactus finale.",
+      "rawTmdbNumericId": 33623,
+      "parentSeriesTmdbId": 33623,
+      "seasonNumber": 2,
+      "collectionId": null,
+      "isPlacementConfirmed": true,
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Legacy & Animated Classics",
+      "runtimeMinutes": 572,
+      "totalEpisodes": 26,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:33623:s1"
+      ],
+      "isExpandedLegacyLayer": true
     },
     {
       "tmdbId": "movie:24428",
@@ -220,8 +468,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2012,
-      "chronologicalSortKey": 380.0,
-      "narrativeMultiverseSortKey": 110.0,
+      "chronologicalSortKey": 520.0,
+      "narrativeMultiverseSortKey": 170.0,
       "placementSource": "CURATED",
       "placementReasoning": "2012 Battle of New York — prime nexus point for Coulson's T.A.H.I.T.I. resurrection, Endgame's Time Heist, and Loki's TVA branch.",
       "overview": "2012 Battle of New York — prime nexus point for Coulson's T.A.H.I.T.I. resurrection, Endgame's Time Heist, and Loki's TVA branch.",
@@ -230,7 +478,20 @@
       "seasonNumber": null,
       "collectionId": 86311,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Infinity Saga",
+      "runtimeMinutes": 143,
+      "totalEpisodes": 1,
+      "postCreditsCount": 2,
+      "postCreditsHint": "The Other reports Earth's defiance to Thanos; the Avengers silently eat shawarma.",
+      "prerequisiteTmdbIds": [
+        "movie:1726",
+        "movie:1724",
+        "movie:10138",
+        "movie:10195",
+        "movie:1771"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "short:119569",
@@ -241,8 +502,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2012,
-      "chronologicalSortKey": 390.0,
-      "narrativeMultiverseSortKey": 120.0,
+      "chronologicalSortKey": 530.0,
+      "narrativeMultiverseSortKey": 180.0,
       "placementSource": "CURATED",
       "placementReasoning": "Immediate aftermath of the 2012 Chitauri invasion in New York.",
       "overview": "Immediate aftermath of the 2012 Chitauri invasion in New York.",
@@ -251,7 +512,14 @@
       "seasonNumber": null,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Infinity Saga",
+      "runtimeMinutes": 12,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:68721",
@@ -262,8 +530,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2012,
-      "chronologicalSortKey": 400.0,
-      "narrativeMultiverseSortKey": 130.0,
+      "chronologicalSortKey": 540.0,
+      "narrativeMultiverseSortKey": 190.0,
       "placementSource": "CURATED",
       "placementReasoning": "Christmas 2012 Extremis crisis — directly leads into Agents of S.H.I.E.L.D. Pilot's Centipede project.",
       "overview": "Christmas 2012 Extremis crisis — directly leads into Agents of S.H.I.E.L.D. Pilot's Centipede project.",
@@ -272,7 +540,17 @@
       "seasonNumber": null,
       "collectionId": 131292,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Infinity Saga",
+      "runtimeMinutes": 130,
+      "totalEpisodes": 1,
+      "postCreditsCount": 1,
+      "postCreditsHint": "Tony finishes recounting his story to a sleeping Bruce Banner.",
+      "prerequisiteTmdbIds": [
+        "movie:10138",
+        "movie:24428"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "short:253980",
@@ -283,8 +561,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2013,
-      "chronologicalSortKey": 430.0,
-      "narrativeMultiverseSortKey": 140.0,
+      "chronologicalSortKey": 570.0,
+      "narrativeMultiverseSortKey": 200.0,
       "placementSource": "CURATED",
       "placementReasoning": "Seagate Prison epilogue foreshadowing Wenwu and the real Ten Rings.",
       "overview": "Seagate Prison epilogue foreshadowing Wenwu and the real Ten Rings.",
@@ -293,7 +571,14 @@
       "seasonNumber": null,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Infinity Saga",
+      "runtimeMinutes": 14,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:76338",
@@ -304,8 +589,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2013,
-      "chronologicalSortKey": 440.0,
-      "narrativeMultiverseSortKey": 150.0,
+      "chronologicalSortKey": 580.0,
+      "narrativeMultiverseSortKey": 210.0,
       "placementSource": "CURATED",
       "placementReasoning": "2013 Convergence in Greenwich (cleaned up by Coulson's team in Agents of S.H.I.E.L.D. S1E08).",
       "overview": "2013 Convergence in Greenwich (cleaned up by Coulson's team in Agents of S.H.I.E.L.D. S1E08).",
@@ -314,7 +599,17 @@
       "seasonNumber": null,
       "collectionId": 131296,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Infinity Saga",
+      "runtimeMinutes": 112,
+      "totalEpisodes": 1,
+      "postCreditsCount": 2,
+      "postCreditsHint": "Sif and Volstagg entrust the Reality Stone (Aether) to the Collector on Knowhere; Thor reunites with Jane.",
+      "prerequisiteTmdbIds": [
+        "movie:10195",
+        "movie:24428"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:100402",
@@ -325,8 +620,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2014,
-      "chronologicalSortKey": 470.0,
-      "narrativeMultiverseSortKey": 160.0,
+      "chronologicalSortKey": 610.0,
+      "narrativeMultiverseSortKey": 220.0,
       "placementSource": "CURATED",
       "placementReasoning": "2014 HYDRA uprising collapses S.H.I.E.L.D. mid-way through Agents of S.H.I.E.L.D. Season 1.",
       "overview": "2014 HYDRA uprising collapses S.H.I.E.L.D. mid-way through Agents of S.H.I.E.L.D. Season 1.",
@@ -335,7 +630,17 @@
       "seasonNumber": null,
       "collectionId": 131295,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Infinity Saga",
+      "runtimeMinutes": 136,
+      "totalEpisodes": 1,
+      "postCreditsCount": 2,
+      "postCreditsHint": "Baron Strucker unveils Pietro and Wanda Maximoff alongside Loki's scepter; Bucky visits the Smithsonian.",
+      "prerequisiteTmdbIds": [
+        "movie:1771",
+        "movie:24428"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:1403:s1",
@@ -346,8 +651,8 @@
       "productionStudio": "ABC / Marvel Television",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2013,
-      "chronologicalSortKey": 450.0,
-      "narrativeMultiverseSortKey": 170.0,
+      "chronologicalSortKey": 590.0,
+      "narrativeMultiverseSortKey": 230.0,
       "placementSource": "CURATED",
       "placementReasoning": "2013–2014 resurrection of Phil Coulson via Project T.A.H.I.T.I., Centipede/Deathlok, and ground-level fall of S.H.I.E.L.D. after Winter Soldier.",
       "overview": "2013–2014 resurrection of Phil Coulson via Project T.A.H.I.T.I., Centipede/Deathlok, and ground-level fall of S.H.I.E.L.D. after Winter Soldier.",
@@ -356,7 +661,18 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Marvel Television (ABC/Hulu)",
+      "runtimeMinutes": 946,
+      "totalEpisodes": 22,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "movie:24428",
+        "movie:68721",
+        "movie:100402"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:118340",
@@ -367,8 +683,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2014,
-      "chronologicalSortKey": 480.0,
-      "narrativeMultiverseSortKey": 180.0,
+      "chronologicalSortKey": 620.0,
+      "narrativeMultiverseSortKey": 240.0,
       "placementSource": "CURATED",
       "placementReasoning": "2014 formation of the Guardians around the Power Stone on Xandar.",
       "overview": "2014 formation of the Guardians around the Power Stone on Xandar.",
@@ -377,7 +693,14 @@
       "seasonNumber": null,
       "collectionId": 284433,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Infinity Saga",
+      "runtimeMinutes": 121,
+      "totalEpisodes": 1,
+      "postCreditsCount": 2,
+      "postCreditsHint": "Baby Groot dances behind Drax; Howard the Duck speaks with the Collector.",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:283995",
@@ -388,8 +711,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2014,
-      "chronologicalSortKey": 490.0,
-      "narrativeMultiverseSortKey": 190.0,
+      "chronologicalSortKey": 630.0,
+      "narrativeMultiverseSortKey": 250.0,
       "placementSource": "CURATED",
       "placementReasoning": "Set only months after Vol. 1 in late 2014.",
       "overview": "Set only months after Vol. 1 in late 2014.",
@@ -398,7 +721,16 @@
       "seasonNumber": null,
       "collectionId": 284433,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Infinity Saga",
+      "runtimeMinutes": 136,
+      "totalEpisodes": 1,
+      "postCreditsCount": 5,
+      "postCreditsHint": "Kraglin practices the fin; Stakar reassembles the original Ravagers; Ayesha creates Adam Warlock; Teen Groot; Stan Lee & the Watchers.",
+      "prerequisiteTmdbIds": [
+        "movie:118340"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:114471:s1",
@@ -409,8 +741,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2014,
-      "chronologicalSortKey": 500.0,
-      "narrativeMultiverseSortKey": 200.0,
+      "chronologicalSortKey": 640.0,
+      "narrativeMultiverseSortKey": 260.0,
       "placementSource": "CURATED",
       "placementReasoning": "Baby Groot cosmic shorts bridging Vol. 1 and Vol. 2.",
       "overview": "Baby Groot cosmic shorts bridging Vol. 1 and Vol. 2.",
@@ -419,7 +751,16 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 25,
+      "totalEpisodes": 5,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "movie:118340"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:114471:s2",
@@ -430,8 +771,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2014,
-      "chronologicalSortKey": 510.0,
-      "narrativeMultiverseSortKey": 210.0,
+      "chronologicalSortKey": 650.0,
+      "narrativeMultiverseSortKey": 270.0,
       "placementSource": "CURATED",
       "placementReasoning": "Continues Baby Groot's adventures aboard the Guardians' ship circa 2014.",
       "overview": "Continues Baby Groot's adventures aboard the Guardians' ship circa 2014.",
@@ -440,7 +781,17 @@
       "seasonNumber": 2,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 25,
+      "totalEpisodes": 5,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:114471:s1",
+        "movie:283995"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:61889:s1",
@@ -451,8 +802,8 @@
       "productionStudio": "Netflix / Marvel Television",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2014,
-      "chronologicalSortKey": 520.0,
-      "narrativeMultiverseSortKey": 220.0,
+      "chronologicalSortKey": 660.0,
+      "narrativeMultiverseSortKey": 280.0,
       "placementSource": "CURATED",
       "placementReasoning": "Post-Battle of New York Hell's Kitchen origin of Matt Murdock and Wilson Fisk on Earth-616.",
       "overview": "Post-Battle of New York Hell's Kitchen origin of Matt Murdock and Wilson Fisk on Earth-616.",
@@ -461,7 +812,16 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Defenders Saga",
+      "runtimeMinutes": 702,
+      "totalEpisodes": 13,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "movie:24428"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:38472:s1",
@@ -472,8 +832,8 @@
       "productionStudio": "Netflix / Marvel Television",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2015,
-      "chronologicalSortKey": 550.0,
-      "narrativeMultiverseSortKey": 230.0,
+      "chronologicalSortKey": 690.0,
+      "narrativeMultiverseSortKey": 290.0,
       "placementSource": "CURATED",
       "placementReasoning": "Early 2015 Alias Investigations confrontation with Kilgrave and introduction of Luke Cage.",
       "overview": "Early 2015 Alias Investigations confrontation with Kilgrave and introduction of Luke Cage.",
@@ -482,7 +842,14 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Defenders Saga",
+      "runtimeMinutes": 676,
+      "totalEpisodes": 13,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:1403:s2",
@@ -493,8 +860,8 @@
       "productionStudio": "ABC / Marvel Television",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2014,
-      "chronologicalSortKey": 530.0,
-      "narrativeMultiverseSortKey": 240.0,
+      "chronologicalSortKey": 670.0,
+      "narrativeMultiverseSortKey": 300.0,
       "placementSource": "CURATED",
       "placementReasoning": "2014–2015 Daisy 'Quake' Johnson Terrigenesis, Afterlife Inhumans, and Coulson's Theta Protocol providing Fury's Helicarrier & Loki's scepter intel for Age of Ultron.",
       "overview": "2014–2015 Daisy 'Quake' Johnson Terrigenesis, Afterlife Inhumans, and Coulson's Theta Protocol providing Fury's Helicarrier & Loki's scepter intel for Age of Ultron.",
@@ -503,7 +870,16 @@
       "seasonNumber": 2,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Marvel Television (ABC/Hulu)",
+      "runtimeMinutes": 946,
+      "totalEpisodes": 22,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:1403:s1"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:99861",
@@ -514,8 +890,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2015,
-      "chronologicalSortKey": 560.0,
-      "narrativeMultiverseSortKey": 250.0,
+      "chronologicalSortKey": 700.0,
+      "narrativeMultiverseSortKey": 310.0,
       "placementSource": "CURATED",
       "placementReasoning": "Spring 2015 HYDRA raid in Sokovia, creation of Vision, and Helicarrier rescue backed by Theta Protocol.",
       "overview": "Spring 2015 HYDRA raid in Sokovia, creation of Vision, and Helicarrier rescue backed by Theta Protocol.",
@@ -524,7 +900,18 @@
       "seasonNumber": null,
       "collectionId": 86311,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Infinity Saga",
+      "runtimeMinutes": 141,
+      "totalEpisodes": 1,
+      "postCreditsCount": 1,
+      "postCreditsHint": "Thanos dons the empty Infinity Gauntlet: 'Fine, I'll do it myself.'",
+      "prerequisiteTmdbIds": [
+        "movie:24428",
+        "movie:100402",
+        "tv:1403:s2"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:102899",
@@ -535,8 +922,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2015,
-      "chronologicalSortKey": 570.0,
-      "narrativeMultiverseSortKey": 260.0,
+      "chronologicalSortKey": 710.0,
+      "narrativeMultiverseSortKey": 320.0,
       "placementSource": "CURATED",
       "placementReasoning": "Summer 2015 introduction of Scott Lang and the Quantum Realm.",
       "overview": "Summer 2015 introduction of Scott Lang and the Quantum Realm.",
@@ -545,7 +932,16 @@
       "seasonNumber": null,
       "collectionId": 422834,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Infinity Saga",
+      "runtimeMinutes": 117,
+      "totalEpisodes": 1,
+      "postCreditsCount": 2,
+      "postCreditsHint": "Hank Pym unveils the prototype Wasp suit to Hope; Sam and Steve detain Bucky ahead of Civil War.",
+      "prerequisiteTmdbIds": [
+        "movie:99861"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:61889:s2",
@@ -556,8 +952,8 @@
       "productionStudio": "Netflix / Marvel Television",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2015,
-      "chronologicalSortKey": 580.0,
-      "narrativeMultiverseSortKey": 270.0,
+      "chronologicalSortKey": 720.0,
+      "narrativeMultiverseSortKey": 330.0,
       "placementSource": "CURATED",
       "placementReasoning": "Fall 2015 Hell's Kitchen debut of Frank Castle / The Punisher and Elektra Natchios against The Hand.",
       "overview": "Fall 2015 Hell's Kitchen debut of Frank Castle / The Punisher and Elektra Natchios against The Hand.",
@@ -566,7 +962,16 @@
       "seasonNumber": 2,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Defenders Saga",
+      "runtimeMinutes": 715,
+      "totalEpisodes": 13,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:61889:s1"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:62126:s1",
@@ -577,8 +982,8 @@
       "productionStudio": "Netflix / Marvel Television",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2015,
-      "chronologicalSortKey": 590.0,
-      "narrativeMultiverseSortKey": 280.0,
+      "chronologicalSortKey": 730.0,
+      "narrativeMultiverseSortKey": 340.0,
       "placementSource": "CURATED",
       "placementReasoning": "Late 2015 Harlem arc facing Cottonmouth, Mariah Dillard, and Hammer Industries Judas bullets.",
       "overview": "Late 2015 Harlem arc facing Cottonmouth, Mariah Dillard, and Hammer Industries Judas bullets.",
@@ -587,7 +992,16 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Defenders Saga",
+      "runtimeMinutes": 715,
+      "totalEpisodes": 13,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:38472:s1"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:62127:s1",
@@ -598,8 +1012,8 @@
       "productionStudio": "Netflix / Marvel Television",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2016,
-      "chronologicalSortKey": 620.0,
-      "narrativeMultiverseSortKey": 290.0,
+      "chronologicalSortKey": 760.0,
+      "narrativeMultiverseSortKey": 350.0,
       "placementSource": "CURATED",
       "placementReasoning": "Early 2016 return of Danny Rand from K'un-Lun to confront The Hand in NYC.",
       "overview": "Early 2016 return of Danny Rand from K'un-Lun to confront The Hand in NYC.",
@@ -608,7 +1022,14 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Defenders Saga",
+      "runtimeMinutes": 702,
+      "totalEpisodes": 13,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:62285:s1",
@@ -619,8 +1040,8 @@
       "productionStudio": "Netflix / Marvel Television",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2016,
-      "chronologicalSortKey": 630.0,
-      "narrativeMultiverseSortKey": 300.0,
+      "chronologicalSortKey": 770.0,
+      "narrativeMultiverseSortKey": 360.0,
       "placementSource": "CURATED",
       "placementReasoning": "Spring 2016 team-up of Daredevil, Jessica Jones, Luke Cage, and Iron Fist beneath Midland Circle.",
       "overview": "Spring 2016 team-up of Daredevil, Jessica Jones, Luke Cage, and Iron Fist beneath Midland Circle.",
@@ -629,7 +1050,19 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Defenders Saga",
+      "runtimeMinutes": 400,
+      "totalEpisodes": 8,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:61889:s2",
+        "tv:38472:s1",
+        "tv:62126:s1",
+        "tv:62127:s1"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:271110",
@@ -640,8 +1073,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2016,
-      "chronologicalSortKey": 640.0,
-      "narrativeMultiverseSortKey": 310.0,
+      "chronologicalSortKey": 780.0,
+      "narrativeMultiverseSortKey": 370.0,
       "placementSource": "CURATED",
       "placementReasoning": "Spring 2016 Sokovia Accords fracture the Avengers and govern powered registration across Agents of S.H.I.E.L.D.",
       "overview": "Spring 2016 Sokovia Accords fracture the Avengers and govern powered registration across Agents of S.H.I.E.L.D.",
@@ -650,7 +1083,18 @@
       "seasonNumber": null,
       "collectionId": 131295,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Infinity Saga",
+      "runtimeMinutes": 147,
+      "totalEpisodes": 1,
+      "postCreditsCount": 2,
+      "postCreditsHint": "T'Challa grants Bucky cryo-sanctuary in Wakanda; Peter Parker inspects Stark's Spider-Signal.",
+      "prerequisiteTmdbIds": [
+        "movie:100402",
+        "movie:99861",
+        "movie:102899"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:1403:s3",
@@ -661,8 +1105,8 @@
       "productionStudio": "ABC / Marvel Television",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2015,
-      "chronologicalSortKey": 600.0,
-      "narrativeMultiverseSortKey": 320.0,
+      "chronologicalSortKey": 740.0,
+      "narrativeMultiverseSortKey": 380.0,
       "placementSource": "CURATED",
       "placementReasoning": "2015–2016 global Inhuman outbreak, Secret Warriors, Maveth/Hive, and enforcement of the Civil War Sokovia Accords.",
       "overview": "2015–2016 global Inhuman outbreak, Secret Warriors, Maveth/Hive, and enforcement of the Civil War Sokovia Accords.",
@@ -671,7 +1115,18 @@
       "seasonNumber": 3,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Marvel Television (ABC/Hulu)",
+      "runtimeMinutes": 946,
+      "totalEpisodes": 22,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:1403:s2",
+        "movie:99861",
+        "movie:271110"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:69060:s1",
@@ -682,8 +1137,8 @@
       "productionStudio": "ABC / Marvel Television",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2016,
-      "chronologicalSortKey": 650.0,
-      "narrativeMultiverseSortKey": 330.0,
+      "chronologicalSortKey": 790.0,
+      "narrativeMultiverseSortKey": 390.0,
       "placementSource": "CURATED",
       "placementReasoning": "Digital mini-series following Yo-Yo Rodriguez signing the Sokovia Accords under Director Jeffrey Mace prior to Season 4.",
       "overview": "Digital mini-series following Yo-Yo Rodriguez signing the Sokovia Accords under Director Jeffrey Mace prior to Season 4.",
@@ -692,7 +1147,16 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Marvel Television (ABC/Hulu)",
+      "runtimeMinutes": 26,
+      "totalEpisodes": 6,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:1403:s3"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:497698",
@@ -703,8 +1167,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2016,
-      "chronologicalSortKey": 660.0,
-      "narrativeMultiverseSortKey": 340.0,
+      "chronologicalSortKey": 800.0,
+      "narrativeMultiverseSortKey": 400.0,
       "placementSource": "CURATED",
       "placementReasoning": "Set immediately between Civil War's airport battle and Natasha's escape from the Red Room.",
       "overview": "Set immediately between Civil War's airport battle and Natasha's escape from the Red Room.",
@@ -713,7 +1177,16 @@
       "seasonNumber": null,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 134,
+      "totalEpisodes": 1,
+      "postCreditsCount": 1,
+      "postCreditsHint": "Valentina Allegra de Fontaine directs Yelena Belova at Natasha's grave to target Clint Barton (Hawkeye).",
+      "prerequisiteTmdbIds": [
+        "movie:271110"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:284054",
@@ -724,8 +1197,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2016,
-      "chronologicalSortKey": 670.0,
-      "narrativeMultiverseSortKey": 350.0,
+      "chronologicalSortKey": 810.0,
+      "narrativeMultiverseSortKey": 410.0,
       "placementSource": "CURATED",
       "placementReasoning": "Takes place one week after King T'Chaka's assassination in Civil War.",
       "overview": "Takes place one week after King T'Chaka's assassination in Civil War.",
@@ -734,7 +1207,16 @@
       "seasonNumber": null,
       "collectionId": 529892,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Infinity Saga",
+      "runtimeMinutes": 134,
+      "totalEpisodes": 1,
+      "postCreditsCount": 2,
+      "postCreditsHint": "T'Challa opens Wakanda to the UN; Shuri greets a healed Bucky Barnes ('White Wolf').",
+      "prerequisiteTmdbIds": [
+        "movie:271110"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:315635",
@@ -745,8 +1227,8 @@
       "productionStudio": "Marvel Studios / Columbia Pictures",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2016,
-      "chronologicalSortKey": 680.0,
-      "narrativeMultiverseSortKey": 360.0,
+      "chronologicalSortKey": 820.0,
+      "narrativeMultiverseSortKey": 420.0,
       "placementSource": "CURATED",
       "placementReasoning": "Fall 2016 following Peter Parker's return from Berlin.",
       "overview": "Fall 2016 following Peter Parker's return from Berlin.",
@@ -755,7 +1237,16 @@
       "seasonNumber": null,
       "collectionId": 531241,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Infinity Saga",
+      "runtimeMinutes": 133,
+      "totalEpisodes": 1,
+      "postCreditsCount": 2,
+      "postCreditsHint": "Mac Gargan (Scorpion) confronts Adrian Toomes in prison; Captain America films a patience PSA.",
+      "prerequisiteTmdbIds": [
+        "movie:271110"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:67178:s1",
@@ -766,8 +1257,8 @@
       "productionStudio": "Netflix / Marvel Television",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2016,
-      "chronologicalSortKey": 690.0,
-      "narrativeMultiverseSortKey": 370.0,
+      "chronologicalSortKey": 830.0,
+      "narrativeMultiverseSortKey": 430.0,
       "placementSource": "CURATED",
       "placementReasoning": "Late 2016 conspiracy thriller pairing Frank Castle with Micro after Daredevil Season 2.",
       "overview": "Late 2016 conspiracy thriller pairing Frank Castle with Micro after Daredevil Season 2.",
@@ -776,7 +1267,16 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Defenders Saga",
+      "runtimeMinutes": 689,
+      "totalEpisodes": 13,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:61889:s2"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:284052",
@@ -787,8 +1287,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2016,
-      "chronologicalSortKey": 700.0,
-      "narrativeMultiverseSortKey": 380.0,
+      "chronologicalSortKey": 840.0,
+      "narrativeMultiverseSortKey": 440.0,
       "placementSource": "CURATED",
       "placementReasoning": "2016–2017 Kamar-Taj mystic arts training and Time Stone defense.",
       "overview": "2016–2017 Kamar-Taj mystic arts training and Time Stone defense.",
@@ -797,7 +1297,14 @@
       "seasonNumber": null,
       "collectionId": 618529,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Infinity Saga",
+      "runtimeMinutes": 115,
+      "totalEpisodes": 1,
+      "postCreditsCount": 2,
+      "postCreditsHint": "Strange offers Thor help locating Odin (Ragnarok); Mordo strips Pangborn's magic ('Too many sorcerers').",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:1403:s4",
@@ -808,8 +1315,8 @@
       "productionStudio": "ABC / Marvel Television",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2016,
-      "chronologicalSortKey": 710.0,
-      "narrativeMultiverseSortKey": 390.0,
+      "chronologicalSortKey": 850.0,
+      "narrativeMultiverseSortKey": 450.0,
       "placementSource": "CURATED",
       "placementReasoning": "2016–2017 Robbie Reyes / Ghost Rider, early Darkhold tome appearance, AIDA's LMDs, and the HYDRA Framework virtual reality.",
       "overview": "2016–2017 Robbie Reyes / Ghost Rider, early Darkhold tome appearance, AIDA's LMDs, and the HYDRA Framework virtual reality.",
@@ -818,7 +1325,17 @@
       "seasonNumber": 4,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Marvel Television (ABC/Hulu)",
+      "runtimeMinutes": 946,
+      "totalEpisodes": 22,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:1403:s3",
+        "movie:284052"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:68716:s1",
@@ -829,8 +1346,8 @@
       "productionStudio": "ABC / Marvel Television",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2017,
-      "chronologicalSortKey": 740.0,
-      "narrativeMultiverseSortKey": 400.0,
+      "chronologicalSortKey": 880.0,
+      "narrativeMultiverseSortKey": 460.0,
       "placementSource": "CURATED",
       "placementReasoning": "2017 lunar city of Attilan & Hawaii exile introducing Anson Mount's Black Bolt (later reprised on Earth-838 in Multiverse of Madness).",
       "overview": "2017 lunar city of Attilan & Hawaii exile introducing Anson Mount's Black Bolt (later reprised on Earth-838 in Multiverse of Madness).",
@@ -839,7 +1356,14 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Marvel Television (ABC/Hulu)",
+      "runtimeMinutes": 344,
+      "totalEpisodes": 8,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:66190:s1",
@@ -850,8 +1374,8 @@
       "productionStudio": "Freeform / Marvel Television",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2017,
-      "chronologicalSortKey": 750.0,
-      "narrativeMultiverseSortKey": 410.0,
+      "chronologicalSortKey": 890.0,
+      "narrativeMultiverseSortKey": 470.0,
       "placementSource": "CURATED",
       "placementReasoning": "2017 New Orleans Darkforce/Lightforce origin of Tandy Bowen & Tyrone Johnson featuring Detective Brigid O'Reilly from Harlem.",
       "overview": "2017 New Orleans Darkforce/Lightforce origin of Tandy Bowen & Tyrone Johnson featuring Detective Brigid O'Reilly from Harlem.",
@@ -860,7 +1384,14 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Marvel Television (ABC/Hulu)",
+      "runtimeMinutes": 440,
+      "totalEpisodes": 10,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:38472:s2",
@@ -871,8 +1402,8 @@
       "productionStudio": "Netflix / Marvel Television",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2017,
-      "chronologicalSortKey": 760.0,
-      "narrativeMultiverseSortKey": 420.0,
+      "chronologicalSortKey": 900.0,
+      "narrativeMultiverseSortKey": 480.0,
       "placementSource": "CURATED",
       "placementReasoning": "Spring 2017 IGH investigation referencing the Raft supermax prison post-Civil War.",
       "overview": "Spring 2017 IGH investigation referencing the Raft supermax prison post-Civil War.",
@@ -881,7 +1412,17 @@
       "seasonNumber": 2,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Defenders Saga",
+      "runtimeMinutes": 663,
+      "totalEpisodes": 13,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:38472:s1",
+        "tv:62285:s1"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:62126:s2",
@@ -892,8 +1433,8 @@
       "productionStudio": "Netflix / Marvel Television",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2017,
-      "chronologicalSortKey": 770.0,
-      "narrativeMultiverseSortKey": 430.0,
+      "chronologicalSortKey": 910.0,
+      "narrativeMultiverseSortKey": 490.0,
       "placementSource": "CURATED",
       "placementReasoning": "Summer 2017 Harlem turf war with Bushmaster, featuring Danny Rand and New Orleans ties to O'Reilly.",
       "overview": "Summer 2017 Harlem turf war with Bushmaster, featuring Danny Rand and New Orleans ties to O'Reilly.",
@@ -902,7 +1443,17 @@
       "seasonNumber": 2,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Defenders Saga",
+      "runtimeMinutes": 728,
+      "totalEpisodes": 13,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:62126:s1",
+        "tv:62285:s1"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:62127:s2",
@@ -913,8 +1464,8 @@
       "productionStudio": "Netflix / Marvel Television",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2017,
-      "chronologicalSortKey": 780.0,
-      "narrativeMultiverseSortKey": 440.0,
+      "chronologicalSortKey": 920.0,
+      "narrativeMultiverseSortKey": 500.0,
       "placementSource": "CURATED",
       "placementReasoning": "Fall 2017 Chinatown conflict against Davos & Typhoid Mary alongside Colleen Wing and Misty Knight.",
       "overview": "Fall 2017 Chinatown conflict against Davos & Typhoid Mary alongside Colleen Wing and Misty Knight.",
@@ -923,7 +1474,17 @@
       "seasonNumber": 2,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Defenders Saga",
+      "runtimeMinutes": 520,
+      "totalEpisodes": 10,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:62127:s1",
+        "tv:62285:s1"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:61889:s3",
@@ -934,8 +1495,8 @@
       "productionStudio": "Netflix / Marvel Television",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2017,
-      "chronologicalSortKey": 790.0,
-      "narrativeMultiverseSortKey": 450.0,
+      "chronologicalSortKey": 930.0,
+      "narrativeMultiverseSortKey": 510.0,
       "placementSource": "CURATED",
       "placementReasoning": "Late 2017 recovery of Matt Murdock post-Defenders against Wilson Fisk and Benjamin 'Dex' Poindexter / Bullseye (directly continued in Born Again).",
       "overview": "Late 2017 recovery of Matt Murdock post-Defenders against Wilson Fisk and Benjamin 'Dex' Poindexter / Bullseye (directly continued in Born Again).",
@@ -944,7 +1505,17 @@
       "seasonNumber": 3,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Defenders Saga",
+      "runtimeMinutes": 689,
+      "totalEpisodes": 13,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:61889:s2",
+        "tv:62285:s1"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:66190:s2",
@@ -955,8 +1526,8 @@
       "productionStudio": "Freeform / Marvel Television",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2017,
-      "chronologicalSortKey": 800.0,
-      "narrativeMultiverseSortKey": 460.0,
+      "chronologicalSortKey": 940.0,
+      "narrativeMultiverseSortKey": 520.0,
       "placementSource": "CURATED",
       "placementReasoning": "Late 2017 Mayhem & D'Spayre arc ending with Tandy and Tyrone departing New Orleans for Los Angeles (Runaways S3).",
       "overview": "Late 2017 Mayhem & D'Spayre arc ending with Tandy and Tyrone departing New Orleans for Los Angeles (Runaways S3).",
@@ -965,7 +1536,17 @@
       "seasonNumber": 2,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Marvel Television (ABC/Hulu)",
+      "runtimeMinutes": 440,
+      "totalEpisodes": 10,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:66190:s1",
+        "tv:62126:s2"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:67466:s1",
@@ -976,8 +1557,8 @@
       "productionStudio": "Hulu / Marvel Television",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2017,
-      "chronologicalSortKey": 810.0,
-      "narrativeMultiverseSortKey": 470.0,
+      "chronologicalSortKey": 950.0,
+      "narrativeMultiverseSortKey": 530.0,
       "placementSource": "CURATED",
       "placementReasoning": "Late 2017 Los Angeles discovery of The Pride and Jonah's Gibborim ship.",
       "overview": "Late 2017 Los Angeles discovery of The Pride and Jonah's Gibborim ship.",
@@ -986,7 +1567,14 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Marvel Television (ABC/Hulu)",
+      "runtimeMinutes": 480,
+      "totalEpisodes": 10,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:67466:s2",
@@ -997,8 +1585,8 @@
       "productionStudio": "Hulu / Marvel Television",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2018,
-      "chronologicalSortKey": 860.0,
-      "narrativeMultiverseSortKey": 480.0,
+      "chronologicalSortKey": 1000.0,
+      "narrativeMultiverseSortKey": 540.0,
       "placementSource": "CURATED",
       "placementReasoning": "Early 2018 Hostel hideout and Staff of One battles in Los Angeles.",
       "overview": "Early 2018 Hostel hideout and Staff of One battles in Los Angeles.",
@@ -1007,7 +1595,16 @@
       "seasonNumber": 2,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Marvel Television (ABC/Hulu)",
+      "runtimeMinutes": 610,
+      "totalEpisodes": 13,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:67466:s1"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:67466:s3",
@@ -1018,8 +1615,8 @@
       "productionStudio": "Hulu / Marvel Television",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2018,
-      "chronologicalSortKey": 870.0,
-      "narrativeMultiverseSortKey": 490.0,
+      "chronologicalSortKey": 1010.0,
+      "narrativeMultiverseSortKey": 550.0,
       "placementSource": "CURATED",
       "placementReasoning": "2018 confrontation with Morgan le Fay, the Darkhold, and Dark Dimension crossover with Cloak & Dagger.",
       "overview": "2018 confrontation with Morgan le Fay, the Darkhold, and Dark Dimension crossover with Cloak & Dagger.",
@@ -1028,7 +1625,17 @@
       "seasonNumber": 3,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Marvel Television (ABC/Hulu)",
+      "runtimeMinutes": 470,
+      "totalEpisodes": 10,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:67466:s2",
+        "tv:66190:s2"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:67178:s2",
@@ -1039,8 +1646,8 @@
       "productionStudio": "Netflix / Marvel Television",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2018,
-      "chronologicalSortKey": 880.0,
-      "narrativeMultiverseSortKey": 500.0,
+      "chronologicalSortKey": 1020.0,
+      "narrativeMultiverseSortKey": 560.0,
       "placementSource": "CURATED",
       "placementReasoning": "Early 2018 showdown with Billy Russo / Jigsaw and John Pilgrim pre-Blip.",
       "overview": "Early 2018 showdown with Billy Russo / Jigsaw and John Pilgrim pre-Blip.",
@@ -1049,7 +1656,16 @@
       "seasonNumber": 2,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Defenders Saga",
+      "runtimeMinutes": 689,
+      "totalEpisodes": 13,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:67178:s1"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:38472:s3",
@@ -1060,8 +1676,8 @@
       "productionStudio": "Netflix / Marvel Television",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2018,
-      "chronologicalSortKey": 890.0,
-      "narrativeMultiverseSortKey": 510.0,
+      "chronologicalSortKey": 1030.0,
+      "narrativeMultiverseSortKey": 570.0,
       "placementSource": "CURATED",
       "placementReasoning": "Spring 2018 Gregory Sallinger investigation sending Trish Walker to the Raft just prior to Infinity War.",
       "overview": "Spring 2018 Gregory Sallinger investigation sending Trish Walker to the Raft just prior to Infinity War.",
@@ -1070,7 +1686,16 @@
       "seasonNumber": 3,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Defenders Saga",
+      "runtimeMinutes": 663,
+      "totalEpisodes": 13,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:38472:s2"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:284053",
@@ -1081,8 +1706,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2017,
-      "chronologicalSortKey": 820.0,
-      "narrativeMultiverseSortKey": 520.0,
+      "chronologicalSortKey": 960.0,
+      "narrativeMultiverseSortKey": 580.0,
       "placementSource": "CURATED",
       "placementReasoning": "Late 2017 destruction of Asgard; post-credits lead directly into Thanos's ambush in Infinity War.",
       "overview": "Late 2017 destruction of Asgard; post-credits lead directly into Thanos's ambush in Infinity War.",
@@ -1091,7 +1716,18 @@
       "seasonNumber": null,
       "collectionId": 131296,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Infinity Saga",
+      "runtimeMinutes": 130,
+      "totalEpisodes": 1,
+      "postCreditsCount": 2,
+      "postCreditsHint": "Thanos's Sanctuary II warship intercepts the Asgardian refugee vessel; the Grandmaster confronts Sakaar rebels.",
+      "prerequisiteTmdbIds": [
+        "movie:76338",
+        "movie:99861",
+        "movie:284052"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:1403:s5",
@@ -1102,8 +1738,8 @@
       "productionStudio": "ABC / Marvel Television",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2018,
-      "chronologicalSortKey": 900.0,
-      "narrativeMultiverseSortKey": 530.0,
+      "chronologicalSortKey": 1040.0,
+      "narrativeMultiverseSortKey": 590.0,
       "placementSource": "CURATED",
       "placementReasoning": "2091 Lighthouse future time-loop broken in Spring 2018 Chicago against Graviton explicitly concurrent with Thanos's assault in Infinity War.",
       "overview": "2091 Lighthouse future time-loop broken in Spring 2018 Chicago against Graviton explicitly concurrent with Thanos's assault in Infinity War.",
@@ -1112,7 +1748,16 @@
       "seasonNumber": 5,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Marvel Television (ABC/Hulu)",
+      "runtimeMinutes": 946,
+      "totalEpisodes": 22,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:1403:s4"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:363088",
@@ -1123,8 +1768,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2018,
-      "chronologicalSortKey": 910.0,
-      "narrativeMultiverseSortKey": 540.0,
+      "chronologicalSortKey": 1050.0,
+      "narrativeMultiverseSortKey": 600.0,
       "placementSource": "CURATED",
       "placementReasoning": "Spring 2018 Quantum Realm rescue; mid-credits snap occurs simultaneously with Infinity War.",
       "overview": "Spring 2018 Quantum Realm rescue; mid-credits snap occurs simultaneously with Infinity War.",
@@ -1133,7 +1778,17 @@
       "seasonNumber": null,
       "collectionId": 422834,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Infinity Saga",
+      "runtimeMinutes": 118,
+      "totalEpisodes": 1,
+      "postCreditsCount": 2,
+      "postCreditsHint": "Hank, Janet, and Hope turn to dust during Thanos's Snap, stranding Scott Lang inside the Quantum Realm.",
+      "prerequisiteTmdbIds": [
+        "movie:102899",
+        "movie:271110"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:299536",
@@ -1144,8 +1799,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2018,
-      "chronologicalSortKey": 920.0,
-      "narrativeMultiverseSortKey": 550.0,
+      "chronologicalSortKey": 1060.0,
+      "narrativeMultiverseSortKey": 610.0,
       "placementSource": "CURATED",
       "placementReasoning": "Spring 2018 Blip triggered by Thanos across Earth-616.",
       "overview": "Spring 2018 Blip triggered by Thanos across Earth-616.",
@@ -1154,7 +1809,20 @@
       "seasonNumber": null,
       "collectionId": 86311,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Infinity Saga",
+      "runtimeMinutes": 149,
+      "totalEpisodes": 1,
+      "postCreditsCount": 1,
+      "postCreditsHint": "Nick Fury activates a modified pager displaying Captain Marvel's star emblem right before turning to dust.",
+      "prerequisiteTmdbIds": [
+        "movie:271110",
+        "movie:283995",
+        "movie:284053",
+        "movie:284054",
+        "movie:284052"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:299537",
@@ -1165,8 +1833,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 1995,
-      "chronologicalSortKey": 150.0,
-      "narrativeMultiverseSortKey": 560.0,
+      "chronologicalSortKey": 170.0,
+      "narrativeMultiverseSortKey": 620.0,
       "placementSource": "CURATED",
       "placementReasoning": "Set in 1995 with young Nick Fury & Phil Coulson; narrative bridge answering Fury's Infinity War pager before Endgame.",
       "overview": "Set in 1995 with young Nick Fury & Phil Coulson; narrative bridge answering Fury's Infinity War pager before Endgame.",
@@ -1175,7 +1843,14 @@
       "seasonNumber": null,
       "collectionId": 623911,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Infinity Saga",
+      "runtimeMinutes": 123,
+      "totalEpisodes": 1,
+      "postCreditsCount": 2,
+      "postCreditsHint": "Carol Danvers arrives at Avengers Compound in 2018 asking 'Where's Fury?'; Goose coughs up the Tesseract in 1995.",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:1403:s6",
@@ -1186,8 +1861,8 @@
       "productionStudio": "ABC / Marvel Television",
       "earthId": "Alternate",
       "inUniverseYearStart": 2019,
-      "chronologicalSortKey": 970.0,
-      "narrativeMultiverseSortKey": 570.0,
+      "chronologicalSortKey": 1120.0,
+      "narrativeMultiverseSortKey": 630.0,
       "placementSource": "CURATED",
       "placementReasoning": "Set one year after Season 5 (2019 branched/post-loop timeline) facing Chronicom hunters, Sarge, and Izel.",
       "overview": "Set one year after Season 5 (2019 branched/post-loop timeline) facing Chronicom hunters, Sarge, and Izel.",
@@ -1196,7 +1871,16 @@
       "seasonNumber": 6,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Marvel Television (ABC/Hulu)",
+      "runtimeMinutes": 559,
+      "totalEpisodes": 13,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:1403:s5"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:1403:s7",
@@ -1208,7 +1892,7 @@
       "earthId": "Alternate",
       "inUniverseYearStart": 1931,
       "chronologicalSortKey": 20.0,
-      "narrativeMultiverseSortKey": 580.0,
+      "narrativeMultiverseSortKey": 640.0,
       "placementSource": "CURATED",
       "placementReasoning": "Time-stream jumps from 1931 SSR birth through 1955 Daniel Sousa rescue and 1983 Afterlife, navigating back via the Quantum Realm.",
       "overview": "Time-stream jumps from 1931 SSR birth through 1955 Daniel Sousa rescue and 1983 Afterlife, navigating back via the Quantum Realm.",
@@ -1217,7 +1901,17 @@
       "seasonNumber": 7,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Marvel Television (ABC/Hulu)",
+      "runtimeMinutes": 559,
+      "totalEpisodes": 13,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:1403:s6",
+        "tv:61550:s2"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:88987:s1",
@@ -1228,8 +1922,8 @@
       "productionStudio": "Hulu / Marvel Television",
       "earthId": "Alternate",
       "inUniverseYearStart": 2020,
-      "chronologicalSortKey": 990.0,
-      "narrativeMultiverseSortKey": 590.0,
+      "chronologicalSortKey": 1140.0,
+      "narrativeMultiverseSortKey": 650.0,
       "placementSource": "CURATED",
       "placementReasoning": "Standalone supernatural Marvel Television thriller following Daimon and Ana Helstrom in Oregon.",
       "overview": "Standalone supernatural Marvel Television thriller following Daimon and Ana Helstrom in Oregon.",
@@ -1238,7 +1932,14 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Marvel Television (ABC/Hulu)",
+      "runtimeMinutes": 490,
+      "totalEpisodes": 10,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:299534",
@@ -1249,8 +1950,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2023,
-      "chronologicalSortKey": 1030.0,
-      "narrativeMultiverseSortKey": 600.0,
+      "chronologicalSortKey": 1200.0,
+      "narrativeMultiverseSortKey": 660.0,
       "placementSource": "CURATED",
       "placementReasoning": "Five-year jump to October 2023; Time Heist features Agent Carter's Edwin Jarvis in 1970 and spawns the 2012 Loki TVA branch.",
       "overview": "Five-year jump to October 2023; Time Heist features Agent Carter's Edwin Jarvis in 1970 and spawns the 2012 Loki TVA branch.",
@@ -1259,7 +1960,18 @@
       "seasonNumber": null,
       "collectionId": 86311,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Infinity Saga",
+      "runtimeMinutes": 181,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "movie:299536",
+        "movie:363088",
+        "movie:299537"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:84958:s1",
@@ -1270,8 +1982,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "TVA/Void",
       "inUniverseYearStart": 2012,
-      "chronologicalSortKey": 410.0,
-      "narrativeMultiverseSortKey": 610.0,
+      "chronologicalSortKey": 550.0,
+      "narrativeMultiverseSortKey": 670.0,
       "placementSource": "CURATED",
       "placementReasoning": "Branches out of 2012 New York into the TVA/Void; Sylvie fractures the Sacred Timeline at the Citadel at the End of Time.",
       "overview": "Branches out of 2012 New York into the TVA/Void; Sylvie fractures the Sacred Timeline at the Citadel at the End of Time.",
@@ -1280,7 +1992,17 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 285,
+      "totalEpisodes": 6,
+      "postCreditsCount": 1,
+      "postCreditsHint": "Stamps 'Loki will return in Season 2' inside TVA case files.",
+      "prerequisiteTmdbIds": [
+        "movie:24428",
+        "movie:299534"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:91363:s1",
@@ -1291,8 +2013,8 @@
       "productionStudio": "Marvel Studios Animation",
       "earthId": "Alternate",
       "inUniverseYearStart": 2023,
-      "chronologicalSortKey": 1040.0,
-      "narrativeMultiverseSortKey": 620.0,
+      "chronologicalSortKey": 1210.0,
+      "narrativeMultiverseSortKey": 680.0,
       "placementSource": "CURATED",
       "placementReasoning": "Explores newly unleashed multiverse branches immediately after He Who Remains' death.",
       "overview": "Explores newly unleashed multiverse branches immediately after He Who Remains' death.",
@@ -1301,7 +2023,16 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 297,
+      "totalEpisodes": 9,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:84958:s1"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:85271:s1",
@@ -1312,8 +2043,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2023,
-      "chronologicalSortKey": 1050.0,
-      "narrativeMultiverseSortKey": 630.0,
+      "chronologicalSortKey": 1220.0,
+      "narrativeMultiverseSortKey": 690.0,
       "placementSource": "CURATED",
       "placementReasoning": "November 2023 (three weeks post-Endgame); Wanda awakens as the Scarlet Witch with Agatha's Darkhold.",
       "overview": "November 2023 (three weeks post-Endgame); Wanda awakens as the Scarlet Witch with Agatha's Darkhold.",
@@ -1322,7 +2053,17 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 315,
+      "totalEpisodes": 9,
+      "postCreditsCount": 2,
+      "postCreditsHint": "Monica Rambeau is summoned to space by a Skrull for Fury; Scarlet Witch astral-projects while studying the Darkhold.",
+      "prerequisiteTmdbIds": [
+        "movie:99861",
+        "movie:299534"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:566525",
@@ -1333,8 +2074,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2024,
-      "chronologicalSortKey": 1080.0,
-      "narrativeMultiverseSortKey": 640.0,
+      "chronologicalSortKey": 1250.0,
+      "narrativeMultiverseSortKey": 700.0,
       "placementSource": "CURATED",
       "placementReasoning": "Spring 2024 around Qingming Festival on Earth-616.",
       "overview": "Spring 2024 around Qingming Festival on Earth-616.",
@@ -1343,7 +2084,14 @@
       "seasonNumber": null,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 132,
+      "totalEpisodes": 1,
+      "postCreditsCount": 2,
+      "postCreditsHint": "Wong, Bruce Banner, and Carol Danvers analyze a beacon inside the Ten Rings; Xialing rebuilds the Ten Rings organization.",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:88396:s1",
@@ -1354,8 +2102,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2024,
-      "chronologicalSortKey": 1090.0,
-      "narrativeMultiverseSortKey": 650.0,
+      "chronologicalSortKey": 1260.0,
+      "narrativeMultiverseSortKey": 710.0,
       "placementSource": "CURATED",
       "placementReasoning": "Spring 2024 (six months post-Blip); Sam Wilson claims the Captain America shield.",
       "overview": "Spring 2024 (six months post-Blip); Sam Wilson claims the Captain America shield.",
@@ -1364,7 +2112,17 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 305,
+      "totalEpisodes": 6,
+      "postCreditsCount": 1,
+      "postCreditsHint": "Pardoned Sharon Carter reveals herself as the Power Broker gaining access to US government weapons.",
+      "prerequisiteTmdbIds": [
+        "movie:271110",
+        "movie:299534"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:429617",
@@ -1375,8 +2133,8 @@
       "productionStudio": "Marvel Studios / Columbia Pictures",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2024,
-      "chronologicalSortKey": 1100.0,
-      "narrativeMultiverseSortKey": 660.0,
+      "chronologicalSortKey": 1270.0,
+      "narrativeMultiverseSortKey": 720.0,
       "placementSource": "CURATED",
       "placementReasoning": "Summer 2024 European school trip; Mysterio exposes Peter Parker's identity.",
       "overview": "Summer 2024 European school trip; Mysterio exposes Peter Parker's identity.",
@@ -1385,7 +2143,17 @@
       "seasonNumber": null,
       "collectionId": 531241,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Infinity Saga",
+      "runtimeMinutes": 129,
+      "totalEpisodes": 1,
+      "postCreditsCount": 2,
+      "postCreditsHint": "J. Jonah Jameson broadcasts Mysterio's doctored video outing Peter Parker; Talos & Soren reveal they stood in for Fury & Hill.",
+      "prerequisiteTmdbIds": [
+        "movie:315635",
+        "movie:299534"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:524434",
@@ -1396,8 +2164,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2024,
-      "chronologicalSortKey": 1110.0,
-      "narrativeMultiverseSortKey": 670.0,
+      "chronologicalSortKey": 1280.0,
+      "narrativeMultiverseSortKey": 730.0,
       "placementSource": "CURATED",
       "placementReasoning": "Fall 2024 Emergence of Tiamut on Earth-616.",
       "overview": "Fall 2024 Emergence of Tiamut on Earth-616.",
@@ -1406,7 +2174,14 @@
       "seasonNumber": null,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 156,
+      "totalEpisodes": 1,
+      "postCreditsCount": 2,
+      "postCreditsHint": "Eros (Starfox) and Pip teleport aboard the Domo; Dane Whitman reaches for the Ebony Blade as Blade's voice warns him off.",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:557",
@@ -1417,8 +2192,8 @@
       "productionStudio": "Columbia Pictures",
       "earthId": "Earth-96283",
       "inUniverseYearStart": 2002,
-      "chronologicalSortKey": 200.0,
-      "narrativeMultiverseSortKey": 680.0,
+      "chronologicalSortKey": 230.0,
+      "narrativeMultiverseSortKey": 740.0,
       "placementSource": "CURATED",
       "placementReasoning": "Earth-96283 origin of Tobey Maguire's Spider-Man and Norman Osborn's Green Goblin; slotted before No Way Home incursion.",
       "overview": "Earth-96283 origin of Tobey Maguire's Spider-Man and Norman Osborn's Green Goblin; slotted before No Way Home incursion.",
@@ -1427,7 +2202,14 @@
       "seasonNumber": null,
       "collectionId": 556,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Spider-Man & Sony Multiverse",
+      "runtimeMinutes": 121,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:558",
@@ -1438,8 +2220,8 @@
       "productionStudio": "Columbia Pictures",
       "earthId": "Earth-96283",
       "inUniverseYearStart": 2004,
-      "chronologicalSortKey": 240.0,
-      "narrativeMultiverseSortKey": 690.0,
+      "chronologicalSortKey": 290.0,
+      "narrativeMultiverseSortKey": 750.0,
       "placementSource": "CURATED",
       "placementReasoning": "Earth-96283 Otto Octavius / Doc Ock arc directly pulled from the river climax into No Way Home.",
       "overview": "Earth-96283 Otto Octavius / Doc Ock arc directly pulled from the river climax into No Way Home.",
@@ -1448,7 +2230,16 @@
       "seasonNumber": null,
       "collectionId": 556,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Spider-Man & Sony Multiverse",
+      "runtimeMinutes": 127,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "movie:557"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:559",
@@ -1459,8 +2250,8 @@
       "productionStudio": "Columbia Pictures",
       "earthId": "Earth-96283",
       "inUniverseYearStart": 2005,
-      "chronologicalSortKey": 270.0,
-      "narrativeMultiverseSortKey": 700.0,
+      "chronologicalSortKey": 330.0,
+      "narrativeMultiverseSortKey": 760.0,
       "placementSource": "CURATED",
       "placementReasoning": "Earth-96283 Flint Marko / Sandman arc completing Raimi trilogy context before No Way Home.",
       "overview": "Earth-96283 Flint Marko / Sandman arc completing Raimi trilogy context before No Way Home.",
@@ -1469,7 +2260,16 @@
       "seasonNumber": null,
       "collectionId": 556,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Spider-Man & Sony Multiverse",
+      "runtimeMinutes": 139,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "movie:558"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:1930",
@@ -1480,8 +2280,8 @@
       "productionStudio": "Columbia Pictures",
       "earthId": "Earth-120703",
       "inUniverseYearStart": 2012,
-      "chronologicalSortKey": 420.0,
-      "narrativeMultiverseSortKey": 710.0,
+      "chronologicalSortKey": 560.0,
+      "narrativeMultiverseSortKey": 770.0,
       "placementSource": "CURATED",
       "placementReasoning": "Earth-120703 Andrew Garfield Spider-Man and Dr. Curt Connors / Lizard origin before No Way Home.",
       "overview": "Earth-120703 Andrew Garfield Spider-Man and Dr. Curt Connors / Lizard origin before No Way Home.",
@@ -1490,7 +2290,14 @@
       "seasonNumber": null,
       "collectionId": 125574,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Spider-Man & Sony Multiverse",
+      "runtimeMinutes": 136,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:102382",
@@ -1501,8 +2308,8 @@
       "productionStudio": "Columbia Pictures",
       "earthId": "Earth-120703",
       "inUniverseYearStart": 2014,
-      "chronologicalSortKey": 540.0,
-      "narrativeMultiverseSortKey": 720.0,
+      "chronologicalSortKey": 680.0,
+      "narrativeMultiverseSortKey": 780.0,
       "placementSource": "CURATED",
       "placementReasoning": "Earth-120703 Max Dillon / Electro battle and Gwen Stacy tragedy redeemed in No Way Home.",
       "overview": "Earth-120703 Max Dillon / Electro battle and Gwen Stacy tragedy redeemed in No Way Home.",
@@ -1511,7 +2318,75 @@
       "seasonNumber": null,
       "collectionId": 125574,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Spider-Man & Sony Multiverse",
+      "runtimeMinutes": 142,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "movie:1930"
+      ],
+      "isExpandedLegacyLayer": false
+    },
+    {
+      "tmdbId": "movie:335983",
+      "mediaType": "MOVIE",
+      "title": "Venom",
+      "posterUrl": "https://image.tmdb.org/t/p/w500/2uNW4WbgBXL25BAbXGLnLqX71Sw.jpg",
+      "releaseDate": "2018-10-05",
+      "productionStudio": "Columbia Pictures / Marvel",
+      "earthId": "Alternate",
+      "inUniverseYearStart": 2018,
+      "chronologicalSortKey": 1070.0,
+      "narrativeMultiverseSortKey": 790.0,
+      "placementSource": "CURATED",
+      "placementReasoning": "Earth-688B Eddie Brock & Venom symbiote origin prior to their multiversal displacement into Earth-616.",
+      "overview": "Earth-688B Eddie Brock & Venom symbiote origin prior to their multiversal displacement into Earth-616.",
+      "rawTmdbNumericId": 335983,
+      "parentSeriesTmdbId": null,
+      "seasonNumber": null,
+      "collectionId": 558216,
+      "isPlacementConfirmed": true,
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Spider-Man & Sony Multiverse",
+      "runtimeMinutes": 112,
+      "totalEpisodes": 1,
+      "postCreditsCount": 2,
+      "postCreditsHint": "Mid-credits introduces Cletus Kasady at San Quentin; post-credits previews Into the Spider-Verse.",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": true
+    },
+    {
+      "tmdbId": "movie:580489",
+      "mediaType": "MOVIE",
+      "title": "Venom: Let There Be Carnage",
+      "posterUrl": "https://image.tmdb.org/t/p/w500/rjkmN1dniUHVYAtwuV3Tji7FsDO.jpg",
+      "releaseDate": "2021-10-01",
+      "productionStudio": "Columbia Pictures / Marvel",
+      "earthId": "Alternate",
+      "inUniverseYearStart": 2020,
+      "chronologicalSortKey": 1150.0,
+      "narrativeMultiverseSortKey": 800.0,
+      "placementSource": "CURATED",
+      "placementReasoning": "Post-credits hive-mind flash transports Eddie Brock & Venom directly into Earth-616 seeing Tom Holland's Spider-Man on J. Jonah Jameson's broadcast right before No Way Home!",
+      "overview": "Post-credits hive-mind flash transports Eddie Brock & Venom directly into Earth-616 seeing Tom Holland's Spider-Man on J. Jonah Jameson's broadcast right before No Way Home!",
+      "rawTmdbNumericId": 580489,
+      "parentSeriesTmdbId": null,
+      "seasonNumber": null,
+      "collectionId": 558216,
+      "isPlacementConfirmed": true,
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Spider-Man & Sony Multiverse",
+      "runtimeMinutes": 97,
+      "totalEpisodes": 1,
+      "postCreditsCount": 1,
+      "postCreditsHint": "Strange's No Way Home spell pulls Venom across universes into an Earth-616 resort hotel room.",
+      "prerequisiteTmdbIds": [
+        "movie:335983",
+        "movie:429617"
+      ],
+      "isExpandedLegacyLayer": true
     },
     {
       "tmdbId": "movie:634649",
@@ -1522,8 +2397,8 @@
       "productionStudio": "Marvel Studios / Columbia Pictures",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2024,
-      "chronologicalSortKey": 1120.0,
-      "narrativeMultiverseSortKey": 730.0,
+      "chronologicalSortKey": 1290.0,
+      "narrativeMultiverseSortKey": 810.0,
       "placementSource": "CURATED",
       "placementReasoning": "Summer–December 2024; Matt Murdock defends Peter Parker before Strange's spell pulls Earth-96283 & Earth-120703 visitors into Earth-616.",
       "overview": "Summer–December 2024; Matt Murdock defends Peter Parker before Strange's spell pulls Earth-96283 & Earth-120703 visitors into Earth-616.",
@@ -1532,7 +2407,22 @@
       "seasonNumber": null,
       "collectionId": 531241,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 148,
+      "totalEpisodes": 1,
+      "postCreditsCount": 2,
+      "postCreditsHint": "Eddie Brock is pulled back to his own universe leaving a drop of Venom symbiote in Earth-616; Multiverse of Madness teaser.",
+      "prerequisiteTmdbIds": [
+        "movie:429617",
+        "movie:557",
+        "movie:558",
+        "movie:559",
+        "movie:1930",
+        "movie:102382",
+        "tv:61889:s3"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:324857",
@@ -1543,8 +2433,8 @@
       "productionStudio": "Sony Pictures Animation",
       "earthId": "Spider-Verse",
       "inUniverseYearStart": 2018,
-      "chronologicalSortKey": 930.0,
-      "narrativeMultiverseSortKey": 740.0,
+      "chronologicalSortKey": 1080.0,
+      "narrativeMultiverseSortKey": 820.0,
       "placementSource": "CURATED",
       "placementReasoning": "Earth-1610 Miles Morales origin establishing collider incursions across the Spider-Verse.",
       "overview": "Earth-1610 Miles Morales origin establishing collider incursions across the Spider-Verse.",
@@ -1553,7 +2443,102 @@
       "seasonNumber": null,
       "collectionId": 573436,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Spider-Man & Sony Multiverse",
+      "runtimeMinutes": 117,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
+    },
+    {
+      "tmdbId": "tv:3854:s1",
+      "mediaType": "TV",
+      "title": "The Spectacular Spider-Man (Season 1)",
+      "posterUrl": null,
+      "releaseDate": "2008-03-08",
+      "productionStudio": "Sony Pictures Television / Marvel",
+      "earthId": "Spider-Verse",
+      "inUniverseYearStart": 2008,
+      "chronologicalSortKey": 400.0,
+      "narrativeMultiverseSortKey": 830.0,
+      "placementSource": "CURATED",
+      "placementReasoning": "Earth-26496 fan-favorite animated Peter Parker — later inducted into Miguel O'Hara's Spider-Society in Across the Spider-Verse.",
+      "overview": "Earth-26496 fan-favorite animated Peter Parker — later inducted into Miguel O'Hara's Spider-Society in Across the Spider-Verse.",
+      "rawTmdbNumericId": 3854,
+      "parentSeriesTmdbId": 3854,
+      "seasonNumber": 1,
+      "collectionId": null,
+      "isPlacementConfirmed": true,
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Spider-Man & Sony Multiverse",
+      "runtimeMinutes": 286,
+      "totalEpisodes": 13,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": true
+    },
+    {
+      "tmdbId": "tv:3854:s2",
+      "mediaType": "TV",
+      "title": "The Spectacular Spider-Man (Season 2)",
+      "posterUrl": null,
+      "releaseDate": "2009-06-22",
+      "productionStudio": "Sony Pictures Television / Marvel",
+      "earthId": "Spider-Verse",
+      "inUniverseYearStart": 2009,
+      "chronologicalSortKey": 420.0,
+      "narrativeMultiverseSortKey": 840.0,
+      "placementSource": "CURATED",
+      "placementReasoning": "Concludes Earth-26496 Peter Parker's battle with Green Goblin before his Spider-Society appearance.",
+      "overview": "Concludes Earth-26496 Peter Parker's battle with Green Goblin before his Spider-Society appearance.",
+      "rawTmdbNumericId": 3854,
+      "parentSeriesTmdbId": 3854,
+      "seasonNumber": 2,
+      "collectionId": null,
+      "isPlacementConfirmed": true,
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Spider-Man & Sony Multiverse",
+      "runtimeMinutes": 286,
+      "totalEpisodes": 13,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:3854:s1"
+      ],
+      "isExpandedLegacyLayer": true
+    },
+    {
+      "tmdbId": "movie:526896",
+      "mediaType": "MOVIE",
+      "title": "Morbius",
+      "posterUrl": "https://image.tmdb.org/t/p/w500/6JjfSchsU6daXk2AKX8EEBjO3Fm.jpg",
+      "releaseDate": "2022-04-01",
+      "productionStudio": "Columbia Pictures / Marvel",
+      "earthId": "Alternate",
+      "inUniverseYearStart": 2022,
+      "chronologicalSortKey": 1190.0,
+      "narrativeMultiverseSortKey": 850.0,
+      "placementSource": "CURATED",
+      "placementReasoning": "Earth-688B Michael Morbius origin; post-credits rift displaces Earth-616 Adrian Toomes / Vulture via No Way Home's purple sky tears.",
+      "overview": "Earth-688B Michael Morbius origin; post-credits rift displaces Earth-616 Adrian Toomes / Vulture via No Way Home's purple sky tears.",
+      "rawTmdbNumericId": 526896,
+      "parentSeriesTmdbId": null,
+      "seasonNumber": null,
+      "collectionId": null,
+      "isPlacementConfirmed": true,
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Spider-Man & Sony Multiverse",
+      "runtimeMinutes": 104,
+      "totalEpisodes": 1,
+      "postCreditsCount": 2,
+      "postCreditsHint": "Two stingers show Adrian Toomes arriving from Earth-616 and recruiting Morbius.",
+      "prerequisiteTmdbIds": [
+        "movie:634649"
+      ],
+      "isExpandedLegacyLayer": true
     },
     {
       "tmdbId": "movie:569094",
@@ -1564,8 +2549,8 @@
       "productionStudio": "Sony Pictures Animation",
       "earthId": "Spider-Verse",
       "inUniverseYearStart": 2023,
-      "chronologicalSortKey": 1060.0,
-      "narrativeMultiverseSortKey": 750.0,
+      "chronologicalSortKey": 1230.0,
+      "narrativeMultiverseSortKey": 860.0,
       "placementSource": "CURATED",
       "placementReasoning": "Miguel O'Hara directly references Doctor Strange and Peter Parker on Earth-199999/616 after No Way Home.",
       "overview": "Miguel O'Hara directly references Doctor Strange and Peter Parker on Earth-199999/616 after No Way Home.",
@@ -1574,7 +2559,104 @@
       "seasonNumber": null,
       "collectionId": 573436,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Spider-Man & Sony Multiverse",
+      "runtimeMinutes": 140,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "movie:324857",
+        "movie:634649"
+      ],
+      "isExpandedLegacyLayer": false
+    },
+    {
+      "tmdbId": "movie:634492",
+      "mediaType": "MOVIE",
+      "title": "Madame Web",
+      "posterUrl": null,
+      "releaseDate": "2024-02-14",
+      "productionStudio": "Columbia Pictures",
+      "earthId": "Alternate",
+      "inUniverseYearStart": 2003,
+      "chronologicalSortKey": 260.0,
+      "narrativeMultiverseSortKey": 870.0,
+      "placementSource": "CURATED",
+      "placementReasoning": "2003 standalone Sony Spider-Totem prequel following Cassandra Webb, Julia Cornwall, Anya Corazon, and Mattie Franklin.",
+      "overview": "2003 standalone Sony Spider-Totem prequel following Cassandra Webb, Julia Cornwall, Anya Corazon, and Mattie Franklin.",
+      "rawTmdbNumericId": 634492,
+      "parentSeriesTmdbId": null,
+      "seasonNumber": null,
+      "collectionId": null,
+      "isPlacementConfirmed": true,
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Spider-Man & Sony Multiverse",
+      "runtimeMinutes": 116,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": true
+    },
+    {
+      "tmdbId": "movie:912649",
+      "mediaType": "MOVIE",
+      "title": "Venom: The Last Dance",
+      "posterUrl": null,
+      "releaseDate": "2024-10-25",
+      "productionStudio": "Columbia Pictures / Marvel",
+      "earthId": "Alternate",
+      "inUniverseYearStart": 2024,
+      "chronologicalSortKey": 1300.0,
+      "narrativeMultiverseSortKey": 880.0,
+      "placementSource": "CURATED",
+      "placementReasoning": "Opens directly from No Way Home's bar scene as Eddie returns to Earth-688B hunted by Knull's Xenophages.",
+      "overview": "Opens directly from No Way Home's bar scene as Eddie returns to Earth-688B hunted by Knull's Xenophages.",
+      "rawTmdbNumericId": 912649,
+      "parentSeriesTmdbId": null,
+      "seasonNumber": null,
+      "collectionId": 558216,
+      "isPlacementConfirmed": true,
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Spider-Man & Sony Multiverse",
+      "runtimeMinutes": 109,
+      "totalEpisodes": 1,
+      "postCreditsCount": 2,
+      "postCreditsHint": "Mid-credits reveals Knull on Klyntar threatening the multiverse; post-credits shows a surviving symbiote vial at Area 51.",
+      "prerequisiteTmdbIds": [
+        "movie:580489",
+        "movie:634649"
+      ],
+      "isExpandedLegacyLayer": true
+    },
+    {
+      "tmdbId": "movie:539972",
+      "mediaType": "MOVIE",
+      "title": "Kraven the Hunter",
+      "posterUrl": null,
+      "releaseDate": "2024-12-13",
+      "productionStudio": "Columbia Pictures",
+      "earthId": "Alternate",
+      "inUniverseYearStart": 2024,
+      "chronologicalSortKey": 1310.0,
+      "narrativeMultiverseSortKey": 890.0,
+      "placementSource": "CURATED",
+      "placementReasoning": "Earth-688B Sergei Kravinoff, Rhino, and Chameleon origin.",
+      "overview": "Earth-688B Sergei Kravinoff, Rhino, and Chameleon origin.",
+      "rawTmdbNumericId": 539972,
+      "parentSeriesTmdbId": null,
+      "seasonNumber": null,
+      "collectionId": null,
+      "isPlacementConfirmed": true,
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Spider-Man & Sony Multiverse",
+      "runtimeMinutes": 127,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": true
     },
     {
       "tmdbId": "movie:453395",
@@ -1585,8 +2667,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2024,
-      "chronologicalSortKey": 1130.0,
-      "narrativeMultiverseSortKey": 760.0,
+      "chronologicalSortKey": 1320.0,
+      "narrativeMultiverseSortKey": 900.0,
       "placementSource": "CURATED",
       "placementReasoning": "Late 2024; America Chavez, Earth-838 Illuminati (Professor X, Black Bolt, Captain Carter, Reed Richards), and incursion warnings.",
       "overview": "Late 2024; America Chavez, Earth-838 Illuminati (Professor X, Black Bolt, Captain Carter, Reed Richards), and incursion warnings.",
@@ -1595,7 +2677,21 @@
       "seasonNumber": null,
       "collectionId": 618529,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 126,
+      "totalEpisodes": 1,
+      "postCreditsCount": 2,
+      "postCreditsHint": "Clea opens a Dark Dimension rift recruiting three-eyed Doctor Strange to stop an incursion that he caused.",
+      "prerequisiteTmdbIds": [
+        "movie:284052",
+        "tv:85271:s1",
+        "tv:84958:s1",
+        "tv:91363:s1",
+        "movie:634649",
+        "tv:68716:s1"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:88329:s1",
@@ -1606,8 +2702,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2024,
-      "chronologicalSortKey": 1140.0,
-      "narrativeMultiverseSortKey": 770.0,
+      "chronologicalSortKey": 1330.0,
+      "narrativeMultiverseSortKey": 910.0,
       "placementSource": "CURATED",
       "placementReasoning": "December 2024 Christmas in NYC; Kate Bishop debuts, Maya Lopez is introduced, and Wilson Fisk returns from Daredevil S3.",
       "overview": "December 2024 Christmas in NYC; Kate Bishop debuts, Maya Lopez is introduced, and Wilson Fisk returns from Daredevil S3.",
@@ -1616,7 +2712,18 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 280,
+      "totalEpisodes": 6,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "movie:299534",
+        "movie:497698",
+        "tv:61889:s3"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:92749:s1",
@@ -1627,8 +2734,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2025,
-      "chronologicalSortKey": 1170.0,
-      "narrativeMultiverseSortKey": 780.0,
+      "chronologicalSortKey": 1360.0,
+      "narrativeMultiverseSortKey": 920.0,
       "placementSource": "CURATED",
       "placementReasoning": "Spring 2025 in London and Cairo on Earth-616.",
       "overview": "Spring 2025 in London and Cairo on Earth-616.",
@@ -1637,7 +2744,14 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 285,
+      "totalEpisodes": 6,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:505642",
@@ -1648,8 +2762,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2025,
-      "chronologicalSortKey": 1180.0,
-      "narrativeMultiverseSortKey": 790.0,
+      "chronologicalSortKey": 1370.0,
+      "narrativeMultiverseSortKey": 930.0,
       "placementSource": "CURATED",
       "placementReasoning": "Spring 2025; Shuri becomes Black Panther, Namor emerges, and Riri Williams is introduced.",
       "overview": "Spring 2025; Shuri becomes Black Panther, Namor emerges, and Riri Williams is introduced.",
@@ -1658,7 +2772,17 @@
       "seasonNumber": null,
       "collectionId": 529892,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 161,
+      "totalEpisodes": 1,
+      "postCreditsCount": 1,
+      "postCreditsHint": "Shuri meets Nakia and T'Challa's young son Prince Toussaint (T'Challa II) in Haiti.",
+      "prerequisiteTmdbIds": [
+        "movie:284054",
+        "movie:299534"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:92783:s1",
@@ -1669,8 +2793,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2025,
-      "chronologicalSortKey": 1190.0,
-      "narrativeMultiverseSortKey": 800.0,
+      "chronologicalSortKey": 1380.0,
+      "narrativeMultiverseSortKey": 940.0,
       "placementSource": "CURATED",
       "placementReasoning": "Spring–Summer 2025 legal comedy featuring Jennifer Walters, Wong, Abomination, and Matt Murdock / Daredevil.",
       "overview": "Spring–Summer 2025 legal comedy featuring Jennifer Walters, Wong, Abomination, and Matt Murdock / Daredevil.",
@@ -1679,7 +2803,18 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 295,
+      "totalEpisodes": 9,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "movie:1724",
+        "movie:566525",
+        "tv:61889:s3"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:92782:s1",
@@ -1690,8 +2825,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2025,
-      "chronologicalSortKey": 1200.0,
-      "narrativeMultiverseSortKey": 810.0,
+      "chronologicalSortKey": 1390.0,
+      "narrativeMultiverseSortKey": 950.0,
       "placementSource": "CURATED",
       "placementReasoning": "Fall 2025 in Jersey City; Kamala Khan discovers her mutant gene and quantum bangle.",
       "overview": "Fall 2025 in Jersey City; Kamala Khan discovers her mutant gene and quantum bangle.",
@@ -1700,7 +2835,14 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 270,
+      "totalEpisodes": 6,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:616037",
@@ -1711,8 +2853,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2025,
-      "chronologicalSortKey": 1210.0,
-      "narrativeMultiverseSortKey": 820.0,
+      "chronologicalSortKey": 1400.0,
+      "narrativeMultiverseSortKey": 960.0,
       "placementSource": "CURATED",
       "placementReasoning": "Late 2025 campaign against Gorr the God Butcher.",
       "overview": "Late 2025 campaign against Gorr the God Butcher.",
@@ -1721,7 +2863,17 @@
       "seasonNumber": null,
       "collectionId": 131296,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 118,
+      "totalEpisodes": 1,
+      "postCreditsCount": 2,
+      "postCreditsHint": "Furious Zeus dispatches Hercules after Thor; Jane Foster arrives at the gates of Valhalla greeted by Heimdall.",
+      "prerequisiteTmdbIds": [
+        "movie:284053",
+        "movie:299534"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "special:894205",
@@ -1732,8 +2884,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2025,
-      "chronologicalSortKey": 1220.0,
-      "narrativeMultiverseSortKey": 830.0,
+      "chronologicalSortKey": 1410.0,
+      "narrativeMultiverseSortKey": 970.0,
       "placementSource": "CURATED",
       "placementReasoning": "Supernatural Bloodstone Manor Special Presentation introducing Jack Russell, Elsa Bloodstone, and Man-Thing.",
       "overview": "Supernatural Bloodstone Manor Special Presentation introducing Jack Russell, Elsa Bloodstone, and Man-Thing.",
@@ -1742,7 +2894,14 @@
       "seasonNumber": null,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 53,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "special:774752",
@@ -1753,8 +2912,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2025,
-      "chronologicalSortKey": 1230.0,
-      "narrativeMultiverseSortKey": 840.0,
+      "chronologicalSortKey": 1420.0,
+      "narrativeMultiverseSortKey": 980.0,
       "placementSource": "CURATED",
       "placementReasoning": "December 2025 Christmas on Knowhere setting up Guardians Vol. 3.",
       "overview": "December 2025 Christmas on Knowhere setting up Guardians Vol. 3.",
@@ -1763,7 +2922,17 @@
       "seasonNumber": null,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 42,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "movie:283995",
+        "movie:299534"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:640146",
@@ -1774,8 +2943,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2026,
-      "chronologicalSortKey": 1260.0,
-      "narrativeMultiverseSortKey": 850.0,
+      "chronologicalSortKey": 1450.0,
+      "narrativeMultiverseSortKey": 990.0,
       "placementSource": "CURATED",
       "placementReasoning": "2026 Quantum Realm confrontation with Kang the Conqueror.",
       "overview": "2026 Quantum Realm confrontation with Kang the Conqueror.",
@@ -1784,7 +2953,17 @@
       "seasonNumber": null,
       "collectionId": 422834,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 124,
+      "totalEpisodes": 1,
+      "postCreditsCount": 2,
+      "postCreditsHint": "The Council of Kangs (Immortus, Rama-Tut, Centurion) convenes; Loki and Mobius spot Victor Timely in 1893.",
+      "prerequisiteTmdbIds": [
+        "movie:363088",
+        "tv:84958:s1"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:447365",
@@ -1795,8 +2974,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2026,
-      "chronologicalSortKey": 1270.0,
-      "narrativeMultiverseSortKey": 860.0,
+      "chronologicalSortKey": 1460.0,
+      "narrativeMultiverseSortKey": 1000.0,
       "placementSource": "CURATED",
       "placementReasoning": "2026 Rocket Raccoon origin and High Evolutionary confrontation.",
       "overview": "2026 Rocket Raccoon origin and High Evolutionary confrontation.",
@@ -1805,7 +2984,18 @@
       "seasonNumber": null,
       "collectionId": 284433,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 150,
+      "totalEpisodes": 1,
+      "postCreditsCount": 2,
+      "postCreditsHint": "Rocket leads the new Guardians roster (Adam Warlock, Phyla, Groot, Kraglin, Cosmo); Star-Lord returns to Earth.",
+      "prerequisiteTmdbIds": [
+        "movie:283995",
+        "movie:299534",
+        "special:774752"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:114472:s1",
@@ -1816,8 +3006,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2026,
-      "chronologicalSortKey": 1280.0,
-      "narrativeMultiverseSortKey": 870.0,
+      "chronologicalSortKey": 1470.0,
+      "narrativeMultiverseSortKey": 1010.0,
       "placementSource": "CURATED",
       "placementReasoning": "Late 2026 Skrull insurgency on Earth-616.",
       "overview": "Late 2026 Skrull insurgency on Earth-616.",
@@ -1826,7 +3016,17 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 265,
+      "totalEpisodes": 6,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "movie:299537",
+        "movie:299534"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:609681",
@@ -1837,8 +3037,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2026,
-      "chronologicalSortKey": 1290.0,
-      "narrativeMultiverseSortKey": 880.0,
+      "chronologicalSortKey": 1480.0,
+      "narrativeMultiverseSortKey": 1020.0,
       "placementSource": "CURATED",
       "placementReasoning": "Late 2026; Monica Rambeau crosses a spacetime tear into an X-Men universe alongside Binary and Kelsey Grammer's Beast.",
       "overview": "Late 2026; Monica Rambeau crosses a spacetime tear into an X-Men universe alongside Binary and Kelsey Grammer's Beast.",
@@ -1847,7 +3047,19 @@
       "seasonNumber": null,
       "collectionId": 623911,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 105,
+      "totalEpisodes": 1,
+      "postCreditsCount": 2,
+      "postCreditsHint": "Kamala recruits Kate Bishop for a Young Avengers team; Monica wakes up in an X-Men universe beside Binary and Beast!",
+      "prerequisiteTmdbIds": [
+        "movie:299537",
+        "tv:85271:s1",
+        "tv:92782:s1",
+        "movie:36668"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:84958:s2",
@@ -1858,8 +3070,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "TVA/Void",
       "inUniverseYearStart": 2026,
-      "chronologicalSortKey": 1300.0,
-      "narrativeMultiverseSortKey": 890.0,
+      "chronologicalSortKey": 1490.0,
+      "narrativeMultiverseSortKey": 1030.0,
       "placementSource": "CURATED",
       "placementReasoning": "Loki destroys the Temporal Loom and becomes God of Stories holding the Multiverse Yggdrasil tree.",
       "overview": "Loki destroys the Temporal Loom and becomes God of Stories holding the Multiverse Yggdrasil tree.",
@@ -1868,7 +3080,17 @@
       "seasonNumber": 2,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 298,
+      "totalEpisodes": 6,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:84958:s1",
+        "movie:640146"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:91363:s2",
@@ -1879,8 +3101,8 @@
       "productionStudio": "Marvel Studios Animation",
       "earthId": "Alternate",
       "inUniverseYearStart": 2026,
-      "chronologicalSortKey": 1310.0,
-      "narrativeMultiverseSortKey": 900.0,
+      "chronologicalSortKey": 1500.0,
+      "narrativeMultiverseSortKey": 1040.0,
       "placementSource": "CURATED",
       "placementReasoning": "Captain Carter beholds Loki's Yggdrasil multiverse tree.",
       "overview": "Captain Carter beholds Loki's Yggdrasil multiverse tree.",
@@ -1889,7 +3111,17 @@
       "seasonNumber": 2,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 295,
+      "totalEpisodes": 9,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:91363:s1",
+        "tv:84958:s2"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:122226:s1",
@@ -1900,8 +3132,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2025,
-      "chronologicalSortKey": 1240.0,
-      "narrativeMultiverseSortKey": 910.0,
+      "chronologicalSortKey": 1430.0,
+      "narrativeMultiverseSortKey": 1050.0,
       "placementSource": "CURATED",
       "placementReasoning": "May 2025 Maya Lopez arc setting Wilson Fisk on his NYC mayoral campaign for Daredevil: Born Again.",
       "overview": "May 2025 Maya Lopez arc setting Wilson Fisk on his NYC mayoral campaign for Daredevil: Born Again.",
@@ -1910,7 +3142,17 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 210,
+      "totalEpisodes": 5,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:88329:s1",
+        "tv:61889:s3"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:4574:s1",
@@ -1921,8 +3163,8 @@
       "productionStudio": "Marvel Entertainment / Saban",
       "earthId": "Alternate",
       "inUniverseYearStart": 1992,
-      "chronologicalSortKey": 120.0,
-      "narrativeMultiverseSortKey": 920.0,
+      "chronologicalSortKey": 140.0,
+      "narrativeMultiverseSortKey": 1060.0,
       "placementSource": "CURATED",
       "placementReasoning": "Earth-92131 five-season animated classic whose finale leads directly into X-Men '97.",
       "overview": "Earth-92131 five-season animated classic whose finale leads directly into X-Men '97.",
@@ -1931,7 +3173,14 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Legacy & Animated Classics",
+      "runtimeMinutes": 1672,
+      "totalEpisodes": 76,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:888:s1",
@@ -1942,8 +3191,8 @@
       "productionStudio": "Marvel Films Animation",
       "earthId": "Alternate",
       "inUniverseYearStart": 1994,
-      "chronologicalSortKey": 140.0,
-      "narrativeMultiverseSortKey": 930.0,
+      "chronologicalSortKey": 160.0,
+      "narrativeMultiverseSortKey": 1070.0,
       "placementSource": "CURATED",
       "placementReasoning": "Shared Earth-92131 animated series pioneering the Spider-Verse finale and crossing over with X-Men '97.",
       "overview": "Shared Earth-92131 animated series pioneering the Spider-Verse finale and crossing over with X-Men '97.",
@@ -1952,7 +3201,14 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Legacy & Animated Classics",
+      "runtimeMinutes": 1430,
+      "totalEpisodes": 65,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:138502:s1",
@@ -1963,8 +3219,8 @@
       "productionStudio": "Marvel Studios Animation",
       "earthId": "Alternate",
       "inUniverseYearStart": 1997,
-      "chronologicalSortKey": 160.0,
-      "narrativeMultiverseSortKey": 940.0,
+      "chronologicalSortKey": 180.0,
+      "narrativeMultiverseSortKey": 1080.0,
       "placementSource": "CURATED",
       "placementReasoning": "Earth-92131 revival continuing from Professor X's departure into Genosha, Bastion, and Apocalypse time-displacement.",
       "overview": "Earth-92131 revival continuing from Professor X's departure into Genosha, Bastion, and Apocalypse time-displacement.",
@@ -1973,7 +3229,16 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 340,
+      "totalEpisodes": 10,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:4574:s1"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:36647",
@@ -1984,8 +3249,8 @@
       "productionStudio": "New Line Cinema",
       "earthId": "Alternate",
       "inUniverseYearStart": 1998,
-      "chronologicalSortKey": 170.0,
-      "narrativeMultiverseSortKey": 950.0,
+      "chronologicalSortKey": 200.0,
+      "narrativeMultiverseSortKey": 1090.0,
       "placementSource": "CURATED",
       "placementReasoning": "Earth-26320 Wesley Snipes Daywalker origin; slotted prior to his Void resistance return in Deadpool & Wolverine.",
       "overview": "Earth-26320 Wesley Snipes Daywalker origin; slotted prior to his Void resistance return in Deadpool & Wolverine.",
@@ -1994,7 +3259,14 @@
       "seasonNumber": null,
       "collectionId": 735,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Legacy & Animated Classics",
+      "runtimeMinutes": 120,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:36586",
@@ -2005,8 +3277,8 @@
       "productionStudio": "New Line Cinema",
       "earthId": "Alternate",
       "inUniverseYearStart": 2002,
-      "chronologicalSortKey": 210.0,
-      "narrativeMultiverseSortKey": 960.0,
+      "chronologicalSortKey": 240.0,
+      "narrativeMultiverseSortKey": 1100.0,
       "placementSource": "CURATED",
       "placementReasoning": "Second Wesley Snipes Blade installment preceding Void crossover.",
       "overview": "Second Wesley Snipes Blade installment preceding Void crossover.",
@@ -2015,7 +3287,16 @@
       "seasonNumber": null,
       "collectionId": 735,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Legacy & Animated Classics",
+      "runtimeMinutes": 117,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "movie:36647"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:36648",
@@ -2026,8 +3307,8 @@
       "productionStudio": "New Line Cinema",
       "earthId": "Alternate",
       "inUniverseYearStart": 2004,
-      "chronologicalSortKey": 250.0,
-      "narrativeMultiverseSortKey": 970.0,
+      "chronologicalSortKey": 300.0,
+      "narrativeMultiverseSortKey": 1110.0,
       "placementSource": "CURATED",
       "placementReasoning": "Final solo Wesley Snipes Blade film (co-starring Ryan Reynolds) paid off in Deadpool & Wolverine.",
       "overview": "Final solo Wesley Snipes Blade film (co-starring Ryan Reynolds) paid off in Deadpool & Wolverine.",
@@ -2036,7 +3317,16 @@
       "seasonNumber": null,
       "collectionId": 735,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Legacy & Animated Classics",
+      "runtimeMinutes": 113,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "movie:36586"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:9480",
@@ -2047,8 +3337,8 @@
       "productionStudio": "20th Century Fox",
       "earthId": "Alternate",
       "inUniverseYearStart": 2003,
-      "chronologicalSortKey": 220.0,
-      "narrativeMultiverseSortKey": 980.0,
+      "chronologicalSortKey": 270.0,
+      "narrativeMultiverseSortKey": 1120.0,
       "placementSource": "CURATED",
       "placementReasoning": "Earth-701306 Ben Affleck Daredevil & Jennifer Garner Elektra origin referenced in the Void.",
       "overview": "Earth-701306 Ben Affleck Daredevil & Jennifer Garner Elektra origin referenced in the Void.",
@@ -2057,7 +3347,14 @@
       "seasonNumber": null,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Legacy & Animated Classics",
+      "runtimeMinutes": 103,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:9947",
@@ -2068,8 +3365,8 @@
       "productionStudio": "20th Century Fox",
       "earthId": "Alternate",
       "inUniverseYearStart": 2005,
-      "chronologicalSortKey": 280.0,
-      "narrativeMultiverseSortKey": 990.0,
+      "chronologicalSortKey": 340.0,
+      "narrativeMultiverseSortKey": 1130.0,
       "placementSource": "CURATED",
       "placementReasoning": "Jennifer Garner's Elektra solo story preceding her Void resistance team-up in Deadpool & Wolverine.",
       "overview": "Jennifer Garner's Elektra solo story preceding her Void resistance team-up in Deadpool & Wolverine.",
@@ -2078,7 +3375,130 @@
       "seasonNumber": null,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Legacy & Animated Classics",
+      "runtimeMinutes": 97,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "movie:9480"
+      ],
+      "isExpandedLegacyLayer": false
+    },
+    {
+      "tmdbId": "movie:7220",
+      "mediaType": "MOVIE",
+      "title": "The Punisher (2004)",
+      "posterUrl": null,
+      "releaseDate": "2004-04-16",
+      "productionStudio": "Lionsgate / Marvel",
+      "earthId": "Alternate",
+      "inUniverseYearStart": 2004,
+      "chronologicalSortKey": 310.0,
+      "narrativeMultiverseSortKey": 1140.0,
+      "placementSource": "CURATED",
+      "placementReasoning": "Earth-58732 Thomas Jane Frank Castle film — referenced alongside The Russian in Cassandra Nova's Void compound in Deadpool & Wolverine.",
+      "overview": "Earth-58732 Thomas Jane Frank Castle film — referenced alongside The Russian in Cassandra Nova's Void compound in Deadpool & Wolverine.",
+      "rawTmdbNumericId": 7220,
+      "parentSeriesTmdbId": null,
+      "seasonNumber": null,
+      "collectionId": null,
+      "isPlacementConfirmed": true,
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Legacy & Animated Classics",
+      "runtimeMinutes": 124,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": true
+    },
+    {
+      "tmdbId": "movie:13056",
+      "mediaType": "MOVIE",
+      "title": "Punisher: War Zone",
+      "posterUrl": null,
+      "releaseDate": "2008-12-05",
+      "productionStudio": "Lionsgate / Marvel Knights",
+      "earthId": "Alternate",
+      "inUniverseYearStart": 2008,
+      "chronologicalSortKey": 410.0,
+      "narrativeMultiverseSortKey": 1150.0,
+      "placementSource": "CURATED",
+      "placementReasoning": "Earth-TRN011 Ray Stevenson Frank Castle vs. Jigsaw legacy film honored in Deadpool & Wolverine's Void dialogue.",
+      "overview": "Earth-TRN011 Ray Stevenson Frank Castle vs. Jigsaw legacy film honored in Deadpool & Wolverine's Void dialogue.",
+      "rawTmdbNumericId": 13056,
+      "parentSeriesTmdbId": null,
+      "seasonNumber": null,
+      "collectionId": null,
+      "isPlacementConfirmed": true,
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Legacy & Animated Classics",
+      "runtimeMinutes": 103,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": true
+    },
+    {
+      "tmdbId": "movie:1250",
+      "mediaType": "MOVIE",
+      "title": "Ghost Rider",
+      "posterUrl": null,
+      "releaseDate": "2007-02-16",
+      "productionStudio": "Columbia Pictures / Marvel",
+      "earthId": "Alternate",
+      "inUniverseYearStart": 2007,
+      "chronologicalSortKey": 370.0,
+      "narrativeMultiverseSortKey": 1160.0,
+      "placementSource": "CURATED",
+      "placementReasoning": "Earth-121347 Nicolas Cage Johnny Blaze origin against Blackheart & Mephisto.",
+      "overview": "Earth-121347 Nicolas Cage Johnny Blaze origin against Blackheart & Mephisto.",
+      "rawTmdbNumericId": 1250,
+      "parentSeriesTmdbId": null,
+      "seasonNumber": null,
+      "collectionId": 90306,
+      "isPlacementConfirmed": true,
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Legacy & Animated Classics",
+      "runtimeMinutes": 110,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": true
+    },
+    {
+      "tmdbId": "movie:71676",
+      "mediaType": "MOVIE",
+      "title": "Ghost Rider: Spirit of Vengeance",
+      "posterUrl": null,
+      "releaseDate": "2011-12-11",
+      "productionStudio": "Columbia Pictures / Marvel Knights",
+      "earthId": "Alternate",
+      "inUniverseYearStart": 2011,
+      "chronologicalSortKey": 500.0,
+      "narrativeMultiverseSortKey": 1170.0,
+      "placementSource": "CURATED",
+      "placementReasoning": "Johnny Blaze confronts Zarathos and Roarke across Eastern Europe.",
+      "overview": "Johnny Blaze confronts Zarathos and Roarke across Eastern Europe.",
+      "rawTmdbNumericId": 71676,
+      "parentSeriesTmdbId": null,
+      "seasonNumber": null,
+      "collectionId": 90306,
+      "isPlacementConfirmed": true,
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Legacy & Animated Classics",
+      "runtimeMinutes": 96,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "movie:1250"
+      ],
+      "isExpandedLegacyLayer": true
     },
     {
       "tmdbId": "movie:9738",
@@ -2089,8 +3509,8 @@
       "productionStudio": "20th Century Fox",
       "earthId": "Alternate",
       "inUniverseYearStart": 2005,
-      "chronologicalSortKey": 290.0,
-      "narrativeMultiverseSortKey": 1000.0,
+      "chronologicalSortKey": 350.0,
+      "narrativeMultiverseSortKey": 1180.0,
       "placementSource": "CURATED",
       "placementReasoning": "Earth-121698 Chris Evans Johnny Storm / Human Torch debut prior to Deadpool & Wolverine.",
       "overview": "Earth-121698 Chris Evans Johnny Storm / Human Torch debut prior to Deadpool & Wolverine.",
@@ -2099,7 +3519,14 @@
       "seasonNumber": null,
       "collectionId": 9744,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Legacy & Animated Classics",
+      "runtimeMinutes": 106,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:1979",
@@ -2110,8 +3537,8 @@
       "productionStudio": "20th Century Fox",
       "earthId": "Alternate",
       "inUniverseYearStart": 2007,
-      "chronologicalSortKey": 310.0,
-      "narrativeMultiverseSortKey": 1010.0,
+      "chronologicalSortKey": 380.0,
+      "narrativeMultiverseSortKey": 1190.0,
       "placementSource": "CURATED",
       "placementReasoning": "Continues Earth-121698 Johnny Storm's story before he ends up in the TVA Void.",
       "overview": "Continues Earth-121698 Johnny Storm's story before he ends up in the TVA Void.",
@@ -2120,7 +3547,16 @@
       "seasonNumber": null,
       "collectionId": 9744,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Legacy & Animated Classics",
+      "runtimeMinutes": 92,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "movie:9738"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:166424",
@@ -2131,8 +3567,8 @@
       "productionStudio": "20th Century Fox",
       "earthId": "Alternate",
       "inUniverseYearStart": 2015,
-      "chronologicalSortKey": 610.0,
-      "narrativeMultiverseSortKey": 1020.0,
+      "chronologicalSortKey": 750.0,
+      "narrativeMultiverseSortKey": 1200.0,
       "placementSource": "CURATED",
       "placementReasoning": "Earth-15866 Fox Fantastic Four reboot included in legacy Fox multiverse tribute.",
       "overview": "Earth-15866 Fox Fantastic Four reboot included in legacy Fox multiverse tribute.",
@@ -2141,7 +3577,42 @@
       "seasonNumber": null,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Legacy & Animated Classics",
+      "runtimeMinutes": 100,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
+    },
+    {
+      "tmdbId": "tv:15447:s1",
+      "mediaType": "TV",
+      "title": "Wolverine and the X-Men",
+      "posterUrl": null,
+      "releaseDate": "2009-01-23",
+      "productionStudio": "Marvel Animation",
+      "earthId": "Alternate",
+      "inUniverseYearStart": 2009,
+      "chronologicalSortKey": 430.0,
+      "narrativeMultiverseSortKey": 1210.0,
+      "placementSource": "CURATED",
+      "placementReasoning": "Shared Earth-8096 animated mutant series bridging Days of Future Past and Age of Apocalypse.",
+      "overview": "Shared Earth-8096 animated mutant series bridging Days of Future Past and Age of Apocalypse.",
+      "rawTmdbNumericId": 15447,
+      "parentSeriesTmdbId": 15447,
+      "seasonNumber": 1,
+      "collectionId": null,
+      "isPlacementConfirmed": true,
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Legacy & Animated Classics",
+      "runtimeMinutes": 572,
+      "totalEpisodes": 26,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": true
     },
     {
       "tmdbId": "movie:36657",
@@ -2152,8 +3623,8 @@
       "productionStudio": "20th Century Fox",
       "earthId": "Earth-10005",
       "inUniverseYearStart": 2003,
-      "chronologicalSortKey": 230.0,
-      "narrativeMultiverseSortKey": 1030.0,
+      "chronologicalSortKey": 280.0,
+      "narrativeMultiverseSortKey": 1220.0,
       "placementSource": "CURATED",
       "placementReasoning": "Launch of Fox's Earth-10005 mutant saga starring Hugh Jackman's Wolverine and Patrick Stewart's Professor X.",
       "overview": "Launch of Fox's Earth-10005 mutant saga starring Hugh Jackman's Wolverine and Patrick Stewart's Professor X.",
@@ -2162,7 +3633,14 @@
       "seasonNumber": null,
       "collectionId": 748,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Fox Mutant Saga",
+      "runtimeMinutes": 104,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:36658",
@@ -2173,8 +3651,8 @@
       "productionStudio": "20th Century Fox",
       "earthId": "Earth-10005",
       "inUniverseYearStart": 2004,
-      "chronologicalSortKey": 260.0,
-      "narrativeMultiverseSortKey": 1040.0,
+      "chronologicalSortKey": 320.0,
+      "narrativeMultiverseSortKey": 1230.0,
       "placementSource": "CURATED",
       "placementReasoning": "Earth-10005 Alkali Lake Weapon X revelations and Nightcrawler debut.",
       "overview": "Earth-10005 Alkali Lake Weapon X revelations and Nightcrawler debut.",
@@ -2183,7 +3661,16 @@
       "seasonNumber": null,
       "collectionId": 748,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Fox Mutant Saga",
+      "runtimeMinutes": 134,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "movie:36657"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:36668",
@@ -2194,8 +3681,8 @@
       "productionStudio": "20th Century Fox",
       "earthId": "Earth-10005",
       "inUniverseYearStart": 2006,
-      "chronologicalSortKey": 300.0,
-      "narrativeMultiverseSortKey": 1050.0,
+      "chronologicalSortKey": 360.0,
+      "narrativeMultiverseSortKey": 1240.0,
       "placementSource": "CURATED",
       "placementReasoning": "Original Earth-10005 Dark Phoenix climax, Beast, Juggernaut, and Pyro prior to Days of Future Past reset.",
       "overview": "Original Earth-10005 Dark Phoenix climax, Beast, Juggernaut, and Pyro prior to Days of Future Past reset.",
@@ -2204,7 +3691,16 @@
       "seasonNumber": null,
       "collectionId": 748,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Fox Mutant Saga",
+      "runtimeMinutes": 104,
+      "totalEpisodes": 1,
+      "postCreditsCount": 1,
+      "postCreditsHint": "Charles Xavier speaks through a comatose patient on Muir Island.",
+      "prerequisiteTmdbIds": [
+        "movie:36658"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:2080",
@@ -2216,7 +3712,7 @@
       "earthId": "Earth-10005",
       "inUniverseYearStart": 1979,
       "chronologicalSortKey": 100.0,
-      "narrativeMultiverseSortKey": 1060.0,
+      "narrativeMultiverseSortKey": 1250.0,
       "placementSource": "CURATED",
       "placementReasoning": "1979 Three Mile Island Weapon X origin revisited by Deadpool 2's time-travel post-credits.",
       "overview": "1979 Three Mile Island Weapon X origin revisited by Deadpool 2's time-travel post-credits.",
@@ -2225,7 +3721,14 @@
       "seasonNumber": null,
       "collectionId": 453993,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Fox Mutant Saga",
+      "runtimeMinutes": 107,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:49538",
@@ -2237,7 +3740,7 @@
       "earthId": "Earth-10005",
       "inUniverseYearStart": 1962,
       "chronologicalSortKey": 70.0,
-      "narrativeMultiverseSortKey": 1070.0,
+      "narrativeMultiverseSortKey": 1260.0,
       "placementSource": "CURATED",
       "placementReasoning": "1962 Cuban Missile Crisis founding of the X-Men by young Xavier and Magneto.",
       "overview": "1962 Cuban Missile Crisis founding of the X-Men by young Xavier and Magneto.",
@@ -2246,7 +3749,14 @@
       "seasonNumber": null,
       "collectionId": 748,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Fox Mutant Saga",
+      "runtimeMinutes": 131,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:76170",
@@ -2257,8 +3767,8 @@
       "productionStudio": "20th Century Fox",
       "earthId": "Earth-10005",
       "inUniverseYearStart": 2013,
-      "chronologicalSortKey": 460.0,
-      "narrativeMultiverseSortKey": 1080.0,
+      "chronologicalSortKey": 600.0,
+      "narrativeMultiverseSortKey": 1270.0,
       "placementSource": "CURATED",
       "placementReasoning": "2013 Japan arc leading directly into Xavier and Magneto's airport warning for Days of Future Past.",
       "overview": "2013 Japan arc leading directly into Xavier and Magneto's airport warning for Days of Future Past.",
@@ -2267,7 +3777,17 @@
       "seasonNumber": null,
       "collectionId": 453993,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Fox Mutant Saga",
+      "runtimeMinutes": 126,
+      "totalEpisodes": 1,
+      "postCreditsCount": 1,
+      "postCreditsHint": "Magneto and resurrected Professor X intercept Logan at airport security warning of Trask's Sentinels (Days of Future Past).",
+      "prerequisiteTmdbIds": [
+        "movie:36668",
+        "movie:2080"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:127585",
@@ -2279,7 +3799,7 @@
       "earthId": "Earth-10005",
       "inUniverseYearStart": 1973,
       "chronologicalSortKey": 90.0,
-      "narrativeMultiverseSortKey": 1090.0,
+      "narrativeMultiverseSortKey": 1280.0,
       "placementSource": "CURATED",
       "placementReasoning": "2023 Sentinel war sends Logan back to 1973, rewriting Earth-10005 history.",
       "overview": "2023 Sentinel war sends Logan back to 1973, rewriting Earth-10005 history.",
@@ -2288,7 +3808,18 @@
       "seasonNumber": null,
       "collectionId": 748,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Fox Mutant Saga",
+      "runtimeMinutes": 132,
+      "totalEpisodes": 1,
+      "postCreditsCount": 1,
+      "postCreditsHint": "Ancient Egyptian crowds chant 'En Sabah Nur' as young Apocalypse raises the pyramids while the Four Horsemen watch.",
+      "prerequisiteTmdbIds": [
+        "movie:36668",
+        "movie:49538",
+        "movie:76170"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:246655",
@@ -2300,7 +3831,7 @@
       "earthId": "Earth-10005",
       "inUniverseYearStart": 1983,
       "chronologicalSortKey": 110.0,
-      "narrativeMultiverseSortKey": 1100.0,
+      "narrativeMultiverseSortKey": 1290.0,
       "placementSource": "CURATED",
       "placementReasoning": "1983 revised Earth-10005 timeline introducing young Cyclops, Jean Grey, and Nightcrawler.",
       "overview": "1983 revised Earth-10005 timeline introducing young Cyclops, Jean Grey, and Nightcrawler.",
@@ -2309,7 +3840,17 @@
       "seasonNumber": null,
       "collectionId": 748,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Fox Mutant Saga",
+      "runtimeMinutes": 144,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "movie:49538",
+        "movie:127585"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:320288",
@@ -2320,8 +3861,8 @@
       "productionStudio": "20th Century Fox",
       "earthId": "Earth-10005",
       "inUniverseYearStart": 1992,
-      "chronologicalSortKey": 130.0,
-      "narrativeMultiverseSortKey": 1110.0,
+      "chronologicalSortKey": 150.0,
+      "narrativeMultiverseSortKey": 1300.0,
       "placementSource": "CURATED",
       "placementReasoning": "1992 revised Earth-10005 space shuttle mission and Phoenix Force arc.",
       "overview": "1992 revised Earth-10005 space shuttle mission and Phoenix Force arc.",
@@ -2330,7 +3871,16 @@
       "seasonNumber": null,
       "collectionId": 748,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Fox Mutant Saga",
+      "runtimeMinutes": 114,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "movie:246655"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:67195:s1",
@@ -2341,8 +3891,8 @@
       "productionStudio": "FX / Marvel Television",
       "earthId": "Earth-10005",
       "inUniverseYearStart": 2017,
-      "chronologicalSortKey": 830.0,
-      "narrativeMultiverseSortKey": 1120.0,
+      "chronologicalSortKey": 970.0,
+      "narrativeMultiverseSortKey": 1310.0,
       "placementSource": "CURATED",
       "placementReasoning": "Branched mutant television saga following Charles Xavier's omega-level telepathic son David Haller vs. the Shadow King.",
       "overview": "Branched mutant television saga following Charles Xavier's omega-level telepathic son David Haller vs. the Shadow King.",
@@ -2351,7 +3901,14 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Fox Mutant Saga",
+      "runtimeMinutes": 416,
+      "totalEpisodes": 8,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:67195:s2",
@@ -2362,8 +3919,8 @@
       "productionStudio": "FX / Marvel Television",
       "earthId": "Earth-10005",
       "inUniverseYearStart": 2018,
-      "chronologicalSortKey": 940.0,
-      "narrativeMultiverseSortKey": 1130.0,
+      "chronologicalSortKey": 1090.0,
+      "narrativeMultiverseSortKey": 1320.0,
       "placementSource": "CURATED",
       "placementReasoning": "Division 3 alliance hunting Amahl Farouk's original body across astral plains.",
       "overview": "Division 3 alliance hunting Amahl Farouk's original body across astral plains.",
@@ -2372,7 +3929,16 @@
       "seasonNumber": 2,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Fox Mutant Saga",
+      "runtimeMinutes": 528,
+      "totalEpisodes": 11,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:67195:s1"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:67195:s3",
@@ -2383,8 +3949,8 @@
       "productionStudio": "FX / Marvel Television",
       "earthId": "Earth-10005",
       "inUniverseYearStart": 2019,
-      "chronologicalSortKey": 980.0,
-      "narrativeMultiverseSortKey": 1140.0,
+      "chronologicalSortKey": 1130.0,
+      "narrativeMultiverseSortKey": 1330.0,
       "placementSource": "CURATED",
       "placementReasoning": "Final season featuring young Charles Xavier, Gabrielle Haller, and Switch's time-travel reset.",
       "overview": "Final season featuring young Charles Xavier, Gabrielle Haller, and Switch's time-travel reset.",
@@ -2393,7 +3959,16 @@
       "seasonNumber": 3,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Fox Mutant Saga",
+      "runtimeMinutes": 384,
+      "totalEpisodes": 8,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:67195:s2"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:69629:s1",
@@ -2404,8 +3979,8 @@
       "productionStudio": "Fox / Marvel Television",
       "earthId": "Earth-10005",
       "inUniverseYearStart": 2017,
-      "chronologicalSortKey": 840.0,
-      "narrativeMultiverseSortKey": 1150.0,
+      "chronologicalSortKey": 980.0,
+      "narrativeMultiverseSortKey": 1340.0,
       "placementSource": "CURATED",
       "placementReasoning": "Fox mutant television branch following the Strucker family, Polaris, Thunderbird, and Blink after the X-Men disappear.",
       "overview": "Fox mutant television branch following the Strucker family, Polaris, Thunderbird, and Blink after the X-Men disappear.",
@@ -2414,7 +3989,14 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Fox Mutant Saga",
+      "runtimeMinutes": 572,
+      "totalEpisodes": 13,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:69629:s2",
@@ -2425,8 +4007,8 @@
       "productionStudio": "Fox / Marvel Television",
       "earthId": "Earth-10005",
       "inUniverseYearStart": 2018,
-      "chronologicalSortKey": 950.0,
-      "narrativeMultiverseSortKey": 1160.0,
+      "chronologicalSortKey": 1100.0,
+      "narrativeMultiverseSortKey": 1350.0,
       "placementSource": "CURATED",
       "placementReasoning": "Mutant Underground vs. Reeva Payge's Inner Circle and the Frost Sisters.",
       "overview": "Mutant Underground vs. Reeva Payge's Inner Circle and the Frost Sisters.",
@@ -2435,7 +4017,16 @@
       "seasonNumber": 2,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Fox Mutant Saga",
+      "runtimeMinutes": 704,
+      "totalEpisodes": 16,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:69629:s1"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:293660",
@@ -2446,8 +4037,8 @@
       "productionStudio": "20th Century Fox",
       "earthId": "Earth-10005",
       "inUniverseYearStart": 2016,
-      "chronologicalSortKey": 720.0,
-      "narrativeMultiverseSortKey": 1170.0,
+      "chronologicalSortKey": 860.0,
+      "narrativeMultiverseSortKey": 1360.0,
       "placementSource": "CURATED",
       "placementReasoning": "Wade Wilson's 2016 origin on Earth-10005 alongside Colossus and Negasonic Teenage Warhead.",
       "overview": "Wade Wilson's 2016 origin on Earth-10005 alongside Colossus and Negasonic Teenage Warhead.",
@@ -2456,7 +4047,14 @@
       "seasonNumber": null,
       "collectionId": 448150,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Fox Mutant Saga",
+      "runtimeMinutes": 108,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:383498",
@@ -2467,8 +4065,8 @@
       "productionStudio": "20th Century Fox",
       "earthId": "Earth-10005",
       "inUniverseYearStart": 2018,
-      "chronologicalSortKey": 960.0,
-      "narrativeMultiverseSortKey": 1180.0,
+      "chronologicalSortKey": 1110.0,
+      "narrativeMultiverseSortKey": 1370.0,
       "placementSource": "CURATED",
       "placementReasoning": "2018 X-Force & Cable's time-slider device — directly confiscated by Paradox's TVA in Deadpool & Wolverine.",
       "overview": "2018 X-Force & Cable's time-slider device — directly confiscated by Paradox's TVA in Deadpool & Wolverine.",
@@ -2477,7 +4075,16 @@
       "seasonNumber": null,
       "collectionId": 448150,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Fox Mutant Saga",
+      "runtimeMinutes": 119,
+      "totalEpisodes": 1,
+      "postCreditsCount": 2,
+      "postCreditsHint": "Wade uses Cable's repaired time-slider to save Vanessa & Peter, clean up X-Men Origins: Wolverine, and stop Ryan Reynolds.",
+      "prerequisiteTmdbIds": [
+        "movie:293660"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:340102",
@@ -2488,8 +4095,8 @@
       "productionStudio": "20th Century Fox",
       "earthId": "Earth-10005",
       "inUniverseYearStart": 2020,
-      "chronologicalSortKey": 1000.0,
-      "narrativeMultiverseSortKey": 1190.0,
+      "chronologicalSortKey": 1160.0,
+      "narrativeMultiverseSortKey": 1380.0,
       "placementSource": "CURATED",
       "placementReasoning": "Standalone late-era Earth-10005 mutant hospital thriller featuring Magik and Dani Moonstar.",
       "overview": "Standalone late-era Earth-10005 mutant hospital thriller featuring Magik and Dani Moonstar.",
@@ -2498,7 +4105,14 @@
       "seasonNumber": null,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Fox Mutant Saga",
+      "runtimeMinutes": 94,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:263115",
@@ -2509,8 +4123,8 @@
       "productionStudio": "20th Century Fox",
       "earthId": "Earth-10005",
       "inUniverseYearStart": 2029,
-      "chronologicalSortKey": 1440.0,
-      "narrativeMultiverseSortKey": 1200.0,
+      "chronologicalSortKey": 1630.0,
+      "narrativeMultiverseSortKey": 1390.0,
       "placementSource": "CURATED",
       "placementReasoning": "2029 death of Earth-10005's Anchor Being (James Howlett) and X-23 / Laura's origin — central catalyst of Deadpool & Wolverine.",
       "overview": "2029 death of Earth-10005's Anchor Being (James Howlett) and X-23 / Laura's origin — central catalyst of Deadpool & Wolverine.",
@@ -2519,7 +4133,17 @@
       "seasonNumber": null,
       "collectionId": 453993,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Fox Mutant Saga",
+      "runtimeMinutes": 137,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "movie:76170",
+        "movie:127585"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:533535",
@@ -2530,8 +4154,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-10005",
       "inUniverseYearStart": 2024,
-      "chronologicalSortKey": 1150.0,
-      "narrativeMultiverseSortKey": 1210.0,
+      "chronologicalSortKey": 1340.0,
+      "narrativeMultiverseSortKey": 1400.0,
       "placementSource": "CURATED",
       "placementReasoning": "Wade Wilson is pulled from 2024 Earth-10005 into the TVA/Void after Logan's 2029 anchor death, teaming up with a variant Wolverine, X-23, Blade, Elektra, Gambit, and Johnny Storm.",
       "overview": "Wade Wilson is pulled from 2024 Earth-10005 into the TVA/Void after Logan's 2029 anchor death, teaming up with a variant Wolverine, X-23, Blade, Elektra, Gambit, and Johnny Storm.",
@@ -2540,7 +4164,23 @@
       "seasonNumber": null,
       "collectionId": 448150,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 128,
+      "totalEpisodes": 1,
+      "postCreditsCount": 1,
+      "postCreditsHint": "Wade plays TVA archive footage proving Johnny Storm actually said every word of his Cassandra Nova rant.",
+      "prerequisiteTmdbIds": [
+        "tv:84958:s2",
+        "movie:293660",
+        "movie:383498",
+        "movie:263115",
+        "movie:36648",
+        "movie:9947",
+        "movie:1979",
+        "movie:36657"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:93289:s1",
@@ -2551,8 +4191,8 @@
       "productionStudio": "Hulu / Marvel Television",
       "earthId": "Alternate",
       "inUniverseYearStart": 2021,
-      "chronologicalSortKey": 1010.0,
-      "narrativeMultiverseSortKey": 1220.0,
+      "chronologicalSortKey": 1170.0,
+      "narrativeMultiverseSortKey": 1410.0,
       "placementSource": "CURATED",
       "placementReasoning": "Earth-1226 stop-motion animated series following M.O.D.O.K. and A.I.M. across time anomalies.",
       "overview": "Earth-1226 stop-motion animated series following M.O.D.O.K. and A.I.M. across time anomalies.",
@@ -2561,7 +4201,14 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Marvel Television (ABC/Hulu)",
+      "runtimeMinutes": 240,
+      "totalEpisodes": 10,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:93288:s1",
@@ -2572,8 +4219,8 @@
       "productionStudio": "Hulu / Marvel Television",
       "earthId": "Alternate",
       "inUniverseYearStart": 2021,
-      "chronologicalSortKey": 1020.0,
-      "narrativeMultiverseSortKey": 1230.0,
+      "chronologicalSortKey": 1180.0,
+      "narrativeMultiverseSortKey": 1420.0,
       "placementSource": "CURATED",
       "placementReasoning": "Alternate universe Tokyo underworld animated series following Hit-Monkey and Bryce Fowler.",
       "overview": "Alternate universe Tokyo underworld animated series following Hit-Monkey and Bryce Fowler.",
@@ -2582,7 +4229,14 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Marvel Television (ABC/Hulu)",
+      "runtimeMinutes": 250,
+      "totalEpisodes": 10,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:93288:s2",
@@ -2593,8 +4247,8 @@
       "productionStudio": "Hulu / 20th Television Animation",
       "earthId": "Alternate",
       "inUniverseYearStart": 2024,
-      "chronologicalSortKey": 1160.0,
-      "narrativeMultiverseSortKey": 1240.0,
+      "chronologicalSortKey": 1350.0,
+      "narrativeMultiverseSortKey": 1430.0,
       "placementSource": "CURATED",
       "placementReasoning": "New York supernatural continuation of Hit-Monkey and Akiko.",
       "overview": "New York supernatural continuation of Hit-Monkey and Akiko.",
@@ -2603,7 +4257,16 @@
       "seasonNumber": 2,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Marvel Television (ABC/Hulu)",
+      "runtimeMinutes": 250,
+      "totalEpisodes": 10,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:93288:s1"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:138501:s1",
@@ -2614,8 +4277,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2026,
-      "chronologicalSortKey": 1320.0,
-      "narrativeMultiverseSortKey": 1250.0,
+      "chronologicalSortKey": 1510.0,
+      "narrativeMultiverseSortKey": 1440.0,
       "placementSource": "CURATED",
       "placementReasoning": "Late 2026 (three years after WandaVision); Agatha Harkness and Billy Maximoff walk the Witches' Road.",
       "overview": "Late 2026 (three years after WandaVision); Agatha Harkness and Billy Maximoff walk the Witches' Road.",
@@ -2624,7 +4287,17 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 345,
+      "totalEpisodes": 9,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:85271:s1",
+        "movie:453395"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:91363:s3",
@@ -2635,8 +4308,8 @@
       "productionStudio": "Marvel Studios Animation",
       "earthId": "Alternate",
       "inUniverseYearStart": 2026,
-      "chronologicalSortKey": 1330.0,
-      "narrativeMultiverseSortKey": 1260.0,
+      "chronologicalSortKey": 1520.0,
+      "narrativeMultiverseSortKey": 1450.0,
       "placementSource": "CURATED",
       "placementReasoning": "Final What If...? season concluding the Watcher's trials across multiverse branches.",
       "overview": "Final What If...? season concluding the Watcher's trials across multiverse branches.",
@@ -2645,7 +4318,16 @@
       "seasonNumber": 3,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 260,
+      "totalEpisodes": 8,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:91363:s2"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:138503:s1",
@@ -2656,8 +4338,8 @@
       "productionStudio": "Marvel Studios Animation",
       "earthId": "Alternate",
       "inUniverseYearStart": 2016,
-      "chronologicalSortKey": 730.0,
-      "narrativeMultiverseSortKey": 1270.0,
+      "chronologicalSortKey": 870.0,
+      "narrativeMultiverseSortKey": 1460.0,
       "placementSource": "CURATED",
       "placementReasoning": "Alternate branched timeline (Earth-86445) where Norman Osborn mentors Peter Parker instead of Tony Stark.",
       "overview": "Alternate branched timeline (Earth-86445) where Norman Osborn mentors Peter Parker instead of Tony Stark.",
@@ -2666,7 +4348,14 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 300,
+      "totalEpisodes": 10,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:202555:s1",
@@ -2677,8 +4366,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2027,
-      "chronologicalSortKey": 1340.0,
-      "narrativeMultiverseSortKey": 1280.0,
+      "chronologicalSortKey": 1530.0,
+      "narrativeMultiverseSortKey": 1470.0,
       "placementSource": "CURATED",
       "placementReasoning": "Early 2027 in NYC; directly continues Daredevil S1–S3 & Punisher S1–S2 as Mayor Wilson Fisk declares martial law.",
       "overview": "Early 2027 in NYC; directly continues Daredevil S1–S3 & Punisher S1–S2 as Mayor Wilson Fisk declares martial law.",
@@ -2687,7 +4376,19 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 430,
+      "totalEpisodes": 9,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:61889:s3",
+        "tv:67178:s2",
+        "tv:88329:s1",
+        "tv:122226:s1"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:822119",
@@ -2698,8 +4399,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2027,
-      "chronologicalSortKey": 1350.0,
-      "narrativeMultiverseSortKey": 1290.0,
+      "chronologicalSortKey": 1540.0,
+      "narrativeMultiverseSortKey": 1480.0,
       "placementSource": "CURATED",
       "placementReasoning": "Spring 2027; President Thaddeus Ross, Celestial Island adamantium treaty, and Sam Wilson rebuilding the Avengers.",
       "overview": "Spring 2027; President Thaddeus Ross, Celestial Island adamantium treaty, and Sam Wilson rebuilding the Avengers.",
@@ -2708,7 +4409,18 @@
       "seasonNumber": null,
       "collectionId": 131295,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 118,
+      "totalEpisodes": 1,
+      "postCreditsCount": 1,
+      "postCreditsHint": "Imprisoned Samuel Sterns (The Leader) warns Sam Wilson of an impending crisis from other worlds (Incursions / Doomsday).",
+      "prerequisiteTmdbIds": [
+        "tv:88396:s1",
+        "movie:1724",
+        "movie:524434"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:986056",
@@ -2719,8 +4431,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2027,
-      "chronologicalSortKey": 1360.0,
-      "narrativeMultiverseSortKey": 1300.0,
+      "chronologicalSortKey": 1550.0,
+      "narrativeMultiverseSortKey": 1490.0,
       "placementSource": "CURATED",
       "placementReasoning": "2027 formation of the New Avengers around Yelena Belova, Bucky Barnes, and Sentry; post-credits spot the Earth-828 Fantastic Four ship entering Earth-616.",
       "overview": "2027 formation of the New Avengers around Yelena Belova, Bucky Barnes, and Sentry; post-credits spot the Earth-828 Fantastic Four ship entering Earth-616.",
@@ -2729,7 +4441,20 @@
       "seasonNumber": null,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 126,
+      "totalEpisodes": 1,
+      "postCreditsCount": 2,
+      "postCreditsHint": "Red Guardian admires Wheaties boxes; the New Avengers' satellite detects the Earth-828 Fantastic Four ship entering Earth-616 orbit!",
+      "prerequisiteTmdbIds": [
+        "movie:497698",
+        "tv:88396:s1",
+        "movie:363088",
+        "tv:88329:s1",
+        "movie:822119"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:114461:s1",
@@ -2740,8 +4465,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2025,
-      "chronologicalSortKey": 1250.0,
-      "narrativeMultiverseSortKey": 1310.0,
+      "chronologicalSortKey": 1440.0,
+      "narrativeMultiverseSortKey": 1500.0,
       "placementSource": "CURATED",
       "placementReasoning": "Follows Riri Williams returning to Chicago after Wakanda Forever to confront Parker Robbins / The Hood.",
       "overview": "Follows Riri Williams returning to Chicago after Wakanda Forever to confront Parker Robbins / The Hood.",
@@ -2750,7 +4475,16 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 275,
+      "totalEpisodes": 6,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "movie:505642"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:617126",
@@ -2762,7 +4496,7 @@
       "earthId": "Alternate",
       "inUniverseYearStart": 1964,
       "chronologicalSortKey": 80.0,
-      "narrativeMultiverseSortKey": 1320.0,
+      "narrativeMultiverseSortKey": 1510.0,
       "placementSource": "CURATED",
       "placementReasoning": "Retro-futuristic 1960s Earth-828 confrontation with Galactus & Silver Surfer; Franklin Richards and Doctor Doom tease lead directly into Avengers: Doomsday.",
       "overview": "Retro-futuristic 1960s Earth-828 confrontation with Galactus & Silver Surfer; Franklin Richards and Doctor Doom tease lead directly into Avengers: Doomsday.",
@@ -2771,7 +4505,14 @@
       "seasonNumber": null,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 130,
+      "totalEpisodes": 1,
+      "postCreditsCount": 2,
+      "postCreditsHint": "Four years later in the Baxter Building, Sue Storm discovers a cloaked figure in green armor & iron mask kneeling beside young Franklin Richards (Doctor Doom -> Avengers: Doomsday)!",
+      "prerequisiteTmdbIds": [],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:241259:s1",
@@ -2783,7 +4524,7 @@
       "earthId": "Earth-616",
       "inUniverseYearStart": 1200,
       "chronologicalSortKey": 10.0,
-      "narrativeMultiverseSortKey": 1330.0,
+      "narrativeMultiverseSortKey": 1520.0,
       "placementSource": "CURATED",
       "placementReasoning": "Historical Earth-616 anthology tracing Wakandan Hatut Zaraze artifact recoveries across centuries.",
       "overview": "Historical Earth-616 anthology tracing Wakandan Hatut Zaraze artifact recoveries across centuries.",
@@ -2792,7 +4533,17 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 125,
+      "totalEpisodes": 4,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "movie:284054",
+        "movie:505642"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:138504:s1",
@@ -2803,8 +4554,8 @@
       "productionStudio": "Marvel Studios Animation",
       "earthId": "Alternate",
       "inUniverseYearStart": 2023,
-      "chronologicalSortKey": 1070.0,
-      "narrativeMultiverseSortKey": 1340.0,
+      "chronologicalSortKey": 1240.0,
+      "narrativeMultiverseSortKey": 1530.0,
       "placementSource": "CURATED",
       "placementReasoning": "Continues the What If...? zombie universe survival saga with Kamala Khan, Yelena, and Blade Knight.",
       "overview": "Continues the What If...? zombie universe survival saga with Kamala Khan, Yelena, and Blade Knight.",
@@ -2813,7 +4564,16 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 130,
+      "totalEpisodes": 4,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:91363:s1"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:197189:s1",
@@ -2824,8 +4584,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2027,
-      "chronologicalSortKey": 1370.0,
-      "narrativeMultiverseSortKey": 1350.0,
+      "chronologicalSortKey": 1560.0,
+      "narrativeMultiverseSortKey": 1540.0,
       "placementSource": "CURATED",
       "placementReasoning": "2027 Hollywood Marvel Spotlight series starring Simon Williams and Trevor Slattery.",
       "overview": "2027 Hollywood Marvel Spotlight series starring Simon Williams and Trevor Slattery.",
@@ -2834,7 +4594,17 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 280,
+      "totalEpisodes": 8,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "movie:68721",
+        "movie:566525"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:202555:s2",
@@ -2845,8 +4615,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2027,
-      "chronologicalSortKey": 1380.0,
-      "narrativeMultiverseSortKey": 1360.0,
+      "chronologicalSortKey": 1570.0,
+      "narrativeMultiverseSortKey": 1550.0,
       "placementSource": "CURATED",
       "placementReasoning": "2027 street-level resistance in New York against Mayor Fisk's Anti-Vigilante Task Force.",
       "overview": "2027 street-level resistance in New York against Mayor Fisk's Anti-Vigilante Task Force.",
@@ -2855,7 +4625,16 @@
       "seasonNumber": 2,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 390,
+      "totalEpisodes": 8,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:202555:s1"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:138502:s2",
@@ -2866,8 +4645,8 @@
       "productionStudio": "Marvel Studios Animation",
       "earthId": "Alternate",
       "inUniverseYearStart": 1998,
-      "chronologicalSortKey": 180.0,
-      "narrativeMultiverseSortKey": 1370.0,
+      "chronologicalSortKey": 210.0,
+      "narrativeMultiverseSortKey": 1560.0,
       "placementSource": "CURATED",
       "placementReasoning": "Earth-92131 X-Men scattered across ancient Egypt (3000 BC) and future Clan Askani timelines against Apocalypse.",
       "overview": "Earth-92131 X-Men scattered across ancient Egypt (3000 BC) and future Clan Askani timelines against Apocalypse.",
@@ -2876,7 +4655,16 @@
       "seasonNumber": 2,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 340,
+      "totalEpisodes": 10,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:138502:s1"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:969681",
@@ -2887,8 +4675,8 @@
       "productionStudio": "Marvel Studios / Columbia Pictures",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2027,
-      "chronologicalSortKey": 1390.0,
-      "narrativeMultiverseSortKey": 1380.0,
+      "chronologicalSortKey": 1580.0,
+      "narrativeMultiverseSortKey": 1570.0,
       "placementSource": "CURATED",
       "placementReasoning": "Earth-616 Peter Parker's next chapter preceding the global multiverse crisis of Avengers: Doomsday.",
       "overview": "Earth-616 Peter Parker's next chapter preceding the global multiverse crisis of Avengers: Doomsday.",
@@ -2897,7 +4685,17 @@
       "seasonNumber": null,
       "collectionId": 531241,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 135,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "movie:634649",
+        "tv:202555:s2"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:226637:s1",
@@ -2908,8 +4706,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2027,
-      "chronologicalSortKey": 1400.0,
-      "narrativeMultiverseSortKey": 1390.0,
+      "chronologicalSortKey": 1590.0,
+      "narrativeMultiverseSortKey": 1580.0,
       "placementSource": "CURATED",
       "placementReasoning": "Completes the WandaVision & Agatha All Along trilogy as White Vision reclaims his humanity and family memories prior to Doomsday.",
       "overview": "Completes the WandaVision & Agatha All Along trilogy as White Vision reclaims his humanity and family memories prior to Doomsday.",
@@ -2918,7 +4716,17 @@
       "seasonNumber": 1,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 350,
+      "totalEpisodes": 8,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:85271:s1",
+        "tv:138501:s1"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:1003596",
@@ -2929,8 +4737,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2028,
-      "chronologicalSortKey": 1410.0,
-      "narrativeMultiverseSortKey": 1400.0,
+      "chronologicalSortKey": 1600.0,
+      "narrativeMultiverseSortKey": 1590.0,
       "placementSource": "CURATED",
       "placementReasoning": "December 2026 Phase 6 multiverse convergence event pitting Earth-616 Avengers, New Avengers, Earth-828 Fantastic Four, and Earth-10005 X-Men against Doctor Doom.",
       "overview": "December 2026 Phase 6 multiverse convergence event pitting Earth-616 Avengers, New Avengers, Earth-828 Fantastic Four, and Earth-10005 X-Men against Doctor Doom.",
@@ -2939,7 +4747,24 @@
       "seasonNumber": null,
       "collectionId": 86311,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 165,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:84958:s2",
+        "movie:453395",
+        "movie:609681",
+        "movie:533535",
+        "movie:822119",
+        "movie:986056",
+        "movie:617126",
+        "movie:969681",
+        "tv:226637:s1"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:138503:s2",
@@ -2950,8 +4775,8 @@
       "productionStudio": "Marvel Studios Animation",
       "earthId": "Alternate",
       "inUniverseYearStart": 2017,
-      "chronologicalSortKey": 850.0,
-      "narrativeMultiverseSortKey": 1410.0,
+      "chronologicalSortKey": 990.0,
+      "narrativeMultiverseSortKey": 1600.0,
       "placementSource": "CURATED",
       "placementReasoning": "2027 Disney+ sophomore season expanding Oscorp, Gwen Stacy, and symbiote threads on Earth-86445.",
       "overview": "2027 Disney+ sophomore season expanding Oscorp, Gwen Stacy, and symbiote threads on Earth-86445.",
@@ -2960,7 +4785,16 @@
       "seasonNumber": 2,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 300,
+      "totalEpisodes": 10,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:138503:s1"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:202555:s3",
@@ -2971,8 +4805,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2028,
-      "chronologicalSortKey": 1420.0,
-      "narrativeMultiverseSortKey": 1420.0,
+      "chronologicalSortKey": 1610.0,
+      "narrativeMultiverseSortKey": 1610.0,
       "placementSource": "CURATED",
       "placementReasoning": "2027 Disney+ third season continuing Matt Murdock's Earth-616 arc amidst the Multiverse Saga climax.",
       "overview": "2027 Disney+ third season continuing Matt Murdock's Earth-616 arc amidst the Multiverse Saga climax.",
@@ -2981,7 +4815,16 @@
       "seasonNumber": 3,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 390,
+      "totalEpisodes": 8,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:202555:s2"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "tv:138502:s3",
@@ -2992,8 +4835,8 @@
       "productionStudio": "Marvel Studios Animation",
       "earthId": "Alternate",
       "inUniverseYearStart": 1999,
-      "chronologicalSortKey": 190.0,
-      "narrativeMultiverseSortKey": 1430.0,
+      "chronologicalSortKey": 220.0,
+      "narrativeMultiverseSortKey": 1620.0,
       "placementSource": "CURATED",
       "placementReasoning": "2027 Disney+ third season continuing Earth-92131 mutant saga ahead of Secret Wars.",
       "overview": "2027 Disney+ third season continuing Earth-92131 mutant saga ahead of Secret Wars.",
@@ -3002,7 +4845,16 @@
       "seasonNumber": 3,
       "collectionId": null,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 340,
+      "totalEpisodes": 10,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "tv:138502:s2"
+      ],
+      "isExpandedLegacyLayer": false
     },
     {
       "tmdbId": "movie:1003598",
@@ -3013,8 +4865,8 @@
       "productionStudio": "Marvel Studios",
       "earthId": "Earth-616",
       "inUniverseYearStart": 2028,
-      "chronologicalSortKey": 1430.0,
-      "narrativeMultiverseSortKey": 1440.0,
+      "chronologicalSortKey": 1620.0,
+      "narrativeMultiverseSortKey": 1630.0,
       "placementSource": "CURATED",
       "placementReasoning": "December 2027 culmination of the Multiverse Saga uniting Earth-616, Earth-10005, Earth-96283, Earth-120703, and Battleworld survivors.",
       "overview": "December 2027 culmination of the Multiverse Saga uniting Earth-616, Earth-10005, Earth-96283, Earth-120703, and Battleworld survivors.",
@@ -3023,7 +4875,23 @@
       "seasonNumber": null,
       "collectionId": 86311,
       "isPlacementConfirmed": true,
-      "lastUpdatedEpochMs": 1798160000000
+      "lastUpdatedEpochMs": 1798225200000,
+      "sagaName": "Multiverse Saga",
+      "runtimeMinutes": 175,
+      "totalEpisodes": 1,
+      "postCreditsCount": 0,
+      "postCreditsHint": "",
+      "prerequisiteTmdbIds": [
+        "movie:1003596",
+        "tv:84958:s2",
+        "movie:634649",
+        "movie:533535",
+        "movie:617126",
+        "movie:569094",
+        "tv:138502:s3",
+        "tv:202555:s3"
+      ],
+      "isExpandedLegacyLayer": false
     }
   ]
 }
