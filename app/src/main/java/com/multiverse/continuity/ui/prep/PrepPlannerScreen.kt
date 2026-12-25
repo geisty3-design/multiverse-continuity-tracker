@@ -26,16 +26,11 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -57,7 +52,6 @@ import com.multiverse.continuity.domain.continuity.ContinuityGraphAnalyzer
 import com.multiverse.continuity.ui.theme.badgeColor
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PrepPlannerScreen(
     activeEntries: List<TimelineEntryRelation>,
@@ -168,27 +162,22 @@ fun PrepPlannerScreen(
                         }
                     }
 
-                    ExposedDropdownMenuBox(
-                        expanded = targetDropdownExpanded,
-                        onExpandedChange = { targetDropdownExpanded = it }
-                    ) {
+                    androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxWidth()) {
                         val currentTitle = activeEntries
                             .firstOrNull { it.catalog.tmdbId == selectedTargetId }
                             ?.catalog?.title ?: "Select Target Project"
 
-                        OutlinedTextField(
-                            value = currentTitle,
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text("Or Choose Any Project With Prerequisites") },
-                            trailingIcon = {
-                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = targetDropdownExpanded)
-                            },
-                            modifier = Modifier
-                                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                                .fillMaxWidth()
-                        )
-                        ExposedDropdownMenu(
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = { targetDropdownExpanded = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Target: $currentTitle",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        androidx.compose.material3.DropdownMenu(
                             expanded = targetDropdownExpanded,
                             onDismissRequest = { targetDropdownExpanded = false }
                         ) {

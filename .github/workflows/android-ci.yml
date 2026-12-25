@@ -27,7 +27,7 @@ jobs:
         run: |
           set -o pipefail
           ./gradlew testDebugUnitTest --stacktrace 2>&1 | tee gradle_test.log || {
-            SUMMARY=$(grep -E "e: |FAILURE:|> |Exception" gradle_test.log | head -n 12 | tr '\n' ' ')
+            SUMMARY=$(grep -E "^e: |error:|What went wrong:" -A 3 gradle_test.log | head -n 20 | tr '\n' ' ')
             echo "::error title=Gradle Test/Compile Error::${SUMMARY}"
             exit 1
           }
