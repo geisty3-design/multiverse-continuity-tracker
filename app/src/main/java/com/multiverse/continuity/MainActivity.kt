@@ -5,20 +5,35 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material.icons.filled.PlaylistAddCheck
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.ViewTimeline
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -26,22 +41,33 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
@@ -104,6 +130,8 @@ private fun MultiverseAppShell(
     onConsumeShortcutTab: () -> Unit
 ) {
     val appContext = LocalContext.current.applicationContext
+    val lifecycleOwner = LocalLifecycleOwner.current
+
     val timelineViewModel: TimelineViewModel = viewModel(
         factory = TimelineViewModel.Factory(
             repository = container.repository,
@@ -120,13 +148,29 @@ private fun MultiverseAppShell(
     )
 
     val state by timelineViewModel.uiState.collectAsStateWithLifecycle()
+    val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
     val customWatchlists by timelineViewModel.customWatchlists.collectAsStateWithLifecycle()
 
     var currentTab by rememberSaveable { mutableStateOf(MainTab.TIMELINE) }
     var showSettingsScreen by rememberSaveable { mutableStateOf(false) }
     var showSearchBar by rememberSaveable { mutableStateOf(false) }
+    var showOtaUpdateDialog by rememberSaveable { mutableStateOf(false) }
     var prepTargetOverrideId by rememberSaveable { mutableStateOf<String?>(null) }
     var activeWatchLogEntry by remember { mutableStateOf<TimelineEntryRelation?>(null) }
+
+    // Automatically check GitHub Releases whenever app returns to foreground
+    DisposableEffect(lifecycleOwner, settingsState.savedSettings.githubUpdateRepo) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                settingsViewModel.checkForAppUpdate(
+                    githubRepoDraft = settingsState.savedSettings.githubUpdateRepo,
+                    silentIfNoReleaseYet = true
+                )
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(shortcutTab) {
         if (!shortcutTab.isNullOrBlank()) {
@@ -137,6 +181,9 @@ private fun MultiverseAppShell(
             onConsumeShortcutTab()
         }
     }
+
+    val latestRelease = settingsState.appUpdate.latestRelease
+    val updateAvailable = latestRelease?.isNewer == true && latestRelease.apkDownloadUrl.isNotBlank()
 
     if (showSettingsScreen) {
         SettingsScreen(
@@ -169,6 +216,21 @@ private fun MultiverseAppShell(
                             IconButton(onClick = { showSearchBar = !showSearchBar }) {
                                 Icon(Icons.Default.Search, contentDescription = "Search Timeline")
                             }
+                        }
+                        IconButton(
+                            onClick = {
+                                showOtaUpdateDialog = true
+                                settingsViewModel.checkForAppUpdate(
+                                    githubRepoDraft = settingsState.savedSettings.githubUpdateRepo,
+                                    silentIfNoReleaseYet = false
+                                )
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.SystemUpdate,
+                                contentDescription = "App Updates",
+                                tint = if (updateAvailable) Color(0xFFFFB951) else MaterialTheme.colorScheme.onSurface
+                            )
                         }
                         IconButton(onClick = { timelineViewModel.pullToRefresh() }) {
                             Icon(Icons.Default.Refresh, contentDescription = "Sync Now")
@@ -214,6 +276,80 @@ private fun MultiverseAppShell(
                         },
                         modifier = Modifier.fillMaxWidth()
                     )
+                }
+
+                // Floating Cosmic-Gold OTA Auto-Update Capsule whenever a newer GitHub Release is available
+                if (updateAvailable && latestRelease != null) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0xFFFFB951),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .clip(CircleShape)
+                            .clickable { showOtaUpdateDialog = true }
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.SystemUpdate,
+                                        contentDescription = null,
+                                        tint = Color(0xFF281800),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = if (settingsState.appUpdate.isDownloadingApk) {
+                                            "Downloading ${latestRelease.tagName}... ${settingsState.appUpdate.downloadProgressPercent}%"
+                                        } else {
+                                            "Update ${latestRelease.tagName} Ready • Tap for 1-Tap Install"
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color(0xFF281800),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Button(
+                                    onClick = { settingsViewModel.downloadAndInstallLatestApk() },
+                                    enabled = !settingsState.appUpdate.isDownloadingApk,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color(0xFF281800),
+                                        contentColor = Color(0xFFFFDEA8)
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    modifier = Modifier.height(30.dp)
+                                ) {
+                                    Text(
+                                        text = if (settingsState.appUpdate.isDownloadingApk) "..." else "Update",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            if (settingsState.appUpdate.isDownloadingApk) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                LinearProgressIndicator(
+                                    progress = {
+                                        (settingsState.appUpdate.downloadProgressPercent / 100f).coerceIn(0f, 1f)
+                                    },
+                                    color = Color(0xFF281800),
+                                    trackColor = Color(0x55281800),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
                 }
 
                 Box(modifier = Modifier.fillMaxSize()) {
@@ -281,6 +417,101 @@ private fun MultiverseAppShell(
                 }
             }
         }
+    }
+
+    if (showOtaUpdateDialog) {
+        val updateUi = settingsState.appUpdate
+        val rel = updateUi.latestRelease
+        AlertDialog(
+            onDismissRequest = { showOtaUpdateDialog = false },
+            title = {
+                Text(
+                    text = "In-App OTA Auto-Updater (v${BuildConfig.VERSION_NAME})",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = updateUi.updateStatusMessage
+                            ?: "Checks GitHub Releases and installs updates in-place with your persistent OTA signing key without touching Room watch logs.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    if (rel != null && rel.releaseNotes.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Text(
+                                    text = "Release ${rel.tagName}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = rel.releaseNotes,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    if (updateUi.isDownloadingApk) {
+                        LinearProgressIndicator(
+                            progress = { (updateUi.downloadProgressPercent / 100f).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            text = "Downloading APK... ${updateUi.downloadProgressPercent}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    if (rel?.watchApkDownloadUrl?.isNotBlank() == true) {
+                        OutlinedButton(
+                            onClick = { settingsViewModel.downloadAndBeamWatchApk() },
+                            enabled = !updateUi.isDownloadingApk,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.InstallMobile, contentDescription = null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Beam Pixel Watch 4 APK (${rel.tagName})")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (rel != null && rel.apkDownloadUrl.isNotBlank()) {
+                    Button(
+                        onClick = { settingsViewModel.downloadAndInstallLatestApk() },
+                        enabled = !updateUi.isDownloadingApk
+                    ) {
+                        Icon(Icons.Default.InstallMobile, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (rel.isNewer) "Install ${rel.tagName}" else "Reinstall ${rel.tagName}")
+                    }
+                } else {
+                    Button(
+                        onClick = {
+                            settingsViewModel.checkForAppUpdate(
+                                githubRepoDraft = settingsState.savedSettings.githubUpdateRepo,
+                                silentIfNoReleaseYet = false
+                            )
+                        },
+                        enabled = !updateUi.isCheckingRelease
+                    ) {
+                        Text("Check Now")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showOtaUpdateDialog = false }) {
+                    Text("Close")
+                }
+            }
+        )
     }
 
     activeWatchLogEntry?.let { selected ->

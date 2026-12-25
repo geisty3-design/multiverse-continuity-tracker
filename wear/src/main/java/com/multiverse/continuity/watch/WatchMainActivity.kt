@@ -103,9 +103,11 @@ private fun WatchCompanionApp() {
     var statusBanner by remember { mutableStateOf<String?>(null) }
     var isBusy by remember { mutableStateOf(false) }
     var isUpdatingApk by remember { mutableStateOf(false) }
+    var availableWatchRelease by remember { mutableStateOf<WatchReleaseCheck?>(null) }
 
     LaunchedEffect(Unit) {
         WatchStateStore.requestPhoneSync(context)
+        availableWatchRelease = WatchWifiOtaUpdater.checkLatestWatchRelease()
     }
 
     Box(
@@ -157,6 +159,46 @@ private fun WatchCompanionApp() {
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
+            }
+
+            // Automatic Gold OTA Update Pill when a newer Watch release is detected on GitHub
+            val watchRel = availableWatchRelease
+            if (watchRel != null && watchRel.isNewer && watchRel.downloadUrl.isNotBlank()) {
+                item {
+                    Button(
+                        onClick = {
+                            if (isUpdatingApk) return@Button
+                            scope.launch {
+                                isUpdatingApk = true
+                                statusBanner = "Downloading ${watchRel.tagName}..."
+                                statusBanner = WatchWifiOtaUpdater.downloadAndInstallWatchApk(
+                                    context = context,
+                                    tag = watchRel.tagName,
+                                    downloadUrl = watchRel.downloadUrl
+                                )
+                                isUpdatingApk = false
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFFFB951),
+                            contentColor = Color(0xFF281800)
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SystemUpdate,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (isUpdatingApk) "Updating..." else "Update ${watchRel.tagName}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
             }
 
             // Up Next Card
@@ -340,7 +382,18 @@ private fun WatchCompanionApp() {
                         scope.launch {
                             isUpdatingApk = true
                             statusBanner = "Checking GitHub Watch OTA..."
-                            statusBanner = WatchWifiOtaUpdater.checkAndInstallWatchUpdate(context)
+                            val check = WatchWifiOtaUpdater.checkLatestWatchRelease()
+                            availableWatchRelease = check
+                            statusBanner = when {
+                                check == null -> "Unable to reach GitHub"
+                                check.downloadUrl.isBlank() -> "No Watch APK on ${check.tagName}"
+                                check.isNewer -> WatchWifiOtaUpdater.downloadAndInstallWatchApk(
+                                    context = context,
+                                    tag = check.tagName,
+                                    downloadUrl = check.downloadUrl
+                                )
+                                else -> "Up to date (v${BuildConfig.VERSION_NAME})"
+                            }
                             isUpdatingApk = false
                         }
                     },
@@ -360,33 +413,37 @@ private fun WatchCompanionApp() {
                         )
                     }
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Watch OTA (v${BuildConfig.VERSION_NAME})", fontSize = 10.sp)
+                    Text("Check Watch OTA (v${BuildConfig.VERSION_NAME})", fontSize = 10.sp)
                 }
             }
         }
     }
 }
 
+private data class WatchReleaseCheck(
+    val tagName: String,
+    val downloadUrl: String,
+    val isNewer: Boolean
+)
+
 private object WatchWifiOtaUpdater {
     private const val RELEASES_API =
         "https://api.github.com/repos/geisty3-design/multiverse-continuity-tracker/releases/latest"
     private const val TARGET_ASSET = "Watch-MultiverseContinuityTracker-PixelWatch4.apk"
 
-    suspend fun checkAndInstallWatchUpdate(context: Context): String = withContext(Dispatchers.IO) {
+    suspend fun checkLatestWatchRelease(): WatchReleaseCheck? = withContext(Dispatchers.IO) {
         runCatching {
             val conn = (URL(RELEASES_API).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 12_000
-                readTimeout = 12_000
+                connectTimeout = 10_000
+                readTimeout = 10_000
                 setRequestProperty("Accept", "application/vnd.github+json")
                 setRequestProperty("User-Agent", "MultiverseWatch/${BuildConfig.VERSION_NAME}")
             }
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                return@runCatching "GitHub HTTP $code"
-            }
+            if (conn.responseCode !in 200..299) return@runCatching null
             val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
             val tag = json.optString("tag_name", "")
+            val remoteVer = tag.removePrefix("v").removePrefix("V").trim()
             val assets = json.optJSONArray("assets")
             var downloadUrl = ""
             if (assets != null) {
@@ -401,10 +458,33 @@ private object WatchWifiOtaUpdater {
                     }
                 }
             }
-            if (downloadUrl.isBlank()) {
-                return@runCatching "No Watch APK on $tag"
-            }
+            WatchReleaseCheck(
+                tagName = tag,
+                downloadUrl = downloadUrl,
+                isNewer = isVersionNewer(remoteVer, BuildConfig.VERSION_NAME)
+            )
+        }.getOrNull()
+    }
 
+    private fun isVersionNewer(remote: String, current: String): Boolean {
+        val rParts = remote.split(".", "-").mapNotNull { it.toIntOrNull() }
+        val cParts = current.removePrefix("v").split(".", "-").mapNotNull { it.toIntOrNull() }
+        val maxLen = maxOf(rParts.size, cParts.size)
+        for (i in 0 until maxLen) {
+            val r = rParts.getOrElse(i) { 0 }
+            val c = cParts.getOrElse(i) { 0 }
+            if (r > c) return true
+            if (r < c) return false
+        }
+        return false
+    }
+
+    suspend fun downloadAndInstallWatchApk(
+        context: Context,
+        tag: String,
+        downloadUrl: String
+    ): String = withContext(Dispatchers.IO) {
+        runCatching {
             val outDir = File(context.cacheDir, "watch_ota").apply { mkdirs() }
             val outFile = File(outDir, TARGET_ASSET)
             val dlConn = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
@@ -425,7 +505,7 @@ private object WatchWifiOtaUpdater {
                         Uri.parse("package:${context.packageName}")
                     ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     context.startActivity(permIntent)
-                    "Allow unknown apps, then tap Watch OTA again"
+                    "Allow unknown apps, then tap Update again"
                 } else {
                     val uri = FileProvider.getUriForFile(
                         context,

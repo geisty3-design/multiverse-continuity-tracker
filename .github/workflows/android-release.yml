@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Release tag (e.g. v3.0.0)"
+        description: "Release tag (e.g. v3.0.1)"
         required: true
-        default: "v3.0.0"
+        default: "v3.0.1"
 
 permissions:
   contents: write
@@ -57,6 +57,9 @@ jobs:
           cp wear/build/outputs/apk/release/wear-release.apk Watch-MultiverseContinuityTracker-PixelWatch4.apk
           cp wear/build/outputs/apk/release/wear-release.apk "Watch-MultiverseContinuityTracker-PixelWatch4-${TAG}.apk"
           cp wear/build/outputs/bundle/release/wear-release.aab Watch-MultiverseContinuityTracker-PixelWatch4.aab
+          echo "=== Verifying Persistent OTA Signing Key Fingerprint ==="
+          keytool -printcert -jarfile MultiverseContinuityTracker.apk | grep -E "Owner:|SHA256:"
+          keytool -printcert -jarfile Watch-MultiverseContinuityTracker-PixelWatch4.apk | grep -E "Owner:|SHA256:"
 
       - name: Publish GitHub Release for Phone & Watch Auto-Updaters
         uses: softprops/action-gh-release@v2

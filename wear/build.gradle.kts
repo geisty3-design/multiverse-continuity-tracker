@@ -13,8 +13,8 @@ android {
         applicationId = "com.multiverse.continuity"
         minSdk = 30
         targetSdk = 35
-        versionCode = 30001
-        versionName = "3.0.0"
+        versionCode = 30101
+        versionName = "3.0.1"
     }
 
     val envKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH") ?: ""
@@ -33,7 +33,7 @@ android {
         "multiversepixel"
     }
     val activeKeyAlias = if (useEnvKeystore) {
-        System.getenv("ANDROID_KEY_ALIAS") ?: "geist-key"
+        System.getenv("ANDROID_KEY_ALIAS") ?: "multiverseota"
     } else {
         "multiverseota"
     }
@@ -53,6 +53,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            if (activeKeystoreFile != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
         release {
             isMinifyEnabled = false
             signingConfig = if (activeKeystoreFile != null) {
