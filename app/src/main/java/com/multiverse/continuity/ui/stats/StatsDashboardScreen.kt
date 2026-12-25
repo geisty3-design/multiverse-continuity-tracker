@@ -39,6 +39,7 @@ import com.multiverse.continuity.core.model.EarthId
 import com.multiverse.continuity.core.model.MediaType
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
 import com.multiverse.continuity.ui.theme.badgeColor
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private data class BreakdownRow(
