@@ -3,4 +3,14 @@
     <string name="app_name">Multiverse Continuity Tracker</string>
     <string name="widget_up_next_label">Multiverse Up Next</string>
     <string name="widget_up_next_description">Shows your Multiverse completion percentage and Up Next project with one-tap Mark Watched or +1 Episode.</string>
+    <string name="qs_tile_up_next_label">Multiverse Up Next</string>
+
+    <string name="shortcut_watcher_short">Watcher AI</string>
+    <string name="shortcut_watcher_long">Ask The Watcher (Continuity Q&amp;A)</string>
+    <string name="shortcut_prep_short">Prep List</string>
+    <string name="shortcut_prep_long">Prep Watchlist &amp; Marathon Planner</string>
+    <string name="shortcut_graph_short">Incursion Map</string>
+    <string name="shortcut_graph_long">Multiverse Incursion Graph</string>
+    <string name="shortcut_stats_short">Saga Stats</string>
+    <string name="shortcut_stats_long">Multiverse Saga &amp; Earth Stats</string>
 </resources>

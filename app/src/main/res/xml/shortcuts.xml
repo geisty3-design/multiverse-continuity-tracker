@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutId="ask_watcher"
+        android:shortcutLongLabel="@string/shortcut_watcher_long"
+        android:shortcutShortLabel="@string/shortcut_watcher_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.multiverse.continuity.MainActivity"
+            android:targetPackage="com.multiverse.continuity">
+            <extra
+                android:name="shortcut_tab"
+                android:value="LORE" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutId="prep_planner"
+        android:shortcutLongLabel="@string/shortcut_prep_long"
+        android:shortcutShortLabel="@string/shortcut_prep_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.multiverse.continuity.MainActivity"
+            android:targetPackage="com.multiverse.continuity">
+            <extra
+                android:name="shortcut_tab"
+                android:value="PREP" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutId="incursion_graph"
+        android:shortcutLongLabel="@string/shortcut_graph_long"
+        android:shortcutShortLabel="@string/shortcut_graph_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.multiverse.continuity.MainActivity"
+            android:targetPackage="com.multiverse.continuity">
+            <extra
+                android:name="shortcut_tab"
+                android:value="GRAPH" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutId="multiverse_stats"
+        android:shortcutLongLabel="@string/shortcut_stats_long"
+        android:shortcutShortLabel="@string/shortcut_stats_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.multiverse.continuity.MainActivity"
+            android:targetPackage="com.multiverse.continuity">
+            <extra
+                android:name="shortcut_tab"
+                android:value="STATS" />
+        </intent>
+    </shortcut>
+</shortcuts>

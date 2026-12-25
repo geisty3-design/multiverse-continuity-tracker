@@ -292,6 +292,18 @@ fun SettingsScreen(
                             Text("Install Downloaded APK")
                         }
                     }
+
+                    if (state.appUpdate.latestRelease?.watchApkDownloadUrl?.isNotBlank() == true) {
+                        OutlinedButton(
+                            onClick = { viewModel.downloadAndBeamWatchApk() },
+                            enabled = !state.appUpdate.isDownloadingApk,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.InstallMobile, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Beam Pixel Watch 4 Companion APK")
+                        }
+                    }
                 }
             }
 
@@ -454,6 +466,32 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("Sync Now")
                         }
+                    }
+
+                    HorizontalDivider()
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Premiere Countdown Alerts",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Daily WorkManager check notifying 7 days out and on Premiere Day for upcoming Marvel releases.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        androidx.compose.material3.Switch(
+                            checked = state.savedSettings.premiereAlertsEnabled,
+                            onCheckedChange = { viewModel.setPremiereAlertsEnabled(it) }
+                        )
                     }
                 }
             }

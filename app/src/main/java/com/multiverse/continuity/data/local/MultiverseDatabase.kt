@@ -7,17 +7,20 @@ import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.multiverse.continuity.data.local.dao.CustomWatchlistDao
 import com.multiverse.continuity.data.local.dao.MediaCatalogDao
 import com.multiverse.continuity.data.local.dao.UserWatchStateDao
+import com.multiverse.continuity.data.local.entity.CustomWatchlistEntity
 import com.multiverse.continuity.data.local.entity.MediaCatalogEntity
 import com.multiverse.continuity.data.local.entity.UserWatchStateEntity
 
 @Database(
     entities = [
         MediaCatalogEntity::class,
-        UserWatchStateEntity::class
+        UserWatchStateEntity::class,
+        CustomWatchlistEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 @TypeConverters(RoomConverters::class)
@@ -25,14 +28,11 @@ abstract class MultiverseDatabase : RoomDatabase() {
 
     abstract fun mediaCatalogDao(): MediaCatalogDao
     abstract fun userWatchStateDao(): UserWatchStateDao
+    abstract fun customWatchlistDao(): CustomWatchlistDao
 
     companion object {
         private const val DATABASE_NAME = "multiverse_continuity.db"
 
-        /**
-         * Non-destructive v1 -> v2 schema upgrade preserving 100% of existing
-         * [UserWatchStateEntity] watch logs and `USER_PINNED` catalog entries.
-         */
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE media_catalog ADD COLUMN sagaName TEXT NOT NULL DEFAULT 'Multiverse Saga'")
@@ -50,6 +50,23 @@ abstract class MultiverseDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `custom_watchlists` (
+                        `listId` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `description` TEXT NOT NULL,
+                        `tmdbIds` TEXT NOT NULL,
+                        `createdAtEpochMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`listId`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: MultiverseDatabase? = null
 
@@ -60,7 +77,7 @@ abstract class MultiverseDatabase : RoomDatabase() {
                     MultiverseDatabase::class.java,
                     DATABASE_NAME
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = false)
                     .build()
                     .also { INSTANCE = it }

@@ -14,24 +14,43 @@ android {
         applicationId = "com.multiverse.continuity"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20000
-        versionName = "2.0.0"
+        versionCode = 30000
+        versionName = "3.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH") ?: ""
-    val keystoreFile = if (keystorePath.isNotBlank()) file(keystorePath) else file("nonexistent.jks")
-    val keystorePass = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: ""
-    val keyAliasVal = System.getenv("ANDROID_KEY_ALIAS") ?: "geist-key"
+    val envKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH") ?: ""
+    val envKeystoreFile = if (envKeystorePath.isNotBlank()) file(envKeystorePath) else file("nonexistent.jks")
+    val bundledOtaKeystore = file("keystore/multiverse-ota.jks")
+
+    val useEnvKeystore = envKeystoreFile.exists()
+    val activeKeystoreFile = when {
+        useEnvKeystore -> envKeystoreFile
+        bundledOtaKeystore.exists() -> bundledOtaKeystore
+        else -> null
+    }
+    val activeKeystorePass = if (useEnvKeystore) {
+        System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: ""
+    } else {
+        "multiversepixel"
+    }
+    val activeKeyAlias = if (useEnvKeystore) {
+        System.getenv("ANDROID_KEY_ALIAS") ?: "geist-key"
+    } else {
+        "multiverseota"
+    }
 
     signingConfigs {
         create("release") {
-            if (keystoreFile.exists()) {
-                storeFile = keystoreFile
-                storePassword = keystorePass
-                keyAlias = keyAliasVal
-                keyPassword = keystorePass
+            if (activeKeystoreFile != null) {
+                storeFile = activeKeystoreFile
+                storePassword = activeKeystorePass
+                keyAlias = activeKeyAlias
+                keyPassword = activeKeystorePass
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }
@@ -39,7 +58,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = if (keystoreFile.exists()) {
+            signingConfig = if (activeKeystoreFile != null) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")
@@ -104,6 +123,10 @@ dependencies {
     implementation(libs.okhttp.logging)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.coroutines.play.services)
+
+    // Pixel Watch 4 Wearable Data Layer sync
+    implementation(libs.play.services.wearable)
 
     // Poster rendering
     implementation(libs.coil.compose)

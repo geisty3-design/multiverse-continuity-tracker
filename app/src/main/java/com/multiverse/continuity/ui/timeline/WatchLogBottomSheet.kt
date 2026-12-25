@@ -79,11 +79,19 @@ fun WatchLogBottomSheet(
     onDismiss: () -> Unit,
     onSave: (UserWatchStateEntity) -> Unit,
     onResetPin: (String) -> Unit,
-    onJumpToPrepPlanner: ((String) -> Unit)? = null
+    onJumpToPrepPlanner: ((String) -> Unit)? = null,
+    loadStreamingProviders: (suspend (com.multiverse.continuity.data.local.entity.MediaCatalogEntity) -> List<String>)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val existing = entry.watchState
     val totalEps = entry.totalEpisodes
+    var streamingProviders by remember(entry.catalog.tmdbId) { mutableStateOf<List<String>>(emptyList()) }
+
+    androidx.compose.runtime.LaunchedEffect(entry.catalog.tmdbId, loadStreamingProviders) {
+        if (loadStreamingProviders != null) {
+            streamingProviders = loadStreamingProviders(entry.catalog)
+        }
+    }
 
     var isWatched by remember(entry.catalog.tmdbId) {
         mutableStateOf(existing?.isWatched ?: false)
@@ -139,6 +147,27 @@ fun WatchLogBottomSheet(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.primary
             )
+            if (streamingProviders.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    streamingProviders.forEach { provider ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = "▶ $provider",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+            }
             Text(
                 text = entry.catalog.placementReasoning,
                 style = MaterialTheme.typography.bodySmall,

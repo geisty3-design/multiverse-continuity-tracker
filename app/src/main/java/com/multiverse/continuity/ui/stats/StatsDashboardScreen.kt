@@ -258,6 +258,48 @@ fun StatsDashboardScreen(
                         }
                     }
 
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    val scope = androidx.compose.runtime.rememberCoroutineScope()
+                    val pctInt = (completionFraction * 100f).roundToInt()
+                    val rankTitle = ProgressPosterGenerator.computeContinuityRank(pctInt)
+
+                    androidx.compose.material3.Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Continuity Rank",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Text(
+                                    text = rankTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                            androidx.compose.material3.Button(
+                                onClick = {
+                                    scope.launch {
+                                        ProgressPosterGenerator.renderAndSharePoster(context, activeEntries)
+                                    }
+                                }
+                            ) {
+                                Text("Share Poster")
+                            }
+                        }
+                    }
+
                     HorizontalDivider()
 
                     // Toggleable Complete Legacy & Sony Universe Layer
@@ -294,6 +336,106 @@ fun StatsDashboardScreen(
                             checked = includeExpandedLegacyLayer,
                             onCheckedChange = onToggleExpandedLegacyLayer
                         )
+                    }
+                }
+            }
+        }
+
+        // Unlockable Multiverse Continuity Milestones & Achievements
+        item {
+            val achievements = listOf(
+                Triple(
+                    "Infinity Saga Veteran",
+                    "Complete all Earth-616 Infinity Saga films & shorts",
+                    activeEntries.filter { it.catalog.sagaName == "Infinity Saga" }
+                        .let { it.isNotEmpty() && it.all { e -> e.isWatched } }
+                ),
+                Triple(
+                    "Defender of Hell's Kitchen",
+                    "Watch 5+ seasons across Daredevil, Punisher, Defenders & Born Again",
+                    activeEntries.count {
+                        (it.catalog.sagaName == "Defenders Saga" || it.catalog.title.contains("Born Again")) && it.isWatched
+                    } >= 5
+                ),
+                Triple(
+                    "Level 7 Agent of S.H.I.E.L.D.",
+                    "Complete Agent Carter & Agents of S.H.I.E.L.D. chapters",
+                    activeEntries.count {
+                        (it.catalog.title.contains("Agent Carter") || it.catalog.title.contains("S.H.I.E.L.D.")) && it.isWatched
+                    } >= 5
+                ),
+                Triple(
+                    "Earth-10005 Anchor Being",
+                    "Watch 8+ Fox X-Men, Wolverine & Deadpool entries",
+                    activeEntries.count { it.catalog.earthId == EarthId.EARTH_10005 && it.isWatched } >= 8
+                ),
+                Triple(
+                    "Post-Credits Archivist",
+                    "Check off 15+ mid/post-credits stinger scenes",
+                    stingersChecked >= 15
+                ),
+                Triple(
+                    "Doomsday Ready",
+                    "Complete every direct prerequisite for Avengers: Doomsday",
+                    activeEntries.firstOrNull { it.catalog.tmdbId == "movie:1003596" }
+                        ?.catalog?.prerequisiteTmdbIds
+                        ?.let { reqs ->
+                            val map = activeEntries.associateBy { it.catalog.tmdbId }
+                            reqs.isNotEmpty() && reqs.all { map[it]?.isWatched == true }
+                        } == true
+                )
+            )
+
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Multiverse Achievement Milestones (${achievements.count { it.third }}/${achievements.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    achievements.forEach { (badgeName, desc, unlocked) ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (unlocked) "★ $badgeName" else "☆ $badgeName",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (unlocked) {
+                                        MaterialTheme.colorScheme.tertiary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                                Text(
+                                    text = desc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = if (unlocked) "UNLOCKED" else "LOCKED",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (unlocked) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }

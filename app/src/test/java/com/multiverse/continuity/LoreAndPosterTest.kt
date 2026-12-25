@@ -1,0 +1,133 @@
+package com.multiverse.continuity
+
+import com.multiverse.continuity.core.model.EarthId
+import com.multiverse.continuity.core.model.MediaType
+import com.multiverse.continuity.core.model.PlacementSource
+import com.multiverse.continuity.data.local.entity.MediaCatalogEntity
+import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
+import com.multiverse.continuity.data.local.entity.UserWatchStateEntity
+import com.multiverse.continuity.data.remote.gemini.CreateInteractionRequestDto
+import com.multiverse.continuity.data.remote.gemini.GeminiInteractionsApiService
+import com.multiverse.continuity.data.remote.gemini.InteractionResponseDto
+import com.multiverse.continuity.domain.lore.MultiverseCodexCatalog
+import com.multiverse.continuity.domain.lore.WatcherContinuityEngine
+import com.multiverse.continuity.ui.stats.ProgressPosterGenerator
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class LoreAndPosterTest {
+
+    @Test
+    fun `all Codex entries and Thematic Tracks reference valid multiverse_seed_json tmdbIds`() {
+        val candidates = listOf(
+            File("src/main/assets/multiverse_seed.json"),
+            File("app/src/main/assets/multiverse_seed.json")
+        )
+        val seedFile = candidates.firstOrNull { it.exists() }
+        assertTrue("Expected multiverse_seed.json to exist", seedFile != null)
+
+        val root = Json.parseToJsonElement(seedFile!!.readText()).jsonObject
+        val seedIds = root.getValue("items").jsonArray
+            .map { it.jsonObject.getValue("tmdbId").jsonPrimitive.content }
+            .toSet()
+
+        assertTrue(MultiverseCodexCatalog.CODEX_ENTRIES.size >= 16)
+        for (entry in MultiverseCodexCatalog.CODEX_ENTRIES) {
+            assertTrue("Codex ${entry.id} has empty appearances", entry.appearanceTmdbIds.isNotEmpty())
+            for (id in entry.appearanceTmdbIds) {
+                assertTrue("Codex ${entry.id} references unknown tmdbId $id", id in seedIds)
+            }
+        }
+
+        assertTrue(MultiverseCodexCatalog.CURATED_THEMATIC_TRACKS.size >= 6)
+        for (track in MultiverseCodexCatalog.CURATED_THEMATIC_TRACKS) {
+            assertTrue("Track ${track.id} has empty tmdbIds", track.tmdbIds.isNotEmpty())
+            for (id in track.tmdbIds) {
+                assertTrue("Track ${track.id} references unknown tmdbId $id", id in seedIds)
+            }
+        }
+    }
+
+    @Test
+    fun `WatcherContinuityEngine offline fallback preserves spoiler shield and cites watched entries`() = runTest {
+        val stubGemini = object : GeminiInteractionsApiService {
+            override suspend fun createInteraction(
+                apiKey: String,
+                apiRevision: String,
+                body: CreateInteractionRequestDto
+            ): InteractionResponseDto {
+                error("Should not invoke network when API key is blank")
+            }
+        }
+        val engine = WatcherContinuityEngine(
+            geminiApi = stubGemini,
+            apiKeyProvider = { null }
+        )
+
+        val lokiWatched = TimelineEntryRelation(
+            catalog = MediaCatalogEntity(
+                tmdbId = "tv:84958:s2",
+                mediaType = MediaType.TV,
+                title = "Loki (Season 2)",
+                posterUrl = null,
+                releaseDate = "2023-10-05",
+                productionStudio = "Marvel Studios",
+                earthId = EarthId.TVA_VOID,
+                inUniverseYearStart = 2012,
+                chronologicalSortKey = 500.0,
+                narrativeMultiverseSortKey = 500.0,
+                placementSource = PlacementSource.CURATED,
+                placementReasoning = "Temporal Loom finale"
+            ),
+            watchState = UserWatchStateEntity(
+                tmdbId = "tv:84958:s2",
+                isWatched = true
+            )
+        )
+        val doomsdayUnwatched = TimelineEntryRelation(
+            catalog = MediaCatalogEntity(
+                tmdbId = "movie:1003596",
+                mediaType = MediaType.MOVIE,
+                title = "Avengers: Doomsday",
+                posterUrl = null,
+                releaseDate = "2026-12-18",
+                productionStudio = "Marvel Studios",
+                earthId = EarthId.EARTH_616,
+                inUniverseYearStart = 2028,
+                chronologicalSortKey = 1200.0,
+                narrativeMultiverseSortKey = 1200.0,
+                placementSource = PlacementSource.CURATED,
+                placementReasoning = "Multiverse incursion climax"
+            ),
+            watchState = null
+        )
+
+        val reply = engine.askTheWatcher(
+            userQuestion = "Recap Loki and how he connects to what's next",
+            activeEntries = listOf(lokiWatched, doomsdayUnwatched),
+            enforceSpoilerShield = true
+        )
+
+        assertFalse(reply.isPoweredByGemini)
+        assertTrue(reply.spoilerShieldActive)
+        assertTrue(reply.answerMarkdown.contains("Loki"))
+    }
+
+    @Test
+    fun `ProgressPosterGenerator maps completion percentages to Marvel continuity ranks`() {
+        assertEquals("Sacred Timeline Initiate", ProgressPosterGenerator.computeContinuityRank(0))
+        assertEquals("Hell's Kitchen Vigilante", ProgressPosterGenerator.computeContinuityRank(15))
+        assertEquals("Veteran Agent of S.H.I.E.L.D.", ProgressPosterGenerator.computeContinuityRank(35))
+        assertEquals("Sorcerer Supreme of Continuity", ProgressPosterGenerator.computeContinuityRank(60))
+        assertEquals("Multiverse Anchor Being", ProgressPosterGenerator.computeContinuityRank(80))
+        assertEquals("God of Stories • Chosen of Uatu", ProgressPosterGenerator.computeContinuityRank(98))
+    }
+}

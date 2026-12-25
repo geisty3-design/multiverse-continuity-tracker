@@ -107,6 +107,30 @@ data class TmdbCastMemberDto(
     val character: String? = null
 )
 
+@Serializable
+data class TmdbWatchProvidersResponseDto(
+    val id: Int = 0,
+    val results: Map<String, TmdbCountryWatchProvidersDto> = emptyMap()
+)
+
+@Serializable
+data class TmdbCountryWatchProvidersDto(
+    val link: String? = null,
+    val flatrate: List<TmdbWatchProviderItemDto> = emptyList(),
+    val free: List<TmdbWatchProviderItemDto> = emptyList(),
+    val ads: List<TmdbWatchProviderItemDto> = emptyList(),
+    val rent: List<TmdbWatchProviderItemDto> = emptyList(),
+    val buy: List<TmdbWatchProviderItemDto> = emptyList()
+)
+
+@Serializable
+data class TmdbWatchProviderItemDto(
+    @SerialName("provider_id")
+    val providerId: Int = 0,
+    @SerialName("provider_name")
+    val providerName: String = ""
+)
+
 interface TmdbApiService {
 
     @GET("3/discover/movie")
@@ -142,6 +166,18 @@ interface TmdbApiService {
         @Path("series_id") seriesId: Int,
         @Query("append_to_response") appendToResponse: String = "credits,keywords"
     ): TmdbTvDetailDto
+
+    @GET("3/movie/{movie_id}/watch/providers")
+    suspend fun getMovieWatchProviders(
+        @Header("Authorization") bearerAuth: String,
+        @Path("movie_id") movieId: Int
+    ): TmdbWatchProvidersResponseDto
+
+    @GET("3/tv/{series_id}/watch/providers")
+    suspend fun getTvWatchProviders(
+        @Header("Authorization") bearerAuth: String,
+        @Path("series_id") seriesId: Int
+    ): TmdbWatchProvidersResponseDto
 
     companion object {
         const val BASE_URL = "https://api.themoviedb.org/"

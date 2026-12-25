@@ -1,5 +1,6 @@
 package com.multiverse.continuity
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.PlaylistAddCheck
@@ -29,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,10 +41,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
 import com.multiverse.continuity.ui.graph.MultiverseGraphScreen
+import com.multiverse.continuity.ui.lore.LoreHubScreen
 import com.multiverse.continuity.ui.prep.PrepPlannerScreen
 import com.multiverse.continuity.ui.settings.SettingsScreen
 import com.multiverse.continuity.ui.settings.SettingsViewModel
@@ -59,28 +64,45 @@ private enum class MainTab(
     TIMELINE("Timeline", Icons.Default.ViewTimeline),
     PREP("Prep", Icons.Default.PlaylistAddCheck),
     GRAPH("Graph", Icons.Default.Hub),
-    STATS("Stats", Icons.Default.Insights),
-    SETTINGS("Settings", Icons.Default.Settings)
+    LORE("Watcher", Icons.Default.AutoAwesome),
+    STATS("Stats", Icons.Default.Insights)
 }
 
 class MainActivity : ComponentActivity() {
+
+    private var requestedShortcutTab by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        requestedShortcutTab = intent?.getStringExtra("shortcut_tab")
 
         val appContainer = (application as MultiverseApplication).container
 
         setContent {
             MultiverseContinuityTheme(dynamicColor = true) {
-                MultiverseAppShell(container = appContainer)
+                MultiverseAppShell(
+                    container = appContainer,
+                    shortcutTab = requestedShortcutTab,
+                    onConsumeShortcutTab = { requestedShortcutTab = null }
+                )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        requestedShortcutTab = intent.getStringExtra("shortcut_tab")
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MultiverseAppShell(container: AppContainer) {
+private fun MultiverseAppShell(
+    container: AppContainer,
+    shortcutTab: String?,
+    onConsumeShortcutTab: () -> Unit
+) {
     val appContext = LocalContext.current.applicationContext
     val timelineViewModel: TimelineViewModel = viewModel(
         factory = TimelineViewModel.Factory(
@@ -98,15 +120,28 @@ private fun MultiverseAppShell(container: AppContainer) {
     )
 
     val state by timelineViewModel.uiState.collectAsStateWithLifecycle()
+    val customWatchlists by timelineViewModel.customWatchlists.collectAsStateWithLifecycle()
+
     var currentTab by rememberSaveable { mutableStateOf(MainTab.TIMELINE) }
+    var showSettingsScreen by rememberSaveable { mutableStateOf(false) }
     var showSearchBar by rememberSaveable { mutableStateOf(false) }
     var prepTargetOverrideId by rememberSaveable { mutableStateOf<String?>(null) }
     var activeWatchLogEntry by remember { mutableStateOf<TimelineEntryRelation?>(null) }
 
-    if (currentTab == MainTab.SETTINGS) {
+    LaunchedEffect(shortcutTab) {
+        if (!shortcutTab.isNullOrBlank()) {
+            MainTab.entries.firstOrNull { it.name.equals(shortcutTab, ignoreCase = true) }?.let {
+                showSettingsScreen = false
+                currentTab = it
+            }
+            onConsumeShortcutTab()
+        }
+    }
+
+    if (showSettingsScreen) {
         SettingsScreen(
             viewModel = settingsViewModel,
-            onNavigateBack = { currentTab = MainTab.TIMELINE }
+            onNavigateBack = { showSettingsScreen = false }
         )
     } else {
         Scaffold(
@@ -138,6 +173,9 @@ private fun MultiverseAppShell(container: AppContainer) {
                         IconButton(onClick = { timelineViewModel.pullToRefresh() }) {
                             Icon(Icons.Default.Refresh, contentDescription = "Sync Now")
                         }
+                        IconButton(onClick = { showSettingsScreen = true }) {
+                            Icon(Icons.Default.Settings, contentDescription = "Settings & Updates")
+                        }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.background
@@ -151,7 +189,13 @@ private fun MultiverseAppShell(container: AppContainer) {
                             selected = currentTab == tab,
                             onClick = { currentTab = tab },
                             icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label) }
+                            label = {
+                                Text(
+                                    text = tab.label,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         )
                     }
                 }
@@ -186,7 +230,7 @@ private fun MultiverseAppShell(container: AppContainer) {
                             },
                             onPullToRefresh = timelineViewModel::pullToRefresh,
                             onDismissBanner = timelineViewModel::dismissBanner,
-                            onNavigateToSettings = { currentTab = MainTab.SETTINGS },
+                            onNavigateToSettings = { showSettingsScreen = true },
                             onOpenWatchLog = { activeWatchLogEntry = it },
                             onToggleWatched = timelineViewModel::toggleWatched,
                             onIncrementEpisode = timelineViewModel::incrementEpisode,
@@ -211,6 +255,20 @@ private fun MultiverseAppShell(container: AppContainer) {
                             }
                         )
 
+                        MainTab.LORE -> LoreHubScreen(
+                            activeEntries = state.activeEntries,
+                            customWatchlists = customWatchlists,
+                            watcherEngine = container.watcherEngine,
+                            onOpenWatchLog = { activeWatchLogEntry = it },
+                            onToggleWatched = timelineViewModel::toggleWatched,
+                            onSaveCustomWatchlist = timelineViewModel::saveCustomWatchlist,
+                            onDeleteCustomWatchlist = timelineViewModel::deleteCustomWatchlist,
+                            onJumpToPrepPlanner = { targetId ->
+                                prepTargetOverrideId = targetId
+                                currentTab = MainTab.PREP
+                            }
+                        )
+
                         MainTab.STATS -> StatsDashboardScreen(
                             activeEntries = state.activeEntries,
                             includeExpandedLegacyLayer = state.includeExpandedLegacyLayer,
@@ -219,8 +277,6 @@ private fun MultiverseAppShell(container: AppContainer) {
                                 MultiverseUpNextWidgetProvider.refreshAllWidgets(appContext)
                             }
                         )
-
-                        MainTab.SETTINGS -> Unit
                     }
                 }
             }
@@ -240,7 +296,8 @@ private fun MultiverseAppShell(container: AppContainer) {
             onJumpToPrepPlanner = { targetId ->
                 prepTargetOverrideId = targetId
                 currentTab = MainTab.PREP
-            }
+            },
+            loadStreamingProviders = timelineViewModel::loadStreamingProviders
         )
     }
 }

@@ -21,4 +21,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "MultiverseContinuityTracker"
-include(":app")
+include(":app", ":wear")

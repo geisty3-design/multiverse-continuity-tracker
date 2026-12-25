@@ -22,7 +22,8 @@ data class ReleaseUpdateInfo(
     val releaseNotes: String,
     val apkDownloadUrl: String,
     val htmlUrl: String,
-    val isNewer: Boolean
+    val isNewer: Boolean,
+    val watchApkDownloadUrl: String = ""
 )
 
 enum class InstallPromptOutcome {
@@ -32,14 +33,13 @@ enum class InstallPromptOutcome {
 
 /**
  * Self-contained GitHub Releases APK auto-updater matching the `geisty3-design` Android app suite.
- * Queries `releases/latest`, compares semantic versions against `BuildConfig.VERSION_NAME`,
- * downloads the `.apk` asset into `cacheDir/updates/`, and launches the Android package installer
- * via [FileProvider] (preserving the split Room `UserWatchStateEntity` database across upgrades).
+ * Supports both Phone in-app APK upgrades and beaming the Pixel Watch 4 companion APK.
  */
 object AppUpdater {
 
     const val DEFAULT_GITHUB_REPO = "geisty3-design/multiverse-continuity-tracker"
     private const val TARGET_APK_FILENAME = "MultiverseContinuityTracker-latest.apk"
+    const val TARGET_WATCH_APK_FILENAME = "Watch-MultiverseContinuityTracker-PixelWatch4.apk"
 
     suspend fun checkLatestRelease(
         repoSlug: String = DEFAULT_GITHUB_REPO,
@@ -83,6 +83,7 @@ object AppUpdater {
             val htmlUrl = json.optString("html_url", "https://github.com/$cleanedRepo/releases")
 
             var apkUrl = ""
+            var watchApkUrl = ""
             val assets = json.optJSONArray("assets")
             if (assets != null) {
                 for (i in 0 until assets.length()) {
@@ -90,11 +91,13 @@ object AppUpdater {
                     val name = asset.optString("name", "")
                     if (!name.endsWith(".apk", ignoreCase = true)) continue
                     val url = asset.optString("browser_download_url", "")
-                    if (url.isNotBlank()) {
-                        apkUrl = url
-                        // Prefer canonical stable-named APK if multiple exist
-                        if (name.equals("MultiverseContinuityTracker.apk", ignoreCase = true)) {
-                            break
+                    val isWatchAsset = name.contains("watch", ignoreCase = true) ||
+                        name.contains("wear", ignoreCase = true)
+                    if (isWatchAsset) {
+                        if (watchApkUrl.isBlank()) watchApkUrl = url
+                    } else if (url.isNotBlank()) {
+                        if (apkUrl.isBlank() || name.equals("MultiverseContinuityTracker.apk", ignoreCase = true)) {
+                            apkUrl = url
                         }
                     }
                 }
@@ -106,7 +109,8 @@ object AppUpdater {
                 releaseNotes = notes,
                 apkDownloadUrl = apkUrl,
                 htmlUrl = htmlUrl,
-                isNewer = isRemoteVersionNewer(remoteVer, currentVersion)
+                isNewer = isRemoteVersionNewer(remoteVer, currentVersion),
+                watchApkDownloadUrl = watchApkUrl
             )
         }
     }
@@ -133,7 +137,7 @@ object AppUpdater {
         onProgress: (Int) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
-            require(downloadUrl.isNotBlank()) { "Latest GitHub Release does not contain an .apk asset." }
+            require(downloadUrl.isNotBlank()) { "Release does not contain the requested .apk asset." }
             val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
             val targetFile = File(updatesDir, targetFilename)
 
@@ -170,6 +174,25 @@ object AppUpdater {
                 conn.disconnect()
             }
         }
+    }
+
+    fun shareWatchApkToInstaller(context: Context, apkFile: File) {
+        val apkUri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            apkFile
+        )
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/vnd.android.package-archive"
+            putExtra(Intent.EXTRA_STREAM, apkUri)
+            putExtra(Intent.EXTRA_SUBJECT, "Multiverse Continuity Tracker — Pixel Watch 4 APK")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(
+            shareIntent,
+            "Beam Watch APK via Wear Installer 2, Bugjaeger, or Save to Files"
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(chooser)
     }
 
     fun promptInstallApk(context: Context, apkFile: File): InstallPromptOutcome {

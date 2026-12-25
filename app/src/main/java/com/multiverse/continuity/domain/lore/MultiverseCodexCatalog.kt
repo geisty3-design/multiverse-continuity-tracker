@@ -1,0 +1,239 @@
+package com.multiverse.continuity.domain.lore
+
+enum class CodexCategory(val label: String) {
+    CHARACTER_VARIANT("Characters & Variants"),
+    COSMIC_ARTIFACT("Artifacts & Nexus Concepts")
+}
+
+data class CodexEntry(
+    val id: String,
+    val name: String,
+    val subtitle: String,
+    val category: CodexCategory,
+    val loreSummary: String,
+    val appearanceTmdbIds: List<String>,
+    val searchKeywords: List<String> = emptyList()
+)
+
+data class ThematicTrack(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val tmdbIds: List<String>
+)
+
+object MultiverseCodexCatalog {
+
+    val CODEX_ENTRIES: List<CodexEntry> = listOf(
+        CodexEntry(
+            id = "doom",
+            name = "Doctor Doom (Victor von Doom)",
+            subtitle = "Multiverse Saga Arch-Threat • Earth-828 / Latveria",
+            category = CodexCategory.CHARACTER_VARIANT,
+            loreSummary = "Teased in The Fantastic Four: First Steps kneeling beside Franklin Richards in the Baxter Building before sparking the multiverse collision of Avengers: Doomsday and Battleworld in Secret Wars.",
+            appearanceTmdbIds = listOf("movie:9738", "movie:1979", "movie:166424", "movie:617126", "movie:986056", "movie:1003596", "movie:1003598"),
+            searchKeywords = listOf("doom", "latveria", "battleworld")
+        ),
+        CodexEntry(
+            id = "loki",
+            name = "Loki (God of Stories)",
+            subtitle = "Earth-616 -> 2012 Branched Variant -> TVA Yggdrasil",
+            category = CodexCategory.CHARACTER_VARIANT,
+            loreSummary = "Escaped 2012 New York with the Tesseract during Endgame's Time Heist, dismantled the Temporal Loom, and now sits outside time physically sustaining the Multiverse Yggdrasil branches.",
+            appearanceTmdbIds = listOf("movie:10195", "movie:24428", "movie:76338", "movie:284053", "movie:299536", "movie:299534", "tv:84958:s1", "tv:84958:s2", "movie:1003596", "movie:1003598"),
+            searchKeywords = listOf("loki", "sylvie", "yggdrasil", "tva")
+        ),
+        CodexEntry(
+            id = "wolverine",
+            name = "Wolverine (Logan & Variants)",
+            subtitle = "Earth-10005 Anchor Being & Void Variant",
+            category = CodexCategory.CHARACTER_VARIANT,
+            loreSummary = "James Howlett's 2029 sacrifice in Logan triggered the slow decay of Earth-10005 until Wade Wilson recruited a guilt-ridden variant Wolverine to save the timeline from Cassandra Nova's Time Ripper.",
+            appearanceTmdbIds = listOf("movie:36657", "movie:36658", "movie:36668", "movie:2080", "movie:49538", "movie:76170", "movie:127585", "movie:246655", "movie:263115", "tv:4574:s1", "tv:138502:s1", "movie:533535", "movie:1003596", "movie:1003598"),
+            searchKeywords = listOf("wolverine", "logan", "anchor being", "adamantium", "x-23")
+        ),
+        CodexEntry(
+            id = "deadpool",
+            name = "Deadpool (Wade Wilson)",
+            subtitle = "Earth-10005 Merc with a Mouth • Cable's Time-Slider",
+            category = CodexCategory.CHARACTER_VARIANT,
+            loreSummary = "Used Cable's time-travel device across timelines before Mr. Paradox's TVA cell pulled him into the Void alongside Wolverine, Blade, Elektra, Gambit, and Johnny Storm.",
+            appearanceTmdbIds = listOf("movie:2080", "movie:293660", "movie:383498", "movie:533535", "movie:1003596", "movie:1003598"),
+            searchKeywords = listOf("deadpool", "wade wilson", "x-force", "paradox")
+        ),
+        CodexEntry(
+            id = "spidermen",
+            name = "Spider-Men Across the Multiverse",
+            subtitle = "Earth-616, Earth-96283, Earth-120703, Earth-1610 & Earth-86445",
+            category = CodexCategory.CHARACTER_VARIANT,
+            loreSummary = "Three live-action Peter Parkers united at the Statue of Liberty in No Way Home while Miles Morales and Miguel O'Hara's Spider-Society patrol canon events across the animated Spider-Verse.",
+            appearanceTmdbIds = listOf("movie:557", "movie:558", "movie:559", "movie:1930", "movie:102382", "movie:271110", "movie:315635", "movie:299536", "movie:299534", "movie:429617", "movie:634649", "movie:324857", "movie:569094", "tv:138503:s1", "tv:138503:s2", "movie:969681", "movie:1003598"),
+            searchKeywords = listOf("spider-man", "peter parker", "miles morales", "miguel")
+        ),
+        CodexEntry(
+            id = "wanda",
+            name = "Scarlet Witch & Vision Family",
+            subtitle = "Wanda, Vision, Billy Maximoff & Agatha Harkness",
+            category = CodexCategory.CHARACTER_VARIANT,
+            loreSummary = "From Sokovia and Westview's Hex to Mount Wundagore, the Witches' Road in Agatha All Along, and White Vision's awakening in VisionQuest.",
+            appearanceTmdbIds = listOf("movie:100402", "movie:99861", "movie:271110", "movie:299536", "movie:299534", "tv:85271:s1", "movie:453395", "tv:138501:s1", "tv:226637:s1"),
+            searchKeywords = listOf("wanda", "scarlet witch", "vision", "agatha", "wiccan", "billy")
+        ),
+        CodexEntry(
+            id = "strange",
+            name = "Doctor Strange & Clea",
+            subtitle = "Master of the Mystic Arts • Incursion Walker",
+            category = CodexCategory.CHARACTER_VARIANT,
+            loreSummary = "Guarded the Time Stone, dreamwalked across Earth-838, and departed into the Dark Dimension with Clea to repair an incursion.",
+            appearanceTmdbIds = listOf("movie:284052", "movie:284053", "movie:299536", "movie:299534", "tv:91363:s1", "movie:634649", "movie:453395", "movie:1003596", "movie:1003598"),
+            searchKeywords = listOf("doctor strange", "stephen strange", "clea", "wong")
+        ),
+        CodexEntry(
+            id = "daredevil_kingpin",
+            name = "Daredevil, Punisher & Mayor Kingpin",
+            subtitle = "Earth-616 Hell's Kitchen -> NYC Martial Law",
+            category = CodexCategory.CHARACTER_VARIANT,
+            loreSummary = "Matt Murdock, Frank Castle, and Wilson Fisk's decade-long rivalry spanning Netflix's Defenders Saga through Hawkeye, She-Hulk, Echo, and Daredevil: Born Again S1–S3.",
+            appearanceTmdbIds = listOf("tv:61889:s1", "tv:61889:s2", "tv:62285:s1", "tv:67178:s1", "tv:61889:s3", "tv:67178:s2", "movie:634649", "tv:88329:s1", "tv:92783:s1", "tv:122226:s1", "tv:202555:s1", "tv:202555:s2", "tv:202555:s3"),
+            searchKeywords = listOf("daredevil", "matt murdock", "kingpin", "wilson fisk", "punisher", "frank castle")
+        ),
+        CodexEntry(
+            id = "coulson_shield",
+            name = "Phil Coulson, Peggy Carter & S.H.I.E.L.D.",
+            subtitle = "SSR 1946 -> Fury's Big Week -> Project T.A.H.I.T.I. & Time Stream",
+            category = CodexCategory.CHARACTER_VARIANT,
+            loreSummary = "Traces S.H.I.E.L.D. from Peggy Carter's post-WWII SSR missions through Agent Coulson's Phase 1 recruitment, T.A.H.I.T.I. resurrection, HYDRA's collapse, Inhumans, LMDs, and Quantum time jumps.",
+            appearanceTmdbIds = listOf("movie:1771", "tv:61550:s1", "tv:61550:s2", "short:211387", "movie:299537", "movie:1726", "movie:10138", "short:76535", "movie:10195", "short:76122", "movie:24428", "movie:100402", "tv:1403:s1", "tv:1403:s2", "tv:1403:s3", "tv:69060:s1", "tv:1403:s4", "tv:1403:s5", "tv:1403:s6", "tv:1403:s7"),
+            searchKeywords = listOf("coulson", "peggy carter", "shield", "quake", "daisy")
+        ),
+        CodexEntry(
+            id = "fantastic_four",
+            name = "The Fantastic Four & Franklin Richards",
+            subtitle = "Earth-828 First Steps & Legacy Earth-121698",
+            category = CodexCategory.CHARACTER_VARIANT,
+            loreSummary = "Reed Richards, Sue Storm, Johnny Storm, Ben Grimm, and cosmic-powered young Franklin Richards bridge retro-futuristic 1960s Earth-828 straight into Earth-616 at the end of Thunderbolts*.",
+            appearanceTmdbIds = listOf("movie:9738", "movie:1979", "movie:166424", "movie:453395", "movie:533535", "movie:986056", "movie:617126", "movie:1003596", "movie:1003598"),
+            searchKeywords = listOf("fantastic four", "reed richards", "franklin", "galactus", "johnny storm")
+        ),
+        CodexEntry(
+            id = "captain_america_thunderbolts",
+            name = "Captain America & The New Avengers",
+            subtitle = "Steve Rogers, Sam Wilson, Bucky Barnes & Yelena Belova",
+            category = CodexCategory.CHARACTER_VARIANT,
+            loreSummary = "From Steve Rogers' WWII shield through Bucky's Winter Soldier redemption, Sam Wilson's Brave New World Avengers, and Valentina's New Avengers / Thunderbolts*.",
+            appearanceTmdbIds = listOf("movie:1771", "movie:100402", "movie:271110", "movie:299536", "movie:299534", "tv:88396:s1", "movie:497698", "tv:88329:s1", "movie:822119", "movie:986056", "movie:1003596"),
+            searchKeywords = listOf("captain america", "sam wilson", "bucky", "yelena", "thunderbolts", "sentry")
+        ),
+        CodexEntry(
+            id = "venom_symbiotes",
+            name = "Venom, Knull & The Symbiote Hive-Mind",
+            subtitle = "80 Billion Light-Years of Multiverse Hive Knowledge",
+            category = CodexCategory.CHARACTER_VARIANT,
+            loreSummary = "Symbiote hive-mind memory across universes pulled Eddie Brock into Earth-616 during No Way Home, leaving a symbiote trace behind before Knull's awakening.",
+            appearanceTmdbIds = listOf("movie:559", "movie:335983", "movie:580489", "movie:634649", "movie:912649", "tv:138503:s2"),
+            searchKeywords = listOf("venom", "symbiote", "eddie brock", "knull", "carnage")
+        ),
+        // --- ARTIFACTS & NEXUS CONCEPTS ---
+        CodexEntry(
+            id = "darkhold",
+            name = "The Darkhold (Book of the Damned)",
+            subtitle = "Chthon's Corrupting Grimoire Across Television & Film",
+            category = CodexCategory.COSMIC_ARTIFACT,
+            loreSummary = "Copied from the walls of Mount Wundagore; surfaced with Robbie Reyes & AIDA in Agents of S.H.I.E.L.D. S4, Morgan le Fay in Runaways S3, Agatha Harkness in WandaVision, and destroyed across every universe by Wanda in Multiverse of Madness.",
+            appearanceTmdbIds = listOf("tv:1403:s4", "tv:67466:s3", "tv:85271:s1", "movie:453395", "tv:138501:s1"),
+            searchKeywords = listOf("darkhold", "wundagore", "chthon")
+        ),
+        CodexEntry(
+            id = "infinity_stones",
+            name = "The Six Infinity Stones",
+            subtitle = "Space, Mind, Reality, Power, Time & Soul",
+            category = CodexCategory.COSMIC_ARTIFACT,
+            loreSummary = "Forged at the Big Bang, weaponized by HYDRA, Ultron, Malekith, Ronan, and Thanos, retrieved across time in Endgame, and rendered inert paperweights outside time inside the TVA.",
+            appearanceTmdbIds = listOf("movie:1771", "movie:24428", "movie:76338", "movie:118340", "movie:99861", "movie:284052", "movie:299536", "movie:299537", "movie:299534", "tv:84958:s1", "tv:91363:s1"),
+            searchKeywords = listOf("infinity stones", "tesseract", "aether", "time stone")
+        ),
+        CodexEntry(
+            id = "ten_rings_bangles",
+            name = "The Ten Rings & Quantum Bangles",
+            subtitle = "Ancient Cosmic Beacons & Spacetime Tear Relics",
+            category = CodexCategory.COSMIC_ARTIFACT,
+            loreSummary = "Wenwu's mystical Ten Rings emit a deep-space beacon while Kamala Khan's Quantum Bangles opened a spacetime rift into an X-Men reality in The Marvels.",
+            appearanceTmdbIds = listOf("movie:1726", "movie:68721", "short:253980", "movie:566525", "tv:92782:s1", "movie:609681"),
+            searchKeywords = listOf("ten rings", "quantum bangles", "kamala", "shang-chi")
+        ),
+        CodexEntry(
+            id = "incursions_anchor_beings",
+            name = "Incursions, Anchor Beings & The Void",
+            subtitle = "Core Multiverse Physics Leading Into Doomsday & Secret Wars",
+            category = CodexCategory.COSMIC_ARTIFACT,
+            loreSummary = "When boundaries between universes erode — via dreamwalking, spacetime tears, Anchor Being death, or Doctor Doom's machinations — two Earths collide in an Incursion, while pruned remnants gather around Alioth in the Void.",
+            appearanceTmdbIds = listOf("tv:84958:s1", "tv:84958:s2", "movie:634649", "movie:453395", "movie:569094", "movie:609681", "movie:533535", "movie:986056", "movie:617126", "movie:1003596", "movie:1003598"),
+            searchKeywords = listOf("incursion", "anchor being", "void", "alioth", "tva")
+        )
+    )
+
+    val CURATED_THEMATIC_TRACKS: List<ThematicTrack> = listOf(
+        ThematicTrack(
+            id = "track_road_to_doomsday",
+            title = "Road to Avengers: Doomsday & Secret Wars",
+            subtitle = "Essential Multiverse Saga & legacy pillars converging on Doom and Battleworld",
+            tmdbIds = listOf(
+                "tv:84958:s1", "tv:85271:s1", "movie:634649", "movie:453395",
+                "tv:84958:s2", "movie:609681", "movie:263115", "movie:533535",
+                "movie:822119", "movie:986056", "movie:617126", "movie:969681",
+                "tv:226637:s1", "movie:1003596", "movie:1003598"
+            )
+        ),
+        ThematicTrack(
+            id = "track_street_level_nyc",
+            title = "Kingpin & Street-Level NYC Saga",
+            subtitle = "Hell's Kitchen vigilantes from Daredevil S1 through Born Again S3 & Brand New Day",
+            tmdbIds = listOf(
+                "tv:61889:s1", "tv:38472:s1", "tv:61889:s2", "tv:62126:s1",
+                "tv:62285:s1", "tv:67178:s1", "tv:61889:s3", "tv:67178:s2",
+                "tv:88329:s1", "tv:122226:s1", "tv:202555:s1", "tv:202555:s2",
+                "movie:969681", "tv:202555:s3"
+            )
+        ),
+        ThematicTrack(
+            id = "track_darkhold_mystic",
+            title = "The Darkhold & Witchcraft Arc",
+            subtitle = "Traces the Darkhold from Ghost Rider & Westview through Witches' Road & VisionQuest",
+            tmdbIds = listOf(
+                "movie:284052", "tv:1403:s4", "tv:67466:s3", "movie:99861",
+                "tv:85271:s1", "movie:453395", "tv:138501:s1", "tv:226637:s1"
+            )
+        ),
+        ThematicTrack(
+            id = "track_mutant_multiverse",
+            title = "Mutant Multiverse & X-Men '97 Essentials",
+            subtitle = "Peak Earth-10005 & Earth-92131 mutant cinema and animation",
+            tmdbIds = listOf(
+                "movie:36657", "movie:36658", "movie:49538", "movie:127585",
+                "movie:293660", "movie:263115", "movie:383498", "tv:4574:s1",
+                "tv:138502:s1", "movie:533535", "tv:138502:s2", "tv:138502:s3"
+            )
+        ),
+        ThematicTrack(
+            id = "track_web_of_spider_verse",
+            title = "Complete Web of the Spider-Verse",
+            subtitle = "Raimi, Webb, Earth-616 Holland, Venom crossover & Animated Spider-Society",
+            tmdbIds = listOf(
+                "movie:557", "movie:558", "movie:559", "movie:1930", "movie:102382",
+                "movie:315635", "movie:324857", "movie:429617", "movie:580489",
+                "movie:634649", "movie:569094", "tv:138503:s1", "movie:969681", "tv:138503:s2"
+            )
+        ),
+        ThematicTrack(
+            id = "track_shield_archive",
+            title = "S.H.I.E.L.D. Declassified: 1943 to Quantum Time-Stream",
+            subtitle = "Captain America, Agent Carter, Winter Soldier & Agents of S.H.I.E.L.D.",
+            tmdbIds = listOf(
+                "movie:1771", "tv:61550:s1", "tv:61550:s2", "short:211387",
+                "movie:24428", "movie:100402", "tv:1403:s1", "tv:1403:s2",
+                "movie:99861", "tv:1403:s3", "movie:271110", "tv:1403:s4",
+                "tv:1403:s5", "tv:1403:s6", "tv:1403:s7"
+            )
+        )
+    )
+}

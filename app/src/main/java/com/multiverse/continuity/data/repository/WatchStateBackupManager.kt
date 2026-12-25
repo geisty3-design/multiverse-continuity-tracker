@@ -5,10 +5,13 @@ import android.net.Uri
 import com.multiverse.continuity.core.model.EarthId
 import com.multiverse.continuity.core.model.MediaType
 import com.multiverse.continuity.core.model.PlacementSource
+import com.multiverse.continuity.data.local.dao.CustomWatchlistDao
 import com.multiverse.continuity.data.local.dao.MediaCatalogDao
 import com.multiverse.continuity.data.local.dao.UserWatchStateDao
+import com.multiverse.continuity.data.local.entity.CustomWatchlistEntity
 import com.multiverse.continuity.data.local.entity.MediaCatalogEntity
 import com.multiverse.continuity.data.local.entity.UserWatchStateEntity
+import com.multiverse.continuity.widget.MultiverseUpNextWidgetProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -17,19 +20,21 @@ import kotlinx.serialization.json.Json
 
 @Serializable
 data class UserWatchStateBackupEnvelope(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = 2,
     val exportedAtEpochMs: Long,
-    val watchStates: List<UserWatchStateEntity>
+    val watchStates: List<UserWatchStateEntity>,
+    val customWatchlists: List<CustomWatchlistEntity> = emptyList()
 )
 
 /**
- * Exports and imports [UserWatchStateEntity] JSON backups via Android Storage Access Framework
- * (`CreateDocument` / `OpenDocument` URIs) without modifying catalog sync data.
+ * Exports and imports [UserWatchStateEntity] and [CustomWatchlistEntity] JSON backups via Android
+ * Storage Access Framework (`CreateDocument` / `OpenDocument` URIs).
  */
 class WatchStateBackupManager(
     private val context: Context,
     private val mediaCatalogDao: MediaCatalogDao,
-    private val userWatchStateDao: UserWatchStateDao
+    private val userWatchStateDao: UserWatchStateDao,
+    private val customWatchlistDao: CustomWatchlistDao
 ) {
     private val prettyJson = Json {
         prettyPrint = true
@@ -40,9 +45,11 @@ class WatchStateBackupManager(
     suspend fun exportToUri(destinationUri: Uri): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
             val allStates = userWatchStateDao.getAllWatchStatesSnapshot()
+            val allLists = customWatchlistDao.getAllSnapshot()
             val envelope = UserWatchStateBackupEnvelope(
                 exportedAtEpochMs = System.currentTimeMillis(),
-                watchStates = allStates
+                watchStates = allStates,
+                customWatchlists = allLists
             )
             val payload = prettyJson.encodeToString(envelope)
             val stream = context.contentResolver.openOutputStream(destinationUri, "wt")
@@ -61,14 +68,13 @@ class WatchStateBackupManager(
                 ?.use { it.readText() }
                 ?: error("Unable to read selected JSON backup file.")
 
-            val importedStates = if (raw.trimStart().startsWith("[")) {
-                prettyJson.decodeFromString<List<UserWatchStateEntity>>(raw)
+            val (importedStates, importedLists) = if (raw.trimStart().startsWith("[")) {
+                prettyJson.decodeFromString<List<UserWatchStateEntity>>(raw) to emptyList()
             } else {
-                prettyJson.decodeFromString<UserWatchStateBackupEnvelope>(raw).watchStates
+                val env = prettyJson.decodeFromString<UserWatchStateBackupEnvelope>(raw)
+                env.watchStates to env.customWatchlists
             }
 
-            // Ensure every imported tmdbId has a parent catalog row so the FK constraint holds
-            // even if the backup includes a newly discovered TMDB entry not yet synced on this device.
             val now = System.currentTimeMillis()
             for (state in importedStates) {
                 if (mediaCatalogDao.getById(state.tmdbId) == null) {
@@ -108,7 +114,10 @@ class WatchStateBackupManager(
             }
 
             userWatchStateDao.upsertAllWatchStates(importedStates)
-            com.multiverse.continuity.widget.MultiverseUpNextWidgetProvider.refreshAllWidgets(context)
+            if (importedLists.isNotEmpty()) {
+                customWatchlistDao.upsertAll(importedLists)
+            }
+            MultiverseUpNextWidgetProvider.refreshAllWidgets(context)
             importedStates.size
         }
     }

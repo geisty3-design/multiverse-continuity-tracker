@@ -23,20 +23,19 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run Unit Tests
+      - name: Run Unit Tests & Assemble Phone + Pixel Watch 4 Debug APKs
         run: |
           set -o pipefail
-          ./gradlew testDebugUnitTest --stacktrace 2>&1 | tee gradle_test.log || {
-            SUMMARY=$(grep -E "^e: |error:|What went wrong:" -A 3 gradle_test.log | head -n 20 | tr '\n' ' ')
+          ./gradlew testDebugUnitTest :app:assembleDebug :wear:assembleDebug --stacktrace 2>&1 | tee gradle_test.log || {
+            SUMMARY=$(grep -E "^e: |error:|What went wrong:" -A 4 gradle_test.log | head -n 24 | tr '\n' ' ')
             echo "::error title=Gradle Test/Compile Error::${SUMMARY}"
             exit 1
           }
 
-      - name: Assemble Debug APK
-        run: ./gradlew assembleDebug --stacktrace
-
-      - name: Upload Debug APK Artifact
+      - name: Upload Phone & Watch Debug APK Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: multiverse-continuity-tracker-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: multiverse-continuity-tracker-debug-apks
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            wear/build/outputs/apk/debug/wear-debug.apk

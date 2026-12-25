@@ -34,6 +34,7 @@ data class SyncExecutionReport(
 class MultiverseRepository(
     private val mediaCatalogDao: MediaCatalogDao,
     private val userWatchStateDao: UserWatchStateDao,
+    private val customWatchlistDao: com.multiverse.continuity.data.local.dao.CustomWatchlistDao,
     private val seedCatalogLoader: SeedCatalogLoader,
     private val settingsDataStore: AppSettingsDataStore,
     private val tmdbApiService: TmdbApiService,
@@ -45,6 +46,57 @@ class MultiverseRepository(
 
     val timelineEntriesFlow: Flow<List<TimelineEntryRelation>> =
         mediaCatalogDao.observeAllTimelineEntries()
+
+    val customWatchlistsFlow: Flow<List<com.multiverse.continuity.data.local.entity.CustomWatchlistEntity>> =
+        customWatchlistDao.observeAllCustomWatchlists()
+
+    suspend fun saveCustomWatchlist(watchlist: com.multiverse.continuity.data.local.entity.CustomWatchlistEntity) {
+        customWatchlistDao.upsertWatchlist(watchlist)
+    }
+
+    suspend fun deleteCustomWatchlist(listId: String) {
+        customWatchlistDao.deleteWatchlist(listId)
+    }
+
+    suspend fun fetchUsStreamingProviders(entry: MediaCatalogEntity): List<String> = withContext(Dispatchers.IO) {
+        val rawToken = settingsDataStore.getSnapshot().tmdbReadAccessToken.trim()
+        val numericId = entry.rawTmdbNumericId
+        if (rawToken.isBlank() || numericId == null) {
+            return@withContext inferOfflineStreamingFallback(entry)
+        }
+        val bearer = if (rawToken.startsWith("Bearer ", ignoreCase = true)) rawToken else "Bearer $rawToken"
+        val response = runCatching {
+            if (entry.mediaType == MediaType.TV) {
+                tmdbApiService.getTvWatchProviders(bearerAuth = bearer, seriesId = numericId)
+            } else {
+                tmdbApiService.getMovieWatchProviders(bearerAuth = bearer, movieId = numericId)
+            }
+        }.getOrNull()
+
+        val us = response?.results?.get("US")
+        val names = buildList {
+            us?.flatrate?.forEach { add("${it.providerName} (Stream)") }
+            us?.free?.forEach { add("${it.providerName} (Free)") }
+            us?.ads?.forEach { add("${it.providerName} (Ads)") }
+            if (isEmpty()) {
+                us?.rent?.take(2)?.forEach { add("${it.providerName} (Rent)") }
+            }
+        }.distinct()
+
+        names.ifEmpty { inferOfflineStreamingFallback(entry) }
+    }
+
+    private fun inferOfflineStreamingFallback(entry: MediaCatalogEntity): List<String> {
+        val studio = entry.productionStudio.lowercase()
+        return when {
+            studio.contains("marvel studios") || studio.contains("abc") ||
+                studio.contains("netflix") || studio.contains("20th century") ||
+                studio.contains("freeform") -> listOf("Disney+")
+            studio.contains("hulu") || studio.contains("fx") -> listOf("Hulu / Disney+")
+            studio.contains("columbia") || studio.contains("sony") -> listOf("Disney+ / Digital VOD")
+            else -> listOf("Check Disney+ / VOD")
+        }
+    }
 
     /**
      * Ensures the bundled `assets/multiverse_seed.json` catalog is loaded on first launch and

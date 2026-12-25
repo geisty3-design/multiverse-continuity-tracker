@@ -1,0 +1,447 @@
+package com.multiverse.continuity.watch
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PlusOne
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.math.roundToInt
+
+private val WatchMarvelColors = darkColorScheme(
+    primary = Color(0xFFFF5449),
+    onPrimary = Color(0xFF410002),
+    primaryContainer = Color(0xFF93000A),
+    onPrimaryContainer = Color(0xFFFFDAD6),
+    secondary = Color(0xFFFFB951),
+    tertiary = Color(0xFF7AD0FF),
+    background = Color.Black,
+    surface = Color(0xFF141318),
+    surfaceContainer = Color(0xFF1E1C24),
+    onSurface = Color(0xFFE7E1E8),
+    onSurfaceVariant = Color(0xFFCAC4CF)
+)
+
+class WatchMainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        WatchStateStore.ensureLoaded(applicationContext)
+        setContent {
+            MaterialTheme(colorScheme = WatchMarvelColors) {
+                WatchCompanionApp()
+            }
+        }
+    }
+}
+
+@Composable
+private fun WatchCompanionApp() {
+    val context = LocalContext.current
+    val snapshot by WatchStateStore.snapshot.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+
+    var statusBanner by remember { mutableStateOf<String?>(null) }
+    var isBusy by remember { mutableStateOf(false) }
+    var isUpdatingApk by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        WatchStateStore.requestPhoneSync(context)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+    ) {
+        // Outer Pixel Watch 4 radial Multiverse completion arc
+        val sweepAngle = (snapshot.progressPercent / 100f * 360f).coerceIn(0f, 360f)
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(3.dp)
+        ) {
+            val stroke = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
+            drawArc(
+                color = Color(0xFF26232D),
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                style = stroke
+            )
+            drawArc(
+                color = Color(0xFFE23636),
+                startAngle = -90f,
+                sweepAngle = sweepAngle,
+                useCenter = false,
+                style = stroke
+            )
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 26.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            item {
+                Text(
+                    text = "MULTIVERSE",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.4.sp,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                Text(
+                    text = "${snapshot.progressPercent.roundToInt()}% • ${snapshot.watchedCount}/${snapshot.totalCount}",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            // Up Next Card
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        val badgeLine = buildString {
+                            append(snapshot.upNextEarth)
+                            snapshot.upNextYear?.let { append(" • $it") }
+                        }
+                        Text(
+                            text = "UP NEXT • $badgeLine",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.tertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = snapshot.upNextTitle,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (snapshot.upNextIsTv && snapshot.upNextTotalEps > 1) {
+                            Text(
+                                text = "Episode ${snapshot.upNextWatchedEps} / ${snapshot.upNextTotalEps}",
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+
+                        if (snapshot.upNextId.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Button(
+                                onClick = {
+                                    if (isBusy) return@Button
+                                    scope.launch {
+                                        isBusy = true
+                                        val delivered = WatchStateStore.advanceUpNextAndNotifyPhone(context)
+                                        statusBanner = if (delivered) {
+                                            "Synced to Phone"
+                                        } else {
+                                            "Saved locally (phone offline)"
+                                        }
+                                        isBusy = false
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(
+                                    imageVector = if (snapshot.canAdvanceEpisode) {
+                                        Icons.Default.PlusOne
+                                    } else {
+                                        Icons.Default.Check
+                                    },
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = if (snapshot.canAdvanceEpisode) {
+                                        "+1 Ep (${snapshot.upNextWatchedEps + 1}/${snapshot.upNextTotalEps})"
+                                    } else {
+                                        "Mark Watched"
+                                    },
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            statusBanner?.let { msg ->
+                item {
+                    Text(
+                        text = msg,
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.tertiary,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+
+            // Quick Sync Button
+            item {
+                OutlinedButton(
+                    onClick = {
+                        if (isBusy) return@OutlinedButton
+                        scope.launch {
+                            isBusy = true
+                            val ok = WatchStateStore.requestPhoneSync(context)
+                            statusBanner = if (ok) "Sync requested from phone" else "Phone not connected"
+                            isBusy = false
+                        }
+                    },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Sync,
+                        contentDescription = null,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Sync with Phone", fontSize = 11.sp)
+                }
+            }
+
+            // Upcoming Premieres Countdown Section
+            if (snapshot.premieres.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "UPCOMING PREMIERES",
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+                items(snapshot.premieres, key = { "${it.title}_${it.date}" }) { item ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFF17161D),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.title,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = item.date,
+                                    fontSize = 9.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (item.daysRemaining == 0L) "TODAY" else "${item.daysRemaining}d",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Direct Watch Wi-Fi GitHub OTA Self-Updater
+            item {
+                OutlinedButton(
+                    onClick = {
+                        if (isUpdatingApk) return@OutlinedButton
+                        scope.launch {
+                            isUpdatingApk = true
+                            statusBanner = "Checking GitHub Watch OTA..."
+                            statusBanner = WatchWifiOtaUpdater.checkAndInstallWatchUpdate(context)
+                            isUpdatingApk = false
+                        }
+                    },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (isUpdatingApk) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(12.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.SystemUpdate,
+                            contentDescription = null,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Watch OTA (v${BuildConfig.VERSION_NAME})", fontSize = 10.sp)
+                }
+            }
+        }
+    }
+}
+
+private object WatchWifiOtaUpdater {
+    private const val RELEASES_API =
+        "https://api.github.com/repos/geisty3-design/multiverse-continuity-tracker/releases/latest"
+    private const val TARGET_ASSET = "Watch-MultiverseContinuityTracker-PixelWatch4.apk"
+
+    suspend fun checkAndInstallWatchUpdate(context: Context): String = withContext(Dispatchers.IO) {
+        runCatching {
+            val conn = (URL(RELEASES_API).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 12_000
+                readTimeout = 12_000
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("User-Agent", "MultiverseWatch/${BuildConfig.VERSION_NAME}")
+            }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                return@runCatching "GitHub HTTP $code"
+            }
+            val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            val tag = json.optString("tag_name", "")
+            val assets = json.optJSONArray("assets")
+            var downloadUrl = ""
+            if (assets != null) {
+                for (i in 0 until assets.length()) {
+                    val a = assets.optJSONObject(i) ?: continue
+                    val name = a.optString("name", "")
+                    if (name.equals(TARGET_ASSET, ignoreCase = true) ||
+                        (name.startsWith("Watch-", ignoreCase = true) && name.endsWith(".apk", ignoreCase = true))
+                    ) {
+                        downloadUrl = a.optString("browser_download_url", "")
+                        break
+                    }
+                }
+            }
+            if (downloadUrl.isBlank()) {
+                return@runCatching "No Watch APK on $tag"
+            }
+
+            val outDir = File(context.cacheDir, "watch_ota").apply { mkdirs() }
+            val outFile = File(outDir, TARGET_ASSET)
+            val dlConn = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = true
+                connectTimeout = 20_000
+                readTimeout = 30_000
+            }
+            dlConn.inputStream.use { input ->
+                FileOutputStream(outFile).use { out ->
+                    input.copyTo(out)
+                }
+            }
+
+            withContext(Dispatchers.Main) {
+                if (!context.packageManager.canRequestPackageInstalls()) {
+                    val permIntent = Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:${context.packageName}")
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(permIntent)
+                    "Allow unknown apps, then tap Watch OTA again"
+                } else {
+                    val uri = FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.watch.fileprovider",
+                        outFile
+                    )
+                    val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, "application/vnd.android.package-archive")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(installIntent)
+                    "Installing Watch $tag..."
+                }
+            }
+        }.getOrElse { err ->
+            "OTA error: ${err.localizedMessage ?: "offline"}"
+        }
+    }
+}

@@ -198,6 +198,30 @@ class TimelineViewModel(
         }
     }
 
+    val customWatchlists: StateFlow<List<com.multiverse.continuity.data.local.entity.CustomWatchlistEntity>> =
+        repository.customWatchlistsFlow.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
+
+    fun saveCustomWatchlist(watchlist: com.multiverse.continuity.data.local.entity.CustomWatchlistEntity) {
+        viewModelScope.launch {
+            repository.saveCustomWatchlist(watchlist)
+            statusBanner.value = "Saved watchlist \"${watchlist.name}\"."
+        }
+    }
+
+    fun deleteCustomWatchlist(listId: String) {
+        viewModelScope.launch {
+            repository.deleteCustomWatchlist(listId)
+        }
+    }
+
+    suspend fun loadStreamingProviders(
+        catalog: com.multiverse.continuity.data.local.entity.MediaCatalogEntity
+    ): List<String> = repository.fetchUsStreamingProviders(catalog)
+
     fun resetCustomPin(tmdbId: String) {
         viewModelScope.launch {
             repository.clearUserPin(tmdbId)

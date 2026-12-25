@@ -23,6 +23,7 @@ data class AppSettingsSnapshot(
     val remoteManifestUrl: String = "",
     val githubUpdateRepo: String = DEFAULT_GITHUB_REPO,
     val includeExpandedLegacyLayer: Boolean = true,
+    val premiereAlertsEnabled: Boolean = true,
     val lastSyncEpochMs: Long? = null,
     val lastSyncSummary: String = "Bundled seed catalog ready",
     val appliedSeedVersion: Int = 0
@@ -43,6 +44,7 @@ class AppSettingsDataStore(private val context: Context) {
                 ?.takeIf { it.isNotBlank() }
                 ?: AppSettingsSnapshot.DEFAULT_GITHUB_REPO,
             includeExpandedLegacyLayer = prefs[KEY_INCLUDE_EXPANDED_LEGACY] ?: true,
+            premiereAlertsEnabled = prefs[KEY_PREMIERE_ALERTS_ENABLED] ?: true,
             lastSyncEpochMs = prefs[KEY_LAST_SYNC_EPOCH_MS],
             lastSyncSummary = prefs[KEY_LAST_SYNC_SUMMARY] ?: "Bundled seed catalog ready",
             appliedSeedVersion = prefs[KEY_APPLIED_SEED_VERSION] ?: 0
@@ -72,6 +74,12 @@ class AppSettingsDataStore(private val context: Context) {
         }
     }
 
+    suspend fun setPremiereAlertsEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_PREMIERE_ALERTS_ENABLED] = enabled
+        }
+    }
+
     suspend fun recordSyncOutcome(epochMs: Long, summary: String) {
         context.dataStore.edit { prefs ->
             prefs[KEY_LAST_SYNC_EPOCH_MS] = epochMs
@@ -91,6 +99,7 @@ class AppSettingsDataStore(private val context: Context) {
         private val KEY_REMOTE_MANIFEST_URL = stringPreferencesKey("remote_manifest_url")
         private val KEY_GITHUB_UPDATE_REPO = stringPreferencesKey("github_update_repo")
         private val KEY_INCLUDE_EXPANDED_LEGACY = booleanPreferencesKey("include_expanded_legacy_layer")
+        private val KEY_PREMIERE_ALERTS_ENABLED = booleanPreferencesKey("premiere_alerts_enabled")
         private val KEY_LAST_SYNC_EPOCH_MS = longPreferencesKey("last_sync_epoch_ms")
         private val KEY_LAST_SYNC_SUMMARY = stringPreferencesKey("last_sync_summary")
         private val KEY_APPLIED_SEED_VERSION = intPreferencesKey("applied_seed_version")

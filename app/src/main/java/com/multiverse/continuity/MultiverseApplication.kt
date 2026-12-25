@@ -9,10 +9,14 @@ import com.multiverse.continuity.data.remote.tmdb.TmdbApiService
 import com.multiverse.continuity.data.repository.MultiverseRepository
 import com.multiverse.continuity.data.repository.SeedCatalogLoader
 import com.multiverse.continuity.data.repository.WatchStateBackupManager
+import com.multiverse.continuity.domain.lore.WatcherContinuityEngine
 import com.multiverse.continuity.domain.placement.CompositeTimelinePlacementResolver
 import com.multiverse.continuity.domain.placement.GeminiTimelinePlacementResolver
 import com.multiverse.continuity.domain.placement.HeuristicTimelinePlacementResolver
+import com.multiverse.continuity.sync.PremiereAlertWorker
 import com.multiverse.continuity.sync.SyncScheduler
+import com.multiverse.continuity.wear.WearSyncBridge
+import com.multiverse.continuity.widget.MultiverseUpNextWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,7 +28,10 @@ import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import java.util.concurrent.TimeUnit
 
-class AppContainer(context: Application) {
+class AppContainer(
+    context: Application,
+    private val backgroundScope: CoroutineScope
+) {
     private val networkJson = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -73,38 +80,51 @@ class AppContainer(context: Application) {
         heuristicResolver = HeuristicTimelinePlacementResolver()
     )
 
+    val watcherEngine: WatcherContinuityEngine = WatcherContinuityEngine(
+        geminiApi = geminiApiService,
+        apiKeyProvider = { settingsDataStore.getSnapshot().geminiApiKey },
+        json = networkJson
+    )
+
     val repository: MultiverseRepository = MultiverseRepository(
         mediaCatalogDao = database.mediaCatalogDao(),
         userWatchStateDao = database.userWatchStateDao(),
+        customWatchlistDao = database.customWatchlistDao(),
         seedCatalogLoader = seedCatalogLoader,
         settingsDataStore = settingsDataStore,
         tmdbApiService = tmdbApiService,
         remoteManifestApiService = remoteManifestApiService,
         placementResolver = placementResolver,
         onHomeWidgetRefreshRequested = {
-            com.multiverse.continuity.widget.MultiverseUpNextWidgetProvider.refreshAllWidgets(context)
+            MultiverseUpNextWidgetProvider.refreshAllWidgets(context)
+            backgroundScope.launch {
+                WearSyncBridge.pushSnapshotToWatch(context)
+            }
         }
     )
 
     val backupManager: WatchStateBackupManager = WatchStateBackupManager(
         context = context,
         mediaCatalogDao = database.mediaCatalogDao(),
-        userWatchStateDao = database.userWatchStateDao()
+        userWatchStateDao = database.userWatchStateDao(),
+        customWatchlistDao = database.customWatchlistDao()
     )
 }
 
 class MultiverseApplication : Application() {
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     lateinit var container: AppContainer
         private set
 
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
     override fun onCreate() {
         super.onCreate()
-        container = AppContainer(this)
+        container = AppContainer(this, appScope)
         appScope.launch {
             container.repository.ensureSeedCatalogLoaded()
+            WearSyncBridge.pushSnapshotToWatch(this@MultiverseApplication)
         }
         SyncScheduler.schedulePeriodicBackgroundSync(this)
+        PremiereAlertWorker.scheduleDailyPremiereAlerts(this)
     }
 }

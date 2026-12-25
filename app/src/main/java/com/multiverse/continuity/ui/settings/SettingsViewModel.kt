@@ -208,6 +208,54 @@ class SettingsViewModel(
         }
     }
 
+    fun downloadAndBeamWatchApk() {
+        val release = appUpdateState.value.latestRelease
+        val watchUrl = release?.watchApkDownloadUrl.orEmpty()
+        if (watchUrl.isBlank()) {
+            feedbackMessage.value = "Tap Check Update first so the Pixel Watch 4 APK asset is located."
+            return
+        }
+        if (appUpdateState.value.isDownloadingApk) return
+
+        viewModelScope.launch {
+            appUpdateState.value = appUpdateState.value.copy(
+                isDownloadingApk = true,
+                downloadProgressPercent = 0,
+                updateStatusMessage = "Downloading Pixel Watch 4 APK (${release?.tagName})..."
+            )
+            val result = AppUpdater.downloadApkToCache(
+                context = appContext,
+                downloadUrl = watchUrl,
+                targetFilename = AppUpdater.TARGET_WATCH_APK_FILENAME,
+                onProgress = { pct ->
+                    appUpdateState.value = appUpdateState.value.copy(downloadProgressPercent = pct)
+                }
+            )
+            result.fold(
+                onSuccess = { watchApk ->
+                    appUpdateState.value = appUpdateState.value.copy(
+                        isDownloadingApk = false,
+                        downloadProgressPercent = 100,
+                        updateStatusMessage = "Sharing Pixel Watch 4 APK to Wear Installer 2 / Files..."
+                    )
+                    AppUpdater.shareWatchApkToInstaller(appContext, watchApk)
+                },
+                onFailure = { err ->
+                    appUpdateState.value = appUpdateState.value.copy(
+                        isDownloadingApk = false,
+                        updateStatusMessage = "Watch APK download failed: ${err.localizedMessage}"
+                    )
+                }
+            )
+        }
+    }
+
+    fun setPremiereAlertsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setPremiereAlertsEnabled(enabled)
+        }
+    }
+
     fun triggerSyncNow(
         tmdbTokenDraft: String,
         geminiKeyDraft: String,
