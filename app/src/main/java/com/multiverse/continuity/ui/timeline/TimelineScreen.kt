@@ -125,11 +125,11 @@ fun TimelineScreen(
         }
     }
 
-    // Auto-expand when user explicitly selects a single organization or enters a search query
-    LaunchedEffect(state.selectedOrganization, state.searchQuery) {
+    // Auto-expand when user explicitly selects a single organization, Episode Splits filter, or enters a search query
+    LaunchedEffect(state.selectedOrganization, state.searchQuery, state.filterMode) {
         if (state.selectedOrganization != null) {
             expandedOrgs[state.selectedOrganization] = true
-        } else if (state.searchQuery.isNotBlank()) {
+        } else if (state.searchQuery.isNotBlank() || state.filterMode == QuickFilterMode.EPISODE_SPLITS) {
             MarvelOrganization.entries.forEach { expandedOrgs[it] = true }
             EarthId.entries.forEach { expandedEarths[it] = true }
         }
@@ -176,7 +176,7 @@ fun TimelineScreen(
                 OutlinedTextField(
                     value = state.searchQuery,
                     onValueChange = onSearchQueryChange,
-                    placeholder = { Text("Filter by title, organization, Saga, Earth, or notes...") },
+                    placeholder = { Text("Filter by title, episode block, organization, Saga, or Earth...") },
                     singleLine = true,
                     trailingIcon = {
                         if (state.searchQuery.isNotEmpty()) {
@@ -232,7 +232,7 @@ fun TimelineScreen(
                 }
             }
 
-            // 3. Layout & Filter Controls Row (Sectioned by Org toggle + Expand/Collapse All + Quick Filters)
+            // 3. Layout & Filter Controls Row (Sectioned by Org <-> Interleaved Order + Expand/Collapse All + Quick Filters)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -256,7 +256,7 @@ fun TimelineScreen(
                                 text = if (state.sectionedByOrganization) {
                                     "Org Sections: ON"
                                 } else {
-                                    "Unified Stream"
+                                    "Interleaved Order"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold
@@ -952,16 +952,31 @@ private fun TimelineEntryCard(
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    // Compact single metadata line
+                    // Compact single metadata line + Episode Block Pill
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = "${entry.catalog.mediaType.displayLabel} • ${entry.catalog.releaseDate?.take(4) ?: "TBA"}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        if (entry.catalog.episodeRangeLabel.isNotBlank()) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = entry.catalog.episodeRangeLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = "${entry.catalog.mediaType.displayLabel} • ${entry.catalog.releaseDate?.take(4) ?: "TBA"}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
 
                         if (entry.isTvMultiEpisode) {
                             Surface(
@@ -969,7 +984,7 @@ private fun TimelineEntryCard(
                                 shape = RoundedCornerShape(6.dp)
                             ) {
                                 Text(
-                                    text = "Ep ${entry.effectiveWatchedEpisodes}/${entry.totalEpisodes}",
+                                    text = "Watched ${entry.effectiveWatchedEpisodes}/${entry.totalEpisodes}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                                     fontWeight = FontWeight.SemiBold,
@@ -1025,7 +1040,23 @@ private fun TimelineEntryCard(
                         )
                     }
 
-                    if (!entry.showNewAutoPlacedBadge) {
+                    if (entry.catalog.crossoverHandoffNote.isNotBlank()) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = entry.catalog.crossoverHandoffNote,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.tertiary,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                            )
+                        }
+                    } else if (!entry.showNewAutoPlacedBadge) {
                         Text(
                             text = entry.catalog.placementReasoning,
                             style = MaterialTheme.typography.bodySmall,

@@ -64,6 +64,65 @@ class LoreAndPosterTest {
     }
 
     @Test
+    fun `interleaved TV series split around crossover movies and sister shows accurately`() {
+        val seedFile = listOf(
+            File("src/main/assets/multiverse_seed.json"),
+            File("app/src/main/assets/multiverse_seed.json")
+        ).first { it.exists() }
+        val root = Json.parseToJsonElement(seedFile.readText()).jsonObject
+        assertEquals(4, root.getValue("schemaVersion").jsonPrimitive.content.toInt())
+
+        val items = root.getValue("items").jsonArray.map { it.jsonObject }
+        val byId = items.associateBy { it.getValue("tmdbId").jsonPrimitive.content }
+
+        fun nar(id: String) = byId.getValue(id).getValue("narrativeMultiverseSortKey").jsonPrimitive.content.toDouble()
+        fun chr(id: String) = byId.getValue(id).getValue("chronologicalSortKey").jsonPrimitive.content.toDouble()
+
+        // Agents of S.H.I.E.L.D. S1 around Thor: The Dark World and Captain America: The Winter Soldier
+        assertTrue(nar("tv:1403:s1") < nar("movie:76338"))
+        assertTrue(nar("movie:76338") < nar("tv:1403:s1:e8-16"))
+        assertTrue(nar("tv:1403:s1:e8-16") < nar("movie:100402"))
+        assertTrue(nar("movie:100402") < nar("tv:1403:s1:e17-22"))
+
+        assertTrue(chr("tv:1403:s1") < chr("movie:76338"))
+        assertTrue(chr("movie:76338") < chr("tv:1403:s1:e8-16"))
+        assertTrue(chr("tv:1403:s1:e8-16") < chr("movie:100402"))
+        assertTrue(chr("movie:100402") < chr("tv:1403:s1:e17-22"))
+
+        // Daredevil S2 interwoven with Luke Cage S1
+        assertTrue(nar("tv:61889:s2") < nar("tv:62126:s1"))
+        assertTrue(nar("tv:62126:s1") < nar("tv:61889:s2:e5-13"))
+        assertTrue(nar("tv:61889:s2:e5-13") < nar("tv:62126:s1:e7-13"))
+
+        // I Am Groot S1 Ep 1 strictly between Guardians Vol. 1 and Vol. 2
+        assertTrue(chr("movie:118340") < chr("tv:114471:s1"))
+        assertTrue(chr("tv:114471:s1") < chr("movie:283995"))
+        assertTrue(chr("movie:283995") < chr("tv:114471:s1:e2-5"))
+
+        // Total episode counts across split blocks match exact real-world season episode counts
+        fun sumEps(prefix: String): Int = items
+            .filter {
+                val id = it.getValue("tmdbId").jsonPrimitive.content
+                id == prefix || id.startsWith("$prefix:")
+            }
+            .sumOf { it.getValue("totalEpisodes").jsonPrimitive.content.toInt() }
+
+        assertEquals(22, sumEps("tv:1403:s1"))
+        assertEquals(22, sumEps("tv:1403:s2"))
+        assertEquals(22, sumEps("tv:1403:s3"))
+        assertEquals(22, sumEps("tv:1403:s4"))
+        assertEquals(22, sumEps("tv:1403:s5"))
+        assertEquals(13, sumEps("tv:1403:s7"))
+        assertEquals(13, sumEps("tv:61889:s2"))
+        assertEquals(13, sumEps("tv:62126:s1"))
+        assertEquals(13, sumEps("tv:62126:s2"))
+        assertEquals(10, sumEps("tv:67466:s3"))
+        assertEquals(5, sumEps("tv:114471:s1"))
+        assertEquals(76, sumEps("tv:4574:s1"))
+        assertEquals(65, sumEps("tv:888:s1"))
+    }
+
+    @Test
     fun `MarvelOrganization separates studios and television divisions cleanly`() {
         fun stubCatalog(studio: String) = MediaCatalogEntity(
             tmdbId = "test:1",

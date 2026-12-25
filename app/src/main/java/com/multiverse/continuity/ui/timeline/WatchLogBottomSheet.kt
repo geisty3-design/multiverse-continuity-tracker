@@ -168,6 +168,38 @@ fun WatchLogBottomSheet(
                     }
                 }
             }
+            if (entry.catalog.episodeRangeLabel.isNotBlank() || entry.catalog.crossoverHandoffNote.isNotBlank()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = buildString {
+                                append("Interleaved Episode Block")
+                                if (entry.catalog.episodeRangeLabel.isNotBlank()) {
+                                    append(" • ${entry.catalog.episodeRangeLabel}")
+                                }
+                                append(" (${entry.totalEpisodes} ep${if (entry.totalEpisodes == 1) "" else "s"})")
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                        if (entry.catalog.crossoverHandoffNote.isNotBlank()) {
+                            Text(
+                                text = entry.catalog.crossoverHandoffNote,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                        }
+                    }
+                }
+            }
             Text(
                 text = entry.catalog.placementReasoning,
                 style = MaterialTheme.typography.bodySmall,

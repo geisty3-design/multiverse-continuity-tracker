@@ -20,7 +20,7 @@ import com.multiverse.continuity.data.local.entity.UserWatchStateEntity
         UserWatchStateEntity::class,
         CustomWatchlistEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 @TypeConverters(RoomConverters::class)
@@ -67,6 +67,13 @@ abstract class MultiverseDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE media_catalog ADD COLUMN episodeRangeLabel TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE media_catalog ADD COLUMN crossoverHandoffNote TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         @Volatile
         private var INSTANCE: MultiverseDatabase? = null
 
@@ -77,7 +84,7 @@ abstract class MultiverseDatabase : RoomDatabase() {
                     MultiverseDatabase::class.java,
                     DATABASE_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = false)
                     .build()
                     .also { INSTANCE = it }

@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 enum class QuickFilterMode(val label: String) {
     ALL("All"),
     UNWATCHED("Unwatched"),
+    EPISODE_SPLITS("Episode Splits"),
     AUTO_PLACED("New / Auto"),
     PINNED("Pinned")
 }
@@ -137,6 +138,9 @@ class TimelineViewModel(
             val matchesFilter = when (ctrl.filter) {
                 QuickFilterMode.ALL -> true
                 QuickFilterMode.UNWATCHED -> !entry.isWatched
+                QuickFilterMode.EPISODE_SPLITS ->
+                    entry.catalog.episodeRangeLabel.isNotBlank() ||
+                        entry.catalog.crossoverHandoffNote.isNotBlank()
                 QuickFilterMode.AUTO_PLACED -> entry.showNewAutoPlacedBadge || entry.catalog.placementSource.isAutoPlaced
                 QuickFilterMode.PINNED -> entry.isUserPinned
             }
@@ -145,6 +149,8 @@ class TimelineViewModel(
             } else {
                 val q = ctrl.query.trim()
                 entry.catalog.title.contains(q, ignoreCase = true) ||
+                    entry.catalog.episodeRangeLabel.contains(q, ignoreCase = true) ||
+                    entry.catalog.crossoverHandoffNote.contains(q, ignoreCase = true) ||
                     entry.catalog.earthId.canonicalName.contains(q, ignoreCase = true) ||
                     entry.catalog.sagaName.contains(q, ignoreCase = true) ||
                     entry.catalog.productionStudio.contains(q, ignoreCase = true) ||

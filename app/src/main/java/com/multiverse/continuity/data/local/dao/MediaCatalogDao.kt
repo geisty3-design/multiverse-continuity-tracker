@@ -53,6 +53,8 @@ interface MediaCatalogDao {
             postCreditsHint = CASE WHEN :postCreditsHint != '' THEN :postCreditsHint ELSE postCreditsHint END,
             prerequisiteTmdbIds = CASE WHEN :updatePrerequisites = 1 THEN :prerequisiteTmdbIdsJson ELSE prerequisiteTmdbIds END,
             isExpandedLegacyLayer = :isExpandedLegacyLayer,
+            episodeRangeLabel = :episodeRangeLabel,
+            crossoverHandoffNote = :crossoverHandoffNote,
             lastUpdatedEpochMs = :updatedAtEpochMs
         WHERE tmdbId = :tmdbId
         """
@@ -76,6 +78,8 @@ interface MediaCatalogDao {
         prerequisiteTmdbIdsJson: String,
         updatePrerequisites: Boolean,
         isExpandedLegacyLayer: Boolean,
+        episodeRangeLabel: String,
+        crossoverHandoffNote: String,
         updatedAtEpochMs: Long
     )
 
@@ -169,6 +173,8 @@ interface MediaCatalogDao {
                     prerequisiteTmdbIdsJson = converter.fromTagList(item.prerequisiteTmdbIds),
                     updatePrerequisites = updatePrerequisites,
                     isExpandedLegacyLayer = item.isExpandedLegacyLayer,
+                    episodeRangeLabel = item.episodeRangeLabel,
+                    crossoverHandoffNote = item.crossoverHandoffNote,
                     updatedAtEpochMs = item.lastUpdatedEpochMs
                 )
                 if (overwriteExistingPlacement) {

@@ -62,5 +62,9 @@ data class MediaCatalogEntity(
     @ColumnInfo(defaultValue = "'[]'")
     val prerequisiteTmdbIds: List<String> = emptyList(),
     @ColumnInfo(defaultValue = "0")
-    val isExpandedLegacyLayer: Boolean = false
+    val isExpandedLegacyLayer: Boolean = false,
+    @ColumnInfo(defaultValue = "''")
+    val episodeRangeLabel: String = "",
+    @ColumnInfo(defaultValue = "''")
+    val crossoverHandoffNote: String = ""
 )

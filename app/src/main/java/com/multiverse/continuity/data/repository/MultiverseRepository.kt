@@ -108,7 +108,8 @@ class MultiverseRepository(
         syncMutex.withLock {
             val envelope = seedCatalogLoader.loadBundledSeedEnvelope()
             val appliedVersion = settingsDataStore.getSnapshot().appliedSeedVersion
-            val isFirstOrUpgradedSeed = mediaCatalogDao.countCatalogItems() == 0 ||
+            val existingCount = mediaCatalogDao.countCatalogItems()
+            val isFirstOrUpgradedSeed = existingCount == 0 ||
                 envelope.schemaVersion > appliedVersion
 
             mediaCatalogDao.upsertCatalogPreservingPins(
@@ -116,11 +117,84 @@ class MultiverseRepository(
                 overwriteExistingPlacement = isFirstOrUpgradedSeed,
                 updatePrerequisites = true
             )
+
+            if (existingCount > 0 && appliedVersion in 1..3 && envelope.schemaVersion >= 4) {
+                carryOverSplitSeasonWatchProgress(envelope.items)
+            }
+
             if (envelope.schemaVersion > appliedVersion) {
                 settingsDataStore.recordAppliedSeedVersion(envelope.schemaVersion)
             }
         }
         onHomeWidgetRefreshRequested()
+    }
+
+    /**
+     * Preserves personal watch logs when a previously single-entry TV season (`tv:<id>:s<N>`) is
+     * separated into interleaved episode blocks (`tv:<id>:s<N>`, `tv:<id>:s<N>:e...`).
+     */
+    private suspend fun carryOverSplitSeasonWatchProgress(seedItems: List<MediaCatalogEntity>) {
+        val splitGroups = seedItems
+            .filter { it.mediaType == MediaType.TV && it.tmdbId.startsWith("tv:") }
+            .groupBy { item ->
+                val parts = item.tmdbId.split(":")
+                if (parts.size >= 3) "${parts[0]}:${parts[1]}:${parts[2]}" else item.tmdbId
+            }
+            .filter { (_, blocks) -> blocks.size > 1 }
+
+        for ((baseSeasonId, blocks) in splitGroups) {
+            val orderedBlocks = blocks.sortedBy { it.narrativeMultiverseSortKey }
+            val baseWatch = userWatchStateDao.getById(baseSeasonId) ?: continue
+            val hasExistingSiblingLogs = orderedBlocks
+                .drop(1)
+                .any { sibling -> userWatchStateDao.getById(sibling.tmdbId) != null }
+            if (hasExistingSiblingLogs) continue
+
+            if (baseWatch.isWatched) {
+                val updates = orderedBlocks.map { block ->
+                    if (block.tmdbId == baseSeasonId) {
+                        baseWatch.copy(watchedEpisodesCount = block.totalEpisodes.coerceAtLeast(1))
+                    } else {
+                        UserWatchStateEntity(
+                            tmdbId = block.tmdbId,
+                            isWatched = true,
+                            watchedDate = baseWatch.watchedDate,
+                            watchedWithTags = baseWatch.watchedWithTags,
+                            personalRating = baseWatch.personalRating,
+                            continuityNotes = "",
+                            watchedEpisodesCount = block.totalEpisodes.coerceAtLeast(1)
+                        )
+                    }
+                }
+                userWatchStateDao.upsertAllWatchStates(updates)
+            } else if (baseWatch.watchedEpisodesCount > 0) {
+                var remaining = baseWatch.watchedEpisodesCount
+                val updates = mutableListOf<UserWatchStateEntity>()
+                for (block in orderedBlocks) {
+                    val cap = block.totalEpisodes.coerceAtLeast(1)
+                    val assigned = remaining.coerceIn(0, cap)
+                    remaining = (remaining - assigned).coerceAtLeast(0)
+                    val blockCompleted = assigned >= cap
+                    if (block.tmdbId == baseSeasonId) {
+                        updates += baseWatch.copy(
+                            isWatched = blockCompleted,
+                            watchedEpisodesCount = assigned
+                        )
+                    } else if (assigned > 0) {
+                        updates += UserWatchStateEntity(
+                            tmdbId = block.tmdbId,
+                            isWatched = blockCompleted,
+                            watchedDate = if (blockCompleted) baseWatch.watchedDate else null,
+                            watchedWithTags = baseWatch.watchedWithTags,
+                            watchedEpisodesCount = assigned
+                        )
+                    }
+                }
+                if (updates.isNotEmpty()) {
+                    userWatchStateDao.upsertAllWatchStates(updates)
+                }
+            }
+        }
     }
 
     suspend fun runFullSync(): Result<SyncExecutionReport> = withContext(Dispatchers.IO) {
@@ -305,10 +379,22 @@ class MultiverseRepository(
 
                     for (season in validSeasons) {
                         val seasonKey = "tv:${detail.id}:s${season.seasonNumber}"
-                        val matchedSeason = existingById[seasonKey]
-                        if (matchedSeason != null) {
-                            val refreshed = refreshExistingFromTvSeason(matchedSeason, detail, season, now)
-                            if (refreshed) existingRefreshed++
+                        val matchingBlocks = existingById.values.filter {
+                            it.tmdbId == seasonKey || it.tmdbId.startsWith("$seasonKey:")
+                        }
+                        if (matchingBlocks.isNotEmpty()) {
+                            var anyChanged = false
+                            for (block in matchingBlocks) {
+                                val refreshed = refreshExistingFromTvSeason(
+                                    existing = block,
+                                    detail = detail,
+                                    season = season,
+                                    isSplitSeasonBlock = matchingBlocks.size > 1 || block.episodeRangeLabel.isNotBlank(),
+                                    now = now
+                                )
+                                if (refreshed) anyChanged = true
+                            }
+                            if (anyChanged) existingRefreshed++
                         } else {
                             val candidate = detail.toSeasonCandidate(
                                 season = season,
@@ -476,7 +562,11 @@ class MultiverseRepository(
     ): Boolean {
         val freshPoster = TmdbApiService.buildPosterUrl(detail.posterPath) ?: existing.posterUrl
         val freshRelease = detail.releaseDate?.takeIf { it.isNotBlank() } ?: existing.releaseDate
-        val studio = detail.productionCompanies.joinToString(" / ") { it.name }.ifBlank { existing.productionStudio }
+        val studio = if (existing.placementSource == PlacementSource.CURATED) {
+            existing.productionStudio
+        } else {
+            detail.productionCompanies.joinToString(" / ") { it.name }.ifBlank { existing.productionStudio }
+        }
         val freshRuntime = detail.runtime?.takeIf { it > 0 } ?: existing.runtimeMinutes
         val changed = freshPoster != existing.posterUrl ||
             freshRelease != existing.releaseDate ||
@@ -502,6 +592,8 @@ class MultiverseRepository(
             prerequisiteTmdbIdsJson = "[]",
             updatePrerequisites = false,
             isExpandedLegacyLayer = existing.isExpandedLegacyLayer,
+            episodeRangeLabel = existing.episodeRangeLabel,
+            crossoverHandoffNote = existing.crossoverHandoffNote,
             updatedAtEpochMs = now
         )
         return changed
@@ -511,14 +603,27 @@ class MultiverseRepository(
         existing: MediaCatalogEntity,
         detail: TmdbTvDetailDto,
         season: TmdbSeasonSummaryDto,
+        isSplitSeasonBlock: Boolean,
         now: Long
     ): Boolean {
         val freshPoster = TmdbApiService.buildPosterUrl(season.posterPath ?: detail.posterPath) ?: existing.posterUrl
-        val freshAirDate = season.airDate?.takeIf { it.isNotBlank() }
-            ?: detail.firstAirDate?.takeIf { it.isNotBlank() }
-            ?: existing.releaseDate
-        val studio = detail.productionCompanies.joinToString(" / ") { it.name }.ifBlank { existing.productionStudio }
-        val freshEpisodes = season.episodeCount.takeIf { it > 0 } ?: existing.totalEpisodes
+        val freshAirDate = if (isSplitSeasonBlock && !existing.releaseDate.isNullOrBlank()) {
+            existing.releaseDate
+        } else {
+            season.airDate?.takeIf { it.isNotBlank() }
+                ?: detail.firstAirDate?.takeIf { it.isNotBlank() }
+                ?: existing.releaseDate
+        }
+        val studio = if (existing.placementSource == PlacementSource.CURATED) {
+            existing.productionStudio
+        } else {
+            detail.productionCompanies.joinToString(" / ") { it.name }.ifBlank { existing.productionStudio }
+        }
+        val freshEpisodes = if (isSplitSeasonBlock) {
+            existing.totalEpisodes
+        } else {
+            season.episodeCount.takeIf { it > 0 } ?: existing.totalEpisodes
+        }
         val changed = freshPoster != existing.posterUrl ||
             freshAirDate != existing.releaseDate ||
             freshEpisodes != existing.totalEpisodes
@@ -535,13 +640,19 @@ class MultiverseRepository(
             seasonNumber = season.seasonNumber,
             collectionId = existing.collectionId,
             sagaName = existing.sagaName,
-            runtimeMinutes = if (freshEpisodes != existing.totalEpisodes) freshEpisodes * 44 else existing.runtimeMinutes,
+            runtimeMinutes = if (!isSplitSeasonBlock && freshEpisodes != existing.totalEpisodes) {
+                freshEpisodes * 44
+            } else {
+                existing.runtimeMinutes
+            },
             totalEpisodes = freshEpisodes,
             postCreditsCount = existing.postCreditsCount,
             postCreditsHint = existing.postCreditsHint,
             prerequisiteTmdbIdsJson = "[]",
             updatePrerequisites = false,
             isExpandedLegacyLayer = existing.isExpandedLegacyLayer,
+            episodeRangeLabel = existing.episodeRangeLabel,
+            crossoverHandoffNote = existing.crossoverHandoffNote,
             updatedAtEpochMs = now
         )
         return changed
