@@ -49,7 +49,7 @@ data class MediaCatalogEntity(
     val collectionId: Int? = null,
     val isPlacementConfirmed: Boolean = true,
     val lastUpdatedEpochMs: Long = 0L,
-    @ColumnInfo(defaultValue = "Multiverse Saga")
+    @ColumnInfo(defaultValue = "'Multiverse Saga'")
     val sagaName: String = "Multiverse Saga",
     @ColumnInfo(defaultValue = "120")
     val runtimeMinutes: Int = 120,
@@ -57,9 +57,9 @@ data class MediaCatalogEntity(
     val totalEpisodes: Int = 1,
     @ColumnInfo(defaultValue = "0")
     val postCreditsCount: Int = 0,
-    @ColumnInfo(defaultValue = "")
+    @ColumnInfo(defaultValue = "''")
     val postCreditsHint: String = "",
-    @ColumnInfo(defaultValue = "[]")
+    @ColumnInfo(defaultValue = "'[]'")
     val prerequisiteTmdbIds: List<String> = emptyList(),
     @ColumnInfo(defaultValue = "0")
     val isExpandedLegacyLayer: Boolean = false

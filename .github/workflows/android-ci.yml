@@ -24,7 +24,13 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run Unit Tests
-        run: ./gradlew testDebugUnitTest --stacktrace
+        run: |
+          set -o pipefail
+          ./gradlew testDebugUnitTest --stacktrace 2>&1 | tee gradle_test.log || {
+            SUMMARY=$(grep -E "e: |FAILURE:|> |Exception" gradle_test.log | head -n 12 | tr '\n' ' ')
+            echo "::error title=Gradle Test/Compile Error::${SUMMARY}"
+            exit 1
+          }
 
       - name: Assemble Debug APK
         run: ./gradlew assembleDebug --stacktrace

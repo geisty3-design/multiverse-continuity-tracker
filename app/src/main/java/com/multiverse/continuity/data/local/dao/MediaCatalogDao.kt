@@ -51,7 +51,7 @@ interface MediaCatalogDao {
             totalEpisodes = CASE WHEN :totalEpisodes > 0 THEN :totalEpisodes ELSE totalEpisodes END,
             postCreditsCount = CASE WHEN :postCreditsCount >= 0 THEN :postCreditsCount ELSE postCreditsCount END,
             postCreditsHint = CASE WHEN :postCreditsHint != '' THEN :postCreditsHint ELSE postCreditsHint END,
-            prerequisiteTmdbIds = CASE WHEN :updatePrerequisites = 1 THEN :prerequisiteTmdbIds ELSE prerequisiteTmdbIds END,
+            prerequisiteTmdbIds = CASE WHEN :updatePrerequisites = 1 THEN :prerequisiteTmdbIdsJson ELSE prerequisiteTmdbIds END,
             isExpandedLegacyLayer = :isExpandedLegacyLayer,
             lastUpdatedEpochMs = :updatedAtEpochMs
         WHERE tmdbId = :tmdbId
@@ -73,7 +73,7 @@ interface MediaCatalogDao {
         totalEpisodes: Int,
         postCreditsCount: Int,
         postCreditsHint: String,
-        prerequisiteTmdbIds: List<String>,
+        prerequisiteTmdbIdsJson: String,
         updatePrerequisites: Boolean,
         isExpandedLegacyLayer: Boolean,
         updatedAtEpochMs: Long
@@ -146,6 +146,7 @@ interface MediaCatalogDao {
         overwriteExistingPlacement: Boolean,
         updatePrerequisites: Boolean = true
     ) {
+        val converter = com.multiverse.continuity.data.local.RoomConverters()
         for (item in items) {
             val insertedRowId = insertIgnore(item)
             if (insertedRowId == -1L) {
@@ -165,7 +166,7 @@ interface MediaCatalogDao {
                     totalEpisodes = item.totalEpisodes,
                     postCreditsCount = item.postCreditsCount,
                     postCreditsHint = item.postCreditsHint,
-                    prerequisiteTmdbIds = item.prerequisiteTmdbIds,
+                    prerequisiteTmdbIdsJson = converter.fromTagList(item.prerequisiteTmdbIds),
                     updatePrerequisites = updatePrerequisites,
                     isExpandedLegacyLayer = item.isExpandedLegacyLayer,
                     updatedAtEpochMs = item.lastUpdatedEpochMs

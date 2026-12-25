@@ -447,7 +447,7 @@ class MultiverseRepository(
             totalEpisodes = 1,
             postCreditsCount = existing.postCreditsCount,
             postCreditsHint = existing.postCreditsHint,
-            prerequisiteTmdbIds = existing.prerequisiteTmdbIds,
+            prerequisiteTmdbIdsJson = "[]",
             updatePrerequisites = false,
             isExpandedLegacyLayer = existing.isExpandedLegacyLayer,
             updatedAtEpochMs = now
@@ -487,7 +487,7 @@ class MultiverseRepository(
             totalEpisodes = freshEpisodes,
             postCreditsCount = existing.postCreditsCount,
             postCreditsHint = existing.postCreditsHint,
-            prerequisiteTmdbIds = existing.prerequisiteTmdbIds,
+            prerequisiteTmdbIdsJson = "[]",
             updatePrerequisites = false,
             isExpandedLegacyLayer = existing.isExpandedLegacyLayer,
             updatedAtEpochMs = now

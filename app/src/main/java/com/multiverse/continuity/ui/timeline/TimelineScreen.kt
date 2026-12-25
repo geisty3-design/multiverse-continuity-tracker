@@ -653,7 +653,7 @@ private fun TimelineEntryCard(
 
                         if (entry.catalog.postCreditsCount > 0) {
                             val checkedBoth = entry.watchState?.midCreditsWatched == true &&
-                                (entry.catalog.postCreditsCount == 1 || entry.watchState.postCreditsWatched)
+                                (entry.catalog.postCreditsCount == 1 || entry.watchState?.postCreditsWatched == true)
                             Surface(
                                 color = if (checkedBoth) {
                                     MaterialTheme.colorScheme.primaryContainer

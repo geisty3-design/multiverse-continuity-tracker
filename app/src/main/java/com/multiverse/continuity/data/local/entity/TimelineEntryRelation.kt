@@ -62,7 +62,7 @@ data class TimelineEntryRelation(
             var count = 0
             if (watchState?.midCreditsWatched == true) count++
             if (catalog.postCreditsCount >= 2 && watchState?.postCreditsWatched == true) count++
-            if (isWatched && count == 0 && watchState?.midCreditsWatched == false && watchState.postCreditsWatched == false) {
+            if (isWatched && count == 0 && watchState?.midCreditsWatched == false && watchState?.postCreditsWatched == false) {
                 // Only count explicitly checked stingers for stinger completion metrics
                 return 0
             }
