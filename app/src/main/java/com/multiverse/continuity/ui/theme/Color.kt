@@ -2,6 +2,7 @@ package com.multiverse.continuity.ui.theme
 
 import androidx.compose.ui.graphics.Color
 import com.multiverse.continuity.core.model.EarthId
+import com.multiverse.continuity.core.model.MarvelOrganization
 
 val CosmicBackground = Color(0xFF0B0E17)
 val CosmicSurface = Color(0xFF131826)
@@ -26,4 +27,15 @@ fun EarthId.badgeColor(): Color = when (this) {
     EarthId.SPIDER_VERSE -> Color(0xFFF472B6)   // Spider-Verse Neon Magenta
     EarthId.TVA_VOID -> Color(0xFFFB923C)       // TVA TemPad Amber-Orange
     EarthId.ALTERNATE -> Color(0xFFA78BFA)      // Branched Reality Violet
+}
+
+fun MarvelOrganization.badgeColor(): Color = when (this) {
+    MarvelOrganization.MARVEL_STUDIOS -> Color(0xFFEF4444)      // Marvel Studios Crimson
+    MarvelOrganization.MARVEL_ANIMATION -> Color(0xFFA78BFA)    // Watcher / Animation Cosmic Violet
+    MarvelOrganization.ABC_MARVEL_TV -> Color(0xFF38BDF8)       // S.H.I.E.L.D. Tactical Cyan
+    MarvelOrganization.NETFLIX_DEFENDERS -> Color(0xFFFB7185)   // Hell's Kitchen Scarlet
+    MarvelOrganization.HULU_FREEFORM_TV -> Color(0xFF34D399)    // Runaways / Cloak & Dagger Emerald
+    MarvelOrganization.FOX_MUTANTS_FF -> Color(0xFFFACC15)      // 20th Century Fox Mutant Gold
+    MarvelOrganization.SONY_SPIDER_VERSE -> Color(0xFFF472B6)   // Spider-Verse Magenta
+    MarvelOrganization.LEGACY_PARTNERS -> Color(0xFFFB923C)     // Legacy Cinema Amber
 }

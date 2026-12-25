@@ -1,8 +1,18 @@
 package com.multiverse.continuity.domain.lore
 
-enum class CodexCategory(val label: String) {
-    CHARACTER_VARIANT("Characters & Variants"),
-    COSMIC_ARTIFACT("Artifacts & Nexus Concepts")
+enum class CodexCategory(val label: String, val sectionSubtitle: String) {
+    ORGANIZATION_TEAM(
+        label = "Organizations & Teams",
+        sectionSubtitle = "TVA, S.H.I.E.L.D., Avengers, Defenders, X-Men, Fantastic Four & Spider-Society"
+    ),
+    CHARACTER_VARIANT(
+        label = "Characters & Variants",
+        sectionSubtitle = "Key multiverse heroes, Anchor Beings, and arch-threats across Earths"
+    ),
+    COSMIC_ARTIFACT(
+        label = "Artifacts & Nexus Concepts",
+        sectionSubtitle = "Darkhold, Infinity Stones, Ten Rings, Quantum Bangles & Incursion physics"
+    )
 }
 
 data class CodexEntry(
@@ -25,6 +35,81 @@ data class ThematicTrack(
 object MultiverseCodexCatalog {
 
     val CODEX_ENTRIES: List<CodexEntry> = listOf(
+        // --- ORGANIZATIONS & TEAMS ---
+        CodexEntry(
+            id = "tva_organization",
+            name = "Time Variance Authority (TVA)",
+            subtitle = "Outside Time & Space • Temporal Loom -> Yggdrasil",
+            category = CodexCategory.ORGANIZATION_TEAM,
+            loreSummary = "Founded by He Who Remains to prune branched timelines, reformed by Loki and Mobius to safeguard free-will multiverse branches, and later rogue-operated by Mr. Paradox in the Void.",
+            appearanceTmdbIds = listOf("tv:84958:s1", "tv:84958:s2", "movie:533535", "movie:1003596", "movie:1003598"),
+            searchKeywords = listOf("tva", "mobius", "paradox", "tempad", "he who remains")
+        ),
+        CodexEntry(
+            id = "coulson_shield",
+            name = "S.H.I.E.L.D., SSR & S.W.O.R.D.",
+            subtitle = "SSR 1946 -> Fury's Big Week -> Project T.A.H.I.T.I. & SABER",
+            category = CodexCategory.ORGANIZATION_TEAM,
+            loreSummary = "Traces Earth-616 global defense from Peggy Carter's post-WWII SSR missions through Nick Fury & Agent Coulson's Avengers Initiative, HYDRA's infiltration, Inhumans, Quantum time jumps, and S.W.O.R.D./SABER.",
+            appearanceTmdbIds = listOf("movie:1771", "tv:61550:s1", "tv:61550:s2", "short:211387", "movie:299537", "movie:1726", "movie:10138", "short:76535", "movie:10195", "short:76122", "movie:24428", "movie:100402", "tv:1403:s1", "tv:1403:s2", "tv:1403:s3", "tv:69060:s1", "tv:1403:s4", "tv:1403:s5", "tv:1403:s6", "tv:1403:s7", "tv:85271:s1", "movie:609681"),
+            searchKeywords = listOf("coulson", "peggy carter", "shield", "sword", "nick fury", "quake", "daisy")
+        ),
+        CodexEntry(
+            id = "captain_america_thunderbolts",
+            name = "The Avengers & New Avengers (Thunderbolts*)",
+            subtitle = "Earth's Mightiest Heroes -> Sam Wilson's Squad & Watchtower Team",
+            category = CodexCategory.ORGANIZATION_TEAM,
+            loreSummary = "From the original 2012 Battle of New York roster and Endgame's Time Heist to Sam Wilson rebuilding the Avengers in Brave New World while Valentina's Thunderbolts* become the New Avengers.",
+            appearanceTmdbIds = listOf("movie:24428", "movie:99861", "movie:271110", "movie:299536", "movie:299534", "tv:88396:s1", "movie:497698", "movie:822119", "movie:986056", "movie:1003596", "movie:1003598"),
+            searchKeywords = listOf("avengers", "captain america", "sam wilson", "bucky", "yelena", "thunderbolts", "sentry")
+        ),
+        CodexEntry(
+            id = "defenders_organization",
+            name = "The Defenders & NYC Vigilantes",
+            subtitle = "Hell's Kitchen, Harlem & Mayor Fisk's Anti-Vigilante Task Force",
+            category = CodexCategory.ORGANIZATION_TEAM,
+            loreSummary = "Daredevil, Jessica Jones, Luke Cage, Iron Fist, and The Punisher defending New York across the Netflix street-level saga and reuniting against Mayor Wilson Fisk's martial law in Daredevil: Born Again.",
+            appearanceTmdbIds = listOf("tv:61889:s1", "tv:38472:s1", "tv:61889:s2", "tv:62126:s1", "tv:62127:s1", "tv:62285:s1", "tv:67178:s1", "tv:61889:s3", "tv:202555:s1", "tv:202555:s2", "tv:202555:s3"),
+            searchKeywords = listOf("defenders", "jessica jones", "luke cage", "iron fist", "hell's kitchen")
+        ),
+        CodexEntry(
+            id = "xmen_organization",
+            name = "X-Men, X-Force & Xavier's School",
+            subtitle = "Earth-10005 & Earth-92131 Mutant Brotherhoods",
+            category = CodexCategory.ORGANIZATION_TEAM,
+            loreSummary = "Professor X and Magneto's mutant factions across 1962 First Class, Days of Future Past, Wade Wilson's X-Force, and the 1997 animated X-Men team facing Bastion and Apocalypse.",
+            appearanceTmdbIds = listOf("movie:36657", "movie:36658", "movie:36668", "movie:49538", "movie:127585", "movie:383498", "tv:4574:s1", "tv:138502:s1", "tv:138502:s2", "tv:138502:s3", "movie:533535", "movie:1003596"),
+            searchKeywords = listOf("x-men", "x-force", "xavier", "magneto", "cyclops", "mutants")
+        ),
+        CodexEntry(
+            id = "fantastic_four",
+            name = "The Fantastic Four (Future Foundation)",
+            subtitle = "Earth-828 Baxter Building & Legacy Earth-121698",
+            category = CodexCategory.ORGANIZATION_TEAM,
+            loreSummary = "Reed Richards, Sue Storm, Johnny Storm, Ben Grimm, and cosmic-powered young Franklin Richards bridge retro-futuristic 1960s Earth-828 straight into Earth-616 at the end of Thunderbolts*.",
+            appearanceTmdbIds = listOf("movie:9738", "movie:1979", "movie:166424", "movie:453395", "movie:533535", "movie:986056", "movie:617126", "movie:1003596", "movie:1003598"),
+            searchKeywords = listOf("fantastic four", "reed richards", "franklin", "galactus", "johnny storm")
+        ),
+        CodexEntry(
+            id = "spider_society_organization",
+            name = "Spider-Society & Web Warriors",
+            subtitle = "Nueva York HQ • Canon Event Guardians",
+            category = CodexCategory.ORGANIZATION_TEAM,
+            loreSummary = "Miguel O'Hara's interdimensional Spider-Society patrolling anomalies across the Spider-Verse while Miles Morales, Gwen Stacy, and Peter B. Parker forge their own band.",
+            appearanceTmdbIds = listOf("movie:324857", "movie:569094", "movie:634649", "tv:138503:s1", "tv:138503:s2"),
+            searchKeywords = listOf("spider-society", "miguel o'hara", "gwen stacy", "miles morales")
+        ),
+        CodexEntry(
+            id = "guardians_organization",
+            name = "Guardians of the Galaxy",
+            subtitle = "Knowhere HQ • Cosmic Outlaws",
+            category = CodexCategory.ORGANIZATION_TEAM,
+            loreSummary = "Star-Lord, Gamora, Rocket, Groot, Drax, Nebula, Mantis, and Adam Warlock protecting the cosmic frontier from Ronan, Ego, Thanos, and the High Evolutionary.",
+            appearanceTmdbIds = listOf("movie:118340", "movie:283995", "movie:299536", "movie:299534", "special:774752", "movie:447365"),
+            searchKeywords = listOf("guardians", "star-lord", "rocket", "groot", "knowhere")
+        ),
+
+        // --- CHARACTERS & MULTIVERSE VARIANTS ---
         CodexEntry(
             id = "doom",
             name = "Doctor Doom (Victor von Doom)",
@@ -96,33 +181,6 @@ object MultiverseCodexCatalog {
             loreSummary = "Matt Murdock, Frank Castle, and Wilson Fisk's decade-long rivalry spanning Netflix's Defenders Saga through Hawkeye, She-Hulk, Echo, and Daredevil: Born Again S1–S3.",
             appearanceTmdbIds = listOf("tv:61889:s1", "tv:61889:s2", "tv:62285:s1", "tv:67178:s1", "tv:61889:s3", "tv:67178:s2", "movie:634649", "tv:88329:s1", "tv:92783:s1", "tv:122226:s1", "tv:202555:s1", "tv:202555:s2", "tv:202555:s3"),
             searchKeywords = listOf("daredevil", "matt murdock", "kingpin", "wilson fisk", "punisher", "frank castle")
-        ),
-        CodexEntry(
-            id = "coulson_shield",
-            name = "Phil Coulson, Peggy Carter & S.H.I.E.L.D.",
-            subtitle = "SSR 1946 -> Fury's Big Week -> Project T.A.H.I.T.I. & Time Stream",
-            category = CodexCategory.CHARACTER_VARIANT,
-            loreSummary = "Traces S.H.I.E.L.D. from Peggy Carter's post-WWII SSR missions through Agent Coulson's Phase 1 recruitment, T.A.H.I.T.I. resurrection, HYDRA's collapse, Inhumans, LMDs, and Quantum time jumps.",
-            appearanceTmdbIds = listOf("movie:1771", "tv:61550:s1", "tv:61550:s2", "short:211387", "movie:299537", "movie:1726", "movie:10138", "short:76535", "movie:10195", "short:76122", "movie:24428", "movie:100402", "tv:1403:s1", "tv:1403:s2", "tv:1403:s3", "tv:69060:s1", "tv:1403:s4", "tv:1403:s5", "tv:1403:s6", "tv:1403:s7"),
-            searchKeywords = listOf("coulson", "peggy carter", "shield", "quake", "daisy")
-        ),
-        CodexEntry(
-            id = "fantastic_four",
-            name = "The Fantastic Four & Franklin Richards",
-            subtitle = "Earth-828 First Steps & Legacy Earth-121698",
-            category = CodexCategory.CHARACTER_VARIANT,
-            loreSummary = "Reed Richards, Sue Storm, Johnny Storm, Ben Grimm, and cosmic-powered young Franklin Richards bridge retro-futuristic 1960s Earth-828 straight into Earth-616 at the end of Thunderbolts*.",
-            appearanceTmdbIds = listOf("movie:9738", "movie:1979", "movie:166424", "movie:453395", "movie:533535", "movie:986056", "movie:617126", "movie:1003596", "movie:1003598"),
-            searchKeywords = listOf("fantastic four", "reed richards", "franklin", "galactus", "johnny storm")
-        ),
-        CodexEntry(
-            id = "captain_america_thunderbolts",
-            name = "Captain America & The New Avengers",
-            subtitle = "Steve Rogers, Sam Wilson, Bucky Barnes & Yelena Belova",
-            category = CodexCategory.CHARACTER_VARIANT,
-            loreSummary = "From Steve Rogers' WWII shield through Bucky's Winter Soldier redemption, Sam Wilson's Brave New World Avengers, and Valentina's New Avengers / Thunderbolts*.",
-            appearanceTmdbIds = listOf("movie:1771", "movie:100402", "movie:271110", "movie:299536", "movie:299534", "tv:88396:s1", "movie:497698", "tv:88329:s1", "movie:822119", "movie:986056", "movie:1003596"),
-            searchKeywords = listOf("captain america", "sam wilson", "bucky", "yelena", "thunderbolts", "sentry")
         ),
         CodexEntry(
             id = "venom_symbiotes",

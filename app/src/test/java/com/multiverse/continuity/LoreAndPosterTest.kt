@@ -1,6 +1,7 @@
 package com.multiverse.continuity
 
 import com.multiverse.continuity.core.model.EarthId
+import com.multiverse.continuity.core.model.MarvelOrganization
 import com.multiverse.continuity.core.model.MediaType
 import com.multiverse.continuity.core.model.PlacementSource
 import com.multiverse.continuity.data.local.entity.MediaCatalogEntity
@@ -9,6 +10,7 @@ import com.multiverse.continuity.data.local.entity.UserWatchStateEntity
 import com.multiverse.continuity.data.remote.gemini.CreateInteractionRequestDto
 import com.multiverse.continuity.data.remote.gemini.GeminiInteractionsApiService
 import com.multiverse.continuity.data.remote.gemini.InteractionResponseDto
+import com.multiverse.continuity.domain.lore.CodexCategory
 import com.multiverse.continuity.domain.lore.MultiverseCodexCatalog
 import com.multiverse.continuity.domain.lore.WatcherContinuityEngine
 import com.multiverse.continuity.ui.stats.ProgressPosterGenerator
@@ -39,7 +41,12 @@ class LoreAndPosterTest {
             .map { it.jsonObject.getValue("tmdbId").jsonPrimitive.content }
             .toSet()
 
-        assertTrue(MultiverseCodexCatalog.CODEX_ENTRIES.size >= 16)
+        assertTrue(MultiverseCodexCatalog.CODEX_ENTRIES.size >= 20)
+        assertTrue(
+            MultiverseCodexCatalog.CODEX_ENTRIES.count {
+                it.category == CodexCategory.ORGANIZATION_TEAM
+            } >= 8
+        )
         for (entry in MultiverseCodexCatalog.CODEX_ENTRIES) {
             assertTrue("Codex ${entry.id} has empty appearances", entry.appearanceTmdbIds.isNotEmpty())
             for (id in entry.appearanceTmdbIds) {
@@ -54,6 +61,33 @@ class LoreAndPosterTest {
                 assertTrue("Track ${track.id} references unknown tmdbId $id", id in seedIds)
             }
         }
+    }
+
+    @Test
+    fun `MarvelOrganization separates studios and television divisions cleanly`() {
+        fun stubCatalog(studio: String) = MediaCatalogEntity(
+            tmdbId = "test:1",
+            mediaType = MediaType.MOVIE,
+            title = "Sample",
+            posterUrl = null,
+            releaseDate = "2026-01-01",
+            productionStudio = studio,
+            earthId = EarthId.EARTH_616,
+            inUniverseYearStart = 2026,
+            chronologicalSortKey = 1.0,
+            narrativeMultiverseSortKey = 1.0,
+            placementSource = PlacementSource.CURATED,
+            placementReasoning = "Test"
+        )
+
+        assertEquals(MarvelOrganization.MARVEL_STUDIOS, MarvelOrganization.fromCatalog(stubCatalog("Marvel Studios")))
+        assertEquals(MarvelOrganization.MARVEL_ANIMATION, MarvelOrganization.fromCatalog(stubCatalog("Marvel Studios Animation")))
+        assertEquals(MarvelOrganization.ABC_MARVEL_TV, MarvelOrganization.fromCatalog(stubCatalog("ABC / Marvel Television")))
+        assertEquals(MarvelOrganization.NETFLIX_DEFENDERS, MarvelOrganization.fromCatalog(stubCatalog("Netflix / Marvel Television")))
+        assertEquals(MarvelOrganization.HULU_FREEFORM_TV, MarvelOrganization.fromCatalog(stubCatalog("Hulu / Marvel Television")))
+        assertEquals(MarvelOrganization.FOX_MUTANTS_FF, MarvelOrganization.fromCatalog(stubCatalog("20th Century Fox")))
+        assertEquals(MarvelOrganization.SONY_SPIDER_VERSE, MarvelOrganization.fromCatalog(stubCatalog("Columbia Pictures")))
+        assertEquals(MarvelOrganization.LEGACY_PARTNERS, MarvelOrganization.fromCatalog(stubCatalog("New Line Cinema")))
     }
 
     @Test

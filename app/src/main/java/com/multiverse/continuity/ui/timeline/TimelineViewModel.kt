@@ -3,14 +3,15 @@ package com.multiverse.continuity.ui.timeline
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.multiverse.continuity.BuildConfig
 import com.multiverse.continuity.core.model.EarthId
+import com.multiverse.continuity.core.model.MarvelOrganization
 import com.multiverse.continuity.core.model.TimelineViewMode
+import com.multiverse.continuity.data.local.entity.CustomWatchlistEntity
+import com.multiverse.continuity.data.local.entity.MediaCatalogEntity
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
 import com.multiverse.continuity.data.local.entity.UserWatchStateEntity
 import com.multiverse.continuity.data.preferences.AppSettingsDataStore
 import com.multiverse.continuity.data.repository.MultiverseRepository
-import com.multiverse.continuity.update.AppUpdater
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -25,23 +26,35 @@ enum class QuickFilterMode(val label: String) {
     PINNED("Pinned")
 }
 
+data class OrganizationProgressSummary(
+    val organization: MarvelOrganization,
+    val watchedCount: Int,
+    val totalCount: Int
+)
+
 data class TimelineUiState(
     val viewMode: TimelineViewMode = TimelineViewMode.NARRATIVE_MULTIVERSE,
     val filterMode: QuickFilterMode = QuickFilterMode.ALL,
+    val sectionedByOrganization: Boolean = true,
+    val selectedOrganization: MarvelOrganization? = null,
     val searchQuery: String = "",
     val includeExpandedLegacyLayer: Boolean = true,
     val isRefreshing: Boolean = false,
     val statusBannerMessage: String? = null,
-    val availableAppUpdateTag: String? = null,
     val activeEntries: List<TimelineEntryRelation> = emptyList(),
     val orderedEntries: List<TimelineEntryRelation> = emptyList(),
+    val groupedByOrganization: Map<MarvelOrganization, List<TimelineEntryRelation>> = emptyMap(),
+    val organizationSummaries: List<OrganizationProgressSummary> = emptyList(),
     val groupedByEarth: Map<EarthId, List<TimelineEntryRelation>> = emptyMap(),
+    val upNextOrganization: MarvelOrganization = MarvelOrganization.MARVEL_STUDIOS,
     val totalCatalogCount: Int = 0,
     val watchedCount: Int = 0,
     val unconfirmedAutoPlacedCount: Int = 0
 ) {
     val isDragReorderSupported: Boolean
-        get() = viewMode == TimelineViewMode.NARRATIVE_MULTIVERSE &&
+        get() = !sectionedByOrganization &&
+            selectedOrganization == null &&
+            viewMode == TimelineViewMode.NARRATIVE_MULTIVERSE &&
             filterMode == QuickFilterMode.ALL &&
             searchQuery.isBlank()
 }
@@ -53,64 +66,101 @@ class TimelineViewModel(
 
     private val selectedViewMode = MutableStateFlow(TimelineViewMode.NARRATIVE_MULTIVERSE)
     private val selectedFilterMode = MutableStateFlow(QuickFilterMode.ALL)
+    private val sectionedByOrganization = MutableStateFlow(true)
+    private val selectedOrganization = MutableStateFlow<MarvelOrganization?>(null)
     private val searchQuery = MutableStateFlow("")
     private val isRefreshing = MutableStateFlow(false)
     private val statusBanner = MutableStateFlow<String?>(null)
-    private val availableUpdateTag = MutableStateFlow<String?>(null)
 
-    init {
-        viewModelScope.launch {
-            val repoSlug = runCatching { settingsDataStore.getSnapshot().githubUpdateRepo }
-                .getOrDefault(AppUpdater.DEFAULT_GITHUB_REPO)
-            AppUpdater.checkLatestRelease(
-                repoSlug = repoSlug,
-                currentVersion = BuildConfig.VERSION_NAME
-            ).getOrNull()?.let { release ->
-                if (release.isNewer && release.apkDownloadUrl.isNotBlank()) {
-                    availableUpdateTag.value = release.tagName
-                }
-            }
+    private data class FilterControls(
+        val filter: QuickFilterMode,
+        val sectioned: Boolean,
+        val orgFilter: MarvelOrganization?,
+        val query: String,
+        val refreshing: Boolean,
+        val banner: String?
+    )
+
+    private val controlsFlow = combine(
+        combine(selectedFilterMode, sectionedByOrganization, selectedOrganization) { f, s, o ->
+            Triple(f, s, o)
+        },
+        combine(searchQuery, isRefreshing, statusBanner) { q, r, b ->
+            Triple(q, r, b)
         }
+    ) { (f, s, o), (q, r, b) ->
+        FilterControls(
+            filter = f,
+            sectioned = s,
+            orgFilter = o,
+            query = q,
+            refreshing = r,
+            banner = b
+        )
     }
 
     val uiState: StateFlow<TimelineUiState> = combine(
         repository.timelineEntriesFlow,
         settingsDataStore.settingsFlow,
         selectedViewMode,
-        selectedFilterMode,
-        combine(searchQuery, isRefreshing, statusBanner, availableUpdateTag) { q, ref, ban, upd ->
-            Quad(q, ref, ban, upd)
-        }
-    ) { allDbEntries, settings, mode, filter, (query, refreshing, banner, updateTag) ->
+        controlsFlow
+    ) { allDbEntries, settings, mode, ctrl ->
         val layerFiltered = if (settings.includeExpandedLegacyLayer) {
             allDbEntries
         } else {
             allDbEntries.filter { !it.catalog.isExpandedLegacyLayer }
         }
 
+        val orgSummaries = MarvelOrganization.entries
+            .sortedBy { it.sortRank }
+            .mapNotNull { org ->
+                val orgEntries = layerFiltered.filter {
+                    MarvelOrganization.fromCatalog(it.catalog) == org
+                }
+                if (orgEntries.isEmpty()) null
+                else OrganizationProgressSummary(
+                    organization = org,
+                    watchedCount = orgEntries.count { it.isWatched },
+                    totalCount = orgEntries.size
+                )
+            }
+
+        val narrativeSortedAll = sortEntriesForMode(layerFiltered, TimelineViewMode.NARRATIVE_MULTIVERSE)
+        val upNextOrg = narrativeSortedAll
+            .firstOrNull { !it.isWatched }
+            ?.let { MarvelOrganization.fromCatalog(it.catalog) }
+            ?: MarvelOrganization.MARVEL_STUDIOS
+
         val filtered = layerFiltered.filter { entry ->
-            val matchesFilter = when (filter) {
+            val entryOrg = MarvelOrganization.fromCatalog(entry.catalog)
+            val matchesOrg = ctrl.orgFilter == null || entryOrg == ctrl.orgFilter
+            val matchesFilter = when (ctrl.filter) {
                 QuickFilterMode.ALL -> true
                 QuickFilterMode.UNWATCHED -> !entry.isWatched
                 QuickFilterMode.AUTO_PLACED -> entry.showNewAutoPlacedBadge || entry.catalog.placementSource.isAutoPlaced
                 QuickFilterMode.PINNED -> entry.isUserPinned
             }
-            val matchesSearch = if (query.isBlank()) {
+            val matchesSearch = if (ctrl.query.isBlank()) {
                 true
             } else {
-                val q = query.trim()
+                val q = ctrl.query.trim()
                 entry.catalog.title.contains(q, ignoreCase = true) ||
                     entry.catalog.earthId.canonicalName.contains(q, ignoreCase = true) ||
                     entry.catalog.sagaName.contains(q, ignoreCase = true) ||
                     entry.catalog.productionStudio.contains(q, ignoreCase = true) ||
+                    entryOrg.displayName.contains(q, ignoreCase = true) ||
                     entry.watchState?.continuityNotes?.contains(q, ignoreCase = true) == true ||
                     entry.watchState?.watchedWithTags?.any { it.contains(q, ignoreCase = true) } == true
             }
-            matchesFilter && matchesSearch
+            matchesOrg && matchesFilter && matchesSearch
         }
 
         val ordered = sortEntriesForMode(filtered, mode)
-        val grouped = if (mode == TimelineViewMode.BY_EARTH) {
+        val groupedByOrg = ordered
+            .groupBy { MarvelOrganization.fromCatalog(it.catalog) }
+            .toSortedMap(compareBy { it.sortRank })
+
+        val groupedEarth = if (mode == TimelineViewMode.BY_EARTH) {
             ordered.groupBy { it.catalog.earthId }
                 .toSortedMap(compareBy { it.sortRank })
         } else {
@@ -119,15 +169,19 @@ class TimelineViewModel(
 
         TimelineUiState(
             viewMode = mode,
-            filterMode = filter,
-            searchQuery = query,
+            filterMode = ctrl.filter,
+            sectionedByOrganization = ctrl.sectioned,
+            selectedOrganization = ctrl.orgFilter,
+            searchQuery = ctrl.query,
             includeExpandedLegacyLayer = settings.includeExpandedLegacyLayer,
-            isRefreshing = refreshing,
-            statusBannerMessage = banner,
-            availableAppUpdateTag = updateTag,
+            isRefreshing = ctrl.refreshing,
+            statusBannerMessage = ctrl.banner,
             activeEntries = layerFiltered,
             orderedEntries = ordered,
-            groupedByEarth = grouped,
+            groupedByOrganization = groupedByOrg,
+            organizationSummaries = orgSummaries,
+            groupedByEarth = groupedEarth,
+            upNextOrganization = upNextOrg,
             totalCatalogCount = layerFiltered.size,
             watchedCount = layerFiltered.count { it.isWatched },
             unconfirmedAutoPlacedCount = layerFiltered.count { it.showNewAutoPlacedBadge }
@@ -144,6 +198,18 @@ class TimelineViewModel(
 
     fun setFilterMode(mode: QuickFilterMode) {
         selectedFilterMode.value = mode
+    }
+
+    fun setSectionedByOrganization(enabled: Boolean) {
+        sectionedByOrganization.value = enabled
+    }
+
+    fun setSelectedOrganization(organization: MarvelOrganization?) {
+        selectedOrganization.value = if (selectedOrganization.value == organization) {
+            null
+        } else {
+            organization
+        }
     }
 
     fun setSearchQuery(query: String) {
@@ -198,14 +264,14 @@ class TimelineViewModel(
         }
     }
 
-    val customWatchlists: StateFlow<List<com.multiverse.continuity.data.local.entity.CustomWatchlistEntity>> =
+    val customWatchlists: StateFlow<List<CustomWatchlistEntity>> =
         repository.customWatchlistsFlow.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = emptyList()
         )
 
-    fun saveCustomWatchlist(watchlist: com.multiverse.continuity.data.local.entity.CustomWatchlistEntity) {
+    fun saveCustomWatchlist(watchlist: CustomWatchlistEntity) {
         viewModelScope.launch {
             repository.saveCustomWatchlist(watchlist)
             statusBanner.value = "Saved watchlist \"${watchlist.name}\"."
@@ -219,7 +285,7 @@ class TimelineViewModel(
     }
 
     suspend fun loadStreamingProviders(
-        catalog: com.multiverse.continuity.data.local.entity.MediaCatalogEntity
+        catalog: MediaCatalogEntity
     ): List<String> = repository.fetchUsStreamingProviders(catalog)
 
     fun resetCustomPin(tmdbId: String) {
@@ -288,8 +354,6 @@ class TimelineViewModel(
                     .thenBy { it.effectiveChronologicalSortKey }
             )
     }
-
-    private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 
     class Factory(
         private val repository: MultiverseRepository,

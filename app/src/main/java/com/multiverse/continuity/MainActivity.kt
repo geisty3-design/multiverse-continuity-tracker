@@ -359,6 +359,8 @@ private fun MultiverseAppShell(
                             showSearchBar = showSearchBar,
                             onSelectViewMode = timelineViewModel::setViewMode,
                             onSelectFilterMode = timelineViewModel::setFilterMode,
+                            onToggleSectionedByOrganization = timelineViewModel::setSectionedByOrganization,
+                            onSelectOrganization = timelineViewModel::setSelectedOrganization,
                             onSearchQueryChange = timelineViewModel::setSearchQuery,
                             onToggleExpandedLegacyLayer = { enabled ->
                                 timelineViewModel.setIncludeExpandedLegacyLayer(enabled)
@@ -366,7 +368,6 @@ private fun MultiverseAppShell(
                             },
                             onPullToRefresh = timelineViewModel::pullToRefresh,
                             onDismissBanner = timelineViewModel::dismissBanner,
-                            onNavigateToSettings = { showSettingsScreen = true },
                             onOpenWatchLog = { activeWatchLogEntry = it },
                             onToggleWatched = timelineViewModel::toggleWatched,
                             onIncrementEpisode = timelineViewModel::incrementEpisode,

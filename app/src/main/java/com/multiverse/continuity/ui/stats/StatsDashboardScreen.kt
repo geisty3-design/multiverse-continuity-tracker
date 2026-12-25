@@ -1,6 +1,7 @@
 package com.multiverse.continuity.ui.stats
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,26 +17,37 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.multiverse.continuity.core.model.EarthId
+import com.multiverse.continuity.core.model.MarvelOrganization
 import com.multiverse.continuity.core.model.MediaType
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
 import com.multiverse.continuity.ui.theme.badgeColor
@@ -57,6 +69,12 @@ fun StatsDashboardScreen(
     includeExpandedLegacyLayer: Boolean,
     onToggleExpandedLegacyLayer: (Boolean) -> Unit
 ) {
+    var expandOrganizations by rememberSaveable { mutableStateOf(true) }
+    var expandSagas by rememberSaveable { mutableStateOf(false) }
+    var expandEarths by rememberSaveable { mutableStateOf(false) }
+    var expandFormats by rememberSaveable { mutableStateOf(false) }
+    var expandAchievements by rememberSaveable { mutableStateOf(false) }
+
     val totalCount = activeEntries.size
     val watchedCount = remember(activeEntries) { activeEntries.count { it.isWatched } }
     val completionFraction = if (totalCount == 0) 0f else watchedCount.toFloat() / totalCount.toFloat()
@@ -87,6 +105,22 @@ fun StatsDashboardScreen(
     val avgRating = remember(activeEntries) {
         val ratings = activeEntries.mapNotNull { it.watchState?.personalRating }
         if (ratings.isEmpty()) null else ratings.average().toFloat()
+    }
+
+    val organizationRows = remember(activeEntries) {
+        val grouped = activeEntries.groupBy { MarvelOrganization.fromCatalog(it.catalog) }
+        MarvelOrganization.entries.sortedBy { it.sortRank }.mapNotNull { org ->
+            val items = grouped[org] ?: return@mapNotNull null
+            if (items.isEmpty()) return@mapNotNull null
+            BreakdownRow(
+                title = org.displayName,
+                watched = items.count { it.isWatched },
+                total = items.size,
+                hoursWatched = items.sumOf { it.watchedRuntimeMinutes } / 60,
+                totalHours = items.sumOf { it.catalog.runtimeMinutes } / 60,
+                accent = org.badgeColor()
+            )
+        }
     }
 
     val sagaOrder = listOf(
@@ -157,7 +191,7 @@ fun StatsDashboardScreen(
 
     LazyColumn(
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
         // Hero Radial Completion Ring & Totals
@@ -259,12 +293,12 @@ fun StatsDashboardScreen(
                         }
                     }
 
-                    val context = androidx.compose.ui.platform.LocalContext.current
-                    val scope = androidx.compose.runtime.rememberCoroutineScope()
+                    val context = LocalContext.current
+                    val scope = rememberCoroutineScope()
                     val pctInt = (completionFraction * 100f).roundToInt()
                     val rankTitle = ProgressPosterGenerator.computeContinuityRank(pctInt)
 
-                    androidx.compose.material3.Surface(
+                    Surface(
                         color = MaterialTheme.colorScheme.primaryContainer,
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -289,7 +323,7 @@ fun StatsDashboardScreen(
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             }
-                            androidx.compose.material3.Button(
+                            Button(
                                 onClick = {
                                     scope.launch {
                                         ProgressPosterGenerator.renderAndSharePoster(context, activeEntries)
@@ -342,7 +376,48 @@ fun StatsDashboardScreen(
             }
         }
 
-        // Unlockable Multiverse Continuity Milestones & Achievements
+        // Dedicated Collapsible Progress by Organization / Studio Division
+        item {
+            BreakdownCardSection(
+                sectionTitle = "Progress by Organization",
+                sectionSubtitle = "${organizationRows.size} Marvel studio & television divisions",
+                rows = organizationRows,
+                isExpanded = expandOrganizations,
+                onToggleExpanded = { expandOrganizations = !expandOrganizations }
+            )
+        }
+
+        item {
+            BreakdownCardSection(
+                sectionTitle = "Progress by Saga",
+                sectionSubtitle = "${sagaRows.size} narrative eras",
+                rows = sagaRows,
+                isExpanded = expandSagas,
+                onToggleExpanded = { expandSagas = !expandSagas }
+            )
+        }
+
+        item {
+            BreakdownCardSection(
+                sectionTitle = "Progress by Multiverse Earth",
+                sectionSubtitle = "${earthRows.size} designated realities",
+                rows = earthRows,
+                isExpanded = expandEarths,
+                onToggleExpanded = { expandEarths = !expandEarths }
+            )
+        }
+
+        item {
+            BreakdownCardSection(
+                sectionTitle = "Progress by Media Format",
+                sectionSubtitle = "Films, Series, Special Presentations & One-Shots",
+                rows = formatRows,
+                isExpanded = expandFormats,
+                onToggleExpanded = { expandFormats = !expandFormats }
+            )
+        }
+
+        // Unlockable Multiverse Continuity Milestones & Achievements (Collapsible)
         item {
             val achievements = listOf(
                 Triple(
@@ -386,81 +461,84 @@ fun StatsDashboardScreen(
                         } == true
                 )
             )
+            val unlockedCount = achievements.count { it.third }
 
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainer
                 ),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expandAchievements = !expandAchievements }
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = "Multiverse Achievement Milestones (${achievements.count { it.third }}/${achievements.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    achievements.forEach { (badgeName, desc, unlocked) ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (unlocked) "★ $badgeName" else "☆ $badgeName",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (unlocked) {
-                                        MaterialTheme.colorScheme.tertiary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                )
-                                Text(
-                                    text = desc,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (unlocked) "UNLOCKED" else "LOCKED",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (unlocked) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
+                                text = "Achievement Milestones",
+                                style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
+                            Text(
+                                text = "$unlockedCount of ${achievements.size} continuity badges unlocked",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            imageVector = if (expandAchievements) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = if (expandAchievements) "Collapse" else "Expand"
+                        )
+                    }
+
+                    if (expandAchievements) {
+                        HorizontalDivider()
+                        achievements.forEach { (badgeName, desc, unlocked) ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (unlocked) "★ $badgeName" else "☆ $badgeName",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (unlocked) {
+                                            MaterialTheme.colorScheme.tertiary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                    Text(
+                                        text = desc,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Text(
+                                    text = if (unlocked) "UNLOCKED" else "LOCKED",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (unlocked) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
-
-        item {
-            BreakdownCardSection(
-                sectionTitle = "Progress by Saga",
-                rows = sagaRows
-            )
-        }
-
-        item {
-            BreakdownCardSection(
-                sectionTitle = "Progress by Multiverse Earth",
-                rows = earthRows
-            )
-        }
-
-        item {
-            BreakdownCardSection(
-                sectionTitle = "Progress by Media Format",
-                rows = formatRows
-            )
         }
     }
 }
@@ -468,52 +546,77 @@ fun StatsDashboardScreen(
 @Composable
 private fun BreakdownCardSection(
     sectionTitle: String,
-    rows: List<BreakdownRow>
+    sectionSubtitle: String,
+    rows: List<BreakdownRow>,
+    isExpanded: Boolean,
+    onToggleExpanded: () -> Unit
 ) {
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainer
         ),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onToggleExpanded)
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = sectionTitle,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = sectionTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = sectionSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Icon(
+                    imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = if (isExpanded) "Collapse" else "Expand"
+                )
+            }
 
-            rows.forEach { row ->
-                val frac = if (row.total == 0) 0f else (row.watched.toFloat() / row.total.toFloat())
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = row.title,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = "${row.watched}/${row.total} (${row.hoursWatched}h/${row.totalHours}h)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = row.accent
+            if (isExpanded) {
+                HorizontalDivider()
+                rows.forEach { row ->
+                    val frac = if (row.total == 0) 0f else (row.watched.toFloat() / row.total.toFloat())
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = row.title,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "${row.watched}/${row.total} (${row.hoursWatched}h/${row.totalHours}h)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = row.accent
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { frac.coerceIn(0f, 1f) },
+                            color = row.accent,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
                         )
                     }
-                    LinearProgressIndicator(
-                        progress = { frac.coerceIn(0f, 1f) },
-                        color = row.accent,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                    )
                 }
             }
         }

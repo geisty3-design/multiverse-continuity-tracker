@@ -378,18 +378,23 @@ private fun CodexSection(
     onToggleWatched: (String, Boolean) -> Unit
 ) {
     var categoryFilter by rememberSaveable { mutableStateOf<CodexCategory?>(null) }
-    var expandedCodexId by rememberSaveable { mutableStateOf<String?>("doom") }
+    var expandedCodexId by rememberSaveable { mutableStateOf<String?>("tva_organization") }
+    var expandOrgsCategory by rememberSaveable { mutableStateOf(true) }
+    var expandCharsCategory by rememberSaveable { mutableStateOf(false) }
+    var expandArtifactsCategory by rememberSaveable { mutableStateOf(false) }
     val byId = remember(activeEntries) { activeEntries.associateBy { it.catalog.tmdbId } }
 
-    val filteredCodex = remember(categoryFilter) {
-        MultiverseCodexCatalog.CODEX_ENTRIES.filter {
-            categoryFilter == null || it.category == categoryFilter
-        }
+    val groupedCodex = remember(categoryFilter) {
+        CodexCategory.entries
+            .filter { categoryFilter == null || it == categoryFilter }
+            .associateWith { cat ->
+                MultiverseCodexCatalog.CODEX_ENTRIES.filter { it.category == cat }
+            }
     }
 
     LazyColumn(
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
         item {
@@ -402,32 +407,94 @@ private fun CodexSection(
                 FilterChip(
                     selected = categoryFilter == null,
                     onClick = { categoryFilter = null },
-                    label = { Text("All Codex (${MultiverseCodexCatalog.CODEX_ENTRIES.size})") }
+                    label = { Text("All Sections (${MultiverseCodexCatalog.CODEX_ENTRIES.size})") }
                 )
                 CodexCategory.entries.forEach { cat ->
+                    val count = MultiverseCodexCatalog.CODEX_ENTRIES.count { it.category == cat }
                     FilterChip(
                         selected = categoryFilter == cat,
                         onClick = { categoryFilter = cat },
-                        label = { Text(cat.label) }
+                        label = { Text("${cat.label} ($count)") }
                     )
                 }
             }
         }
 
-        items(
-            items = filteredCodex,
-            key = { it.id }
-        ) { codex ->
-            CodexEntryCard(
-                codex = codex,
-                appearances = codex.appearanceTmdbIds.mapNotNull { byId[it] },
-                isExpanded = expandedCodexId == codex.id,
-                onToggleExpand = {
-                    expandedCodexId = if (expandedCodexId == codex.id) null else codex.id
-                },
-                onOpenWatchLog = onOpenWatchLog,
-                onToggleWatched = onToggleWatched
-            )
+        groupedCodex.forEach { (cat, entries) ->
+            val sectionExpanded = if (categoryFilter != null) {
+                true
+            } else {
+                when (cat) {
+                    CodexCategory.ORGANIZATION_TEAM -> expandOrgsCategory
+                    CodexCategory.CHARACTER_VARIANT -> expandCharsCategory
+                    CodexCategory.COSMIC_ARTIFACT -> expandArtifactsCategory
+                }
+            }
+
+            item(key = "codex_cat_${cat.name}") {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            when (cat) {
+                                CodexCategory.ORGANIZATION_TEAM -> expandOrgsCategory = !expandOrgsCategory
+                                CodexCategory.CHARACTER_VARIANT -> expandCharsCategory = !expandCharsCategory
+                                CodexCategory.COSMIC_ARTIFACT -> expandArtifactsCategory = !expandArtifactsCategory
+                            }
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${cat.label} (${entries.size})",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = cat.sectionSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (categoryFilter == null) {
+                            Icon(
+                                imageVector = if (sectionExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = if (sectionExpanded) "Collapse section" else "Expand section",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (sectionExpanded) {
+                items(
+                    items = entries,
+                    key = { it.id }
+                ) { codex ->
+                    CodexEntryCard(
+                        codex = codex,
+                        appearances = codex.appearanceTmdbIds.mapNotNull { byId[it] },
+                        isExpanded = expandedCodexId == codex.id,
+                        onToggleExpand = {
+                            expandedCodexId = if (expandedCodexId == codex.id) null else codex.id
+                        },
+                        onOpenWatchLog = onOpenWatchLog,
+                        onToggleWatched = onToggleWatched
+                    )
+                }
+            }
         }
     }
 }

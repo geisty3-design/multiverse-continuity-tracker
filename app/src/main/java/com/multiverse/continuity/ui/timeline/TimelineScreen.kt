@@ -9,9 +9,11 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,6 +33,8 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Layers
@@ -38,12 +42,16 @@ import androidx.compose.material.icons.filled.MovieFilter
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.UnfoldLess
+import androidx.compose.material.icons.filled.UnfoldMore
+import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -57,9 +65,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -75,9 +85,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.multiverse.continuity.core.model.EarthId
+import com.multiverse.continuity.core.model.MarvelOrganization
 import com.multiverse.continuity.core.model.TimelineViewMode
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
 import com.multiverse.continuity.ui.theme.badgeColor
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -86,26 +98,57 @@ fun TimelineScreen(
     showSearchBar: Boolean,
     onSelectViewMode: (TimelineViewMode) -> Unit,
     onSelectFilterMode: (QuickFilterMode) -> Unit,
+    onToggleSectionedByOrganization: (Boolean) -> Unit,
+    onSelectOrganization: (MarvelOrganization?) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onToggleExpandedLegacyLayer: (Boolean) -> Unit,
     onPullToRefresh: () -> Unit,
     onDismissBanner: () -> Unit,
-    onNavigateToSettings: () -> Unit,
     onOpenWatchLog: (TimelineEntryRelation) -> Unit,
     onToggleWatched: (String, Boolean) -> Unit,
     onIncrementEpisode: (String) -> Unit,
     onConfirmAutoPlacement: (String) -> Unit,
     onCommitReorder: (Int, Int) -> Unit
 ) {
+    val expandedOrgs = remember {
+        mutableStateMapOf<MarvelOrganization, Boolean>().apply {
+            MarvelOrganization.entries.forEach { org ->
+                put(org, org == state.upNextOrganization)
+            }
+        }
+    }
+    val expandedEarths = remember {
+        mutableStateMapOf<EarthId, Boolean>().apply {
+            EarthId.entries.forEach { earth ->
+                put(earth, earth == EarthId.EARTH_616)
+            }
+        }
+    }
+
+    // Auto-expand when user explicitly selects a single organization or enters a search query
+    LaunchedEffect(state.selectedOrganization, state.searchQuery) {
+        if (state.selectedOrganization != null) {
+            expandedOrgs[state.selectedOrganization] = true
+        } else if (state.searchQuery.isNotBlank()) {
+            MarvelOrganization.entries.forEach { expandedOrgs[it] = true }
+            EarthId.entries.forEach { expandedEarths[it] = true }
+        }
+    }
+
+    val isEarthMode = state.viewMode == TimelineViewMode.BY_EARTH
+    val isSectionedMode = !isEarthMode && state.sectionedByOrganization
+
+    val anyOrgExpanded = state.groupedByOrganization.keys.any { expandedOrgs[it] == true }
+    val anyEarthExpanded = state.groupedByEarth.keys.any { expandedEarths[it] == true }
+
     Column(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Top Segmented View Switcher:
-            // "Narrative Multiverse", "Strict In-Universe Year", "Release Order", and "By Earth"
+            // 1. Top Segmented View Switcher
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 val modes = TimelineViewMode.entries
                 modes.forEachIndexed { index, mode ->
@@ -129,17 +172,11 @@ fun TimelineScreen(
                 }
             }
 
-            Text(
-                text = "${state.viewMode.fullTitle}: ${state.viewMode.description}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
             if (showSearchBar) {
                 OutlinedTextField(
                     value = state.searchQuery,
                     onValueChange = onSearchQueryChange,
-                    placeholder = { Text("Filter by title, Saga, Earth, studio, tag, or notes...") },
+                    placeholder = { Text("Filter by title, organization, Saga, Earth, or notes...") },
                     singleLine = true,
                     trailingIcon = {
                         if (state.searchQuery.isNotEmpty()) {
@@ -152,12 +189,124 @@ fun TimelineScreen(
                 )
             }
 
+            // 2. Organization Quick-Jump & Isolation Strip
+            if (state.organizationSummaries.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = state.selectedOrganization == null,
+                        onClick = { onSelectOrganization(null) },
+                        label = {
+                            Text(
+                                text = "All Orgs (${state.totalCatalogCount})",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    )
+                    state.organizationSummaries.forEach { summary ->
+                        val org = summary.organization
+                        val accent = org.badgeColor()
+                        val isSelected = state.selectedOrganization == org
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { onSelectOrganization(org) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = accent.copy(alpha = 0.22f),
+                                selectedLabelColor = accent
+                            ),
+                            label = {
+                                Text(
+                                    text = "${org.shortBadge} (${summary.watchedCount}/${summary.totalCount})",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isSelected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+
+            // 3. Layout & Filter Controls Row (Sectioned by Org toggle + Expand/Collapse All + Quick Filters)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                if (!isEarthMode) {
+                    FilterChip(
+                        selected = state.sectionedByOrganization,
+                        onClick = { onToggleSectionedByOrganization(!state.sectionedByOrganization) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.ViewAgenda,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = if (state.sectionedByOrganization) {
+                                    "Org Sections: ON"
+                                } else {
+                                    "Unified Stream"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    )
+                }
+
+                if (isSectionedMode && state.groupedByOrganization.size > 1) {
+                    AssistChip(
+                        onClick = {
+                            val nextState = !anyOrgExpanded
+                            MarvelOrganization.entries.forEach { expandedOrgs[it] = nextState }
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (anyOrgExpanded) Icons.Default.UnfoldLess else Icons.Default.UnfoldMore,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = if (anyOrgExpanded) "Collapse All" else "Expand All",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    )
+                } else if (isEarthMode && state.groupedByEarth.size > 1) {
+                    AssistChip(
+                        onClick = {
+                            val nextState = !anyEarthExpanded
+                            EarthId.entries.forEach { expandedEarths[it] = nextState }
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (anyEarthExpanded) Icons.Default.UnfoldLess else Icons.Default.UnfoldMore,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = if (anyEarthExpanded) "Collapse All" else "Expand All",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    )
+                }
+
                 QuickFilterMode.entries.forEach { filter ->
                     FilterChip(
                         selected = state.filterMode == filter,
@@ -190,33 +339,6 @@ fun TimelineScreen(
                         )
                     }
                 )
-            }
-
-            state.availableAppUpdateTag?.let { newTag ->
-                Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "App update $newTag is available on GitHub Releases",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(onClick = onNavigateToSettings) {
-                            Text("Update", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
             }
 
             state.statusBannerMessage?.let { banner ->
@@ -258,16 +380,32 @@ fun TimelineScreen(
             onRefresh = onPullToRefresh,
             modifier = Modifier.fillMaxSize()
         ) {
-            if (state.viewMode == TimelineViewMode.BY_EARTH) {
-                ByEarthGroupedList(
+            when {
+                isEarthMode -> ByEarthGroupedList(
                     groupedEntries = state.groupedByEarth,
+                    expandedEarths = expandedEarths,
+                    onToggleEarthExpanded = { earth ->
+                        expandedEarths[earth] = !(expandedEarths[earth] ?: false)
+                    },
                     onCardClick = onOpenWatchLog,
                     onToggleWatched = onToggleWatched,
                     onIncrementEpisode = onIncrementEpisode,
                     onConfirmAutoPlacement = onConfirmAutoPlacement
                 )
-            } else {
-                ReorderableTimelineLazyList(
+
+                isSectionedMode -> ByOrganizationSectionedList(
+                    groupedByOrganization = state.groupedByOrganization,
+                    expandedOrgs = expandedOrgs,
+                    onToggleOrgExpanded = { org ->
+                        expandedOrgs[org] = !(expandedOrgs[org] ?: false)
+                    },
+                    onCardClick = onOpenWatchLog,
+                    onToggleWatched = onToggleWatched,
+                    onIncrementEpisode = onIncrementEpisode,
+                    onConfirmAutoPlacement = onConfirmAutoPlacement
+                )
+
+                else -> ReorderableTimelineLazyList(
                     entries = state.orderedEntries,
                     isDragEnabled = state.isDragReorderSupported,
                     onCommitReorder = onCommitReorder,
@@ -275,6 +413,171 @@ fun TimelineScreen(
                     onToggleWatched = onToggleWatched,
                     onIncrementEpisode = onIncrementEpisode,
                     onConfirmAutoPlacement = onConfirmAutoPlacement
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ByOrganizationSectionedList(
+    groupedByOrganization: Map<MarvelOrganization, List<TimelineEntryRelation>>,
+    expandedOrgs: Map<MarvelOrganization, Boolean>,
+    onToggleOrgExpanded: (MarvelOrganization) -> Unit,
+    onCardClick: (TimelineEntryRelation) -> Unit,
+    onToggleWatched: (String, Boolean) -> Unit,
+    onIncrementEpisode: (String) -> Unit,
+    onConfirmAutoPlacement: (String) -> Unit
+) {
+    LazyColumn(
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        groupedByOrganization.forEach { (org, orgItems) ->
+            val isExpanded = expandedOrgs[org] ?: false
+            val watchedCount = orgItems.count { it.isWatched }
+            val totalCount = orgItems.size
+            val accent = org.badgeColor()
+
+            item(key = "org_section_${org.name}") {
+                CollapsibleSectionHeaderCard(
+                    title = org.displayName,
+                    subtitle = org.subtitle,
+                    watchedCount = watchedCount,
+                    totalCount = totalCount,
+                    accentColor = accent,
+                    isExpanded = isExpanded,
+                    onClick = { onToggleOrgExpanded(org) }
+                )
+            }
+
+            if (isExpanded) {
+                itemsIndexed(
+                    items = orgItems,
+                    key = { _, entry -> "org_item_${entry.catalog.tmdbId}" }
+                ) { idx, entry ->
+                    TimelineEntryCard(
+                        positionNumber = idx + 1,
+                        entry = entry,
+                        showOrganizationBadge = false,
+                        isDragEnabled = false,
+                        isHighlightedDropTarget = false,
+                        onCardClick = { onCardClick(entry) },
+                        onToggleWatched = { onToggleWatched(entry.catalog.tmdbId, !entry.isWatched) },
+                        onIncrementEpisode = { onIncrementEpisode(entry.catalog.tmdbId) },
+                        onConfirmAutoPlacement = { onConfirmAutoPlacement(entry.catalog.tmdbId) },
+                        onStepMoveUp = null,
+                        onStepMoveDown = null,
+                        dragHandleModifier = Modifier,
+                        modifier = Modifier.padding(start = 6.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CollapsibleSectionHeaderCard(
+    title: String,
+    subtitle: String,
+    watchedCount: Int,
+    totalCount: Int,
+    accentColor: Color,
+    isExpanded: Boolean,
+    onClick: () -> Unit
+) {
+    val progress = if (totalCount == 0) 0f else (watchedCount.toFloat() / totalCount.toFloat()).coerceIn(0f, 1f)
+    val pct = (progress * 100f).roundToInt()
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isExpanded) {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            } else {
+                MaterialTheme.colorScheme.surfaceContainer
+            }
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                width = if (isExpanded) 1.5.dp else 1.dp,
+                color = accentColor.copy(alpha = if (isExpanded) 0.55f else 0.25f),
+                shape = RoundedCornerShape(16.dp)
+            )
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(5.dp)
+                    .fillMaxHeight()
+                    .background(accentColor)
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = accentColor
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            color = accentColor.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = "$watchedCount/$totalCount • $pct%",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = accentColor,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = if (isExpanded) "Collapse section" else "Expand section",
+                            tint = accentColor
+                        )
+                    }
+                }
+
+                LinearProgressIndicator(
+                    progress = { progress },
+                    color = accentColor,
+                    trackColor = accentColor.copy(alpha = 0.15f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
                 )
             }
         }
@@ -298,8 +601,8 @@ private fun ReorderableTimelineLazyList(
 
     LazyColumn(
         state = listState,
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
         itemsIndexed(
@@ -308,147 +611,160 @@ private fun ReorderableTimelineLazyList(
         ) { index, entry ->
             val isBeingDragged = index == draggedIndex
             val isDropTarget = draggedIndex != -1 && index == targetIndex && index != draggedIndex
+            val currentOrg = MarvelOrganization.fromCatalog(entry.catalog)
+            val prevOrg = entries.getOrNull(index - 1)?.let { MarvelOrganization.fromCatalog(it.catalog) }
+            val showOrgTransitionDivider = !isDragEnabled && currentOrg != prevOrg
 
-            Box(
-                modifier = Modifier
-                    .zIndex(if (isBeingDragged) 10f else 0f)
-                    .graphicsLayer {
-                        translationY = if (isBeingDragged) draggedOffsetY else 0f
-                        scaleX = if (isBeingDragged) 1.02f else 1f
-                        scaleY = if (isBeingDragged) 1.02f else 1f
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (showOrgTransitionDivider) {
+                    val orgColor = currentOrg.badgeColor()
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(top = if (index > 0) 6.dp else 0.dp, start = 4.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(orgColor)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = currentOrg.displayName.uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = orgColor
+                        )
                     }
-            ) {
-                TimelineEntryCard(
-                    positionNumber = index + 1,
-                    entry = entry,
-                    isDragEnabled = isDragEnabled,
-                    isHighlightedDropTarget = isDropTarget,
-                    onCardClick = { onCardClick(entry) },
-                    onToggleWatched = { onToggleWatched(entry.catalog.tmdbId, !entry.isWatched) },
-                    onIncrementEpisode = { onIncrementEpisode(entry.catalog.tmdbId) },
-                    onConfirmAutoPlacement = { onConfirmAutoPlacement(entry.catalog.tmdbId) },
-                    onStepMoveUp = if (isDragEnabled && index > 0) {
-                        { onCommitReorder(index, index - 1) }
-                    } else null,
-                    onStepMoveDown = if (isDragEnabled && index < entries.lastIndex) {
-                        { onCommitReorder(index, index + 1) }
-                    } else null,
-                    dragHandleModifier = if (isDragEnabled) {
-                        Modifier.pointerInput(entries.size, index) {
-                            detectDragGesturesAfterLongPress(
-                                onDragStart = {
-                                    draggedIndex = index
-                                    targetIndex = index
-                                    draggedOffsetY = 0f
-                                },
-                                onDragCancel = {
-                                    draggedIndex = -1
-                                    targetIndex = -1
-                                    draggedOffsetY = 0f
-                                },
-                                onDragEnd = {
-                                    val from = draggedIndex
-                                    val to = targetIndex
-                                    draggedIndex = -1
-                                    targetIndex = -1
-                                    draggedOffsetY = 0f
-                                    if (from != -1 && to != -1 && from != to) {
-                                        onCommitReorder(from, to)
-                                    }
-                                },
-                                onDrag = { change, dragAmount ->
-                                    change.consume()
-                                    draggedOffsetY += dragAmount.y
-                                    val visibleItems = listState.layoutInfo.visibleItemsInfo
-                                    val currentInfo = visibleItems.firstOrNull { it.index == draggedIndex }
-                                    if (currentInfo != null) {
-                                        val draggedCenterY = currentInfo.offset +
-                                            (currentInfo.size / 2f) + draggedOffsetY
-                                        val hovered = visibleItems.firstOrNull { candidate ->
-                                            draggedCenterY >= candidate.offset &&
-                                                draggedCenterY <= (candidate.offset + candidate.size)
-                                        }
-                                        if (hovered != null) {
-                                            targetIndex = hovered.index.coerceIn(0, entries.lastIndex)
-                                        }
-                                    }
-                                }
-                            )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .zIndex(if (isBeingDragged) 10f else 0f)
+                        .graphicsLayer {
+                            translationY = if (isBeingDragged) draggedOffsetY else 0f
+                            scaleX = if (isBeingDragged) 1.02f else 1f
+                            scaleY = if (isBeingDragged) 1.02f else 1f
                         }
-                    } else Modifier
-                )
+                ) {
+                    TimelineEntryCard(
+                        positionNumber = index + 1,
+                        entry = entry,
+                        showOrganizationBadge = true,
+                        isDragEnabled = isDragEnabled,
+                        isHighlightedDropTarget = isDropTarget,
+                        onCardClick = { onCardClick(entry) },
+                        onToggleWatched = { onToggleWatched(entry.catalog.tmdbId, !entry.isWatched) },
+                        onIncrementEpisode = { onIncrementEpisode(entry.catalog.tmdbId) },
+                        onConfirmAutoPlacement = { onConfirmAutoPlacement(entry.catalog.tmdbId) },
+                        onStepMoveUp = if (isDragEnabled && index > 0) {
+                            { onCommitReorder(index, index - 1) }
+                        } else null,
+                        onStepMoveDown = if (isDragEnabled && index < entries.lastIndex) {
+                            { onCommitReorder(index, index + 1) }
+                        } else null,
+                        dragHandleModifier = if (isDragEnabled) {
+                            Modifier.pointerInput(entries.size, index) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = {
+                                        draggedIndex = index
+                                        targetIndex = index
+                                        draggedOffsetY = 0f
+                                    },
+                                    onDragCancel = {
+                                        draggedIndex = -1
+                                        targetIndex = -1
+                                        draggedOffsetY = 0f
+                                    },
+                                    onDragEnd = {
+                                        val from = draggedIndex
+                                        val to = targetIndex
+                                        draggedIndex = -1
+                                        targetIndex = -1
+                                        draggedOffsetY = 0f
+                                        if (from != -1 && to != -1 && from != to) {
+                                            onCommitReorder(from, to)
+                                        }
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        draggedOffsetY += dragAmount.y
+                                        val visibleItems = listState.layoutInfo.visibleItemsInfo
+                                        val currentInfo = visibleItems.firstOrNull { it.index == draggedIndex }
+                                        if (currentInfo != null) {
+                                            val draggedCenterY = currentInfo.offset +
+                                                (currentInfo.size / 2f) + draggedOffsetY
+                                            val hovered = visibleItems.firstOrNull { candidate ->
+                                                draggedCenterY >= candidate.offset &&
+                                                    draggedCenterY <= (candidate.offset + candidate.size)
+                                            }
+                                            if (hovered != null) {
+                                                targetIndex = hovered.index.coerceIn(0, entries.lastIndex)
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        } else Modifier
+                    )
+                }
             }
         }
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ByEarthGroupedList(
     groupedEntries: Map<EarthId, List<TimelineEntryRelation>>,
+    expandedEarths: Map<EarthId, Boolean>,
+    onToggleEarthExpanded: (EarthId) -> Unit,
     onCardClick: (TimelineEntryRelation) -> Unit,
     onToggleWatched: (String, Boolean) -> Unit,
     onIncrementEpisode: (String) -> Unit,
     onConfirmAutoPlacement: (String) -> Unit
 ) {
     LazyColumn(
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
         groupedEntries.forEach { (earth, earthItems) ->
-            stickyHeader(key = "header_${earth.name}") {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column {
-                            Text(
-                                text = earth.canonicalName,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = earth.badgeColor()
-                            )
-                            Text(
-                                text = earth.subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Text(
-                            text = "${earthItems.count { it.isWatched }}/${earthItems.size}",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = earth.badgeColor()
-                        )
-                    }
-                }
+            val isExpanded = expandedEarths[earth] ?: false
+            val watchedCount = earthItems.count { it.isWatched }
+
+            item(key = "header_${earth.name}") {
+                CollapsibleSectionHeaderCard(
+                    title = earth.canonicalName,
+                    subtitle = earth.subtitle,
+                    watchedCount = watchedCount,
+                    totalCount = earthItems.size,
+                    accentColor = earth.badgeColor(),
+                    isExpanded = isExpanded,
+                    onClick = { onToggleEarthExpanded(earth) }
+                )
             }
 
-            items(
-                items = earthItems,
-                key = { it.catalog.tmdbId }
-            ) { entry ->
-                TimelineEntryCard(
-                    positionNumber = null,
-                    entry = entry,
-                    isDragEnabled = false,
-                    isHighlightedDropTarget = false,
-                    onCardClick = { onCardClick(entry) },
-                    onToggleWatched = { onToggleWatched(entry.catalog.tmdbId, !entry.isWatched) },
-                    onIncrementEpisode = { onIncrementEpisode(entry.catalog.tmdbId) },
-                    onConfirmAutoPlacement = { onConfirmAutoPlacement(entry.catalog.tmdbId) },
-                    onStepMoveUp = null,
-                    onStepMoveDown = null,
-                    dragHandleModifier = Modifier
-                )
+            if (isExpanded) {
+                items(
+                    items = earthItems,
+                    key = { "earth_item_${it.catalog.tmdbId}" }
+                ) { entry ->
+                    TimelineEntryCard(
+                        positionNumber = null,
+                        entry = entry,
+                        showOrganizationBadge = true,
+                        isDragEnabled = false,
+                        isHighlightedDropTarget = false,
+                        onCardClick = { onCardClick(entry) },
+                        onToggleWatched = { onToggleWatched(entry.catalog.tmdbId, !entry.isWatched) },
+                        onIncrementEpisode = { onIncrementEpisode(entry.catalog.tmdbId) },
+                        onConfirmAutoPlacement = { onConfirmAutoPlacement(entry.catalog.tmdbId) },
+                        onStepMoveUp = null,
+                        onStepMoveDown = null,
+                        dragHandleModifier = Modifier,
+                        modifier = Modifier.padding(start = 6.dp)
+                    )
+                }
             }
         }
     }
@@ -458,6 +774,7 @@ private fun ByEarthGroupedList(
 private fun TimelineEntryCard(
     positionNumber: Int?,
     entry: TimelineEntryRelation,
+    showOrganizationBadge: Boolean,
     isDragEnabled: Boolean,
     isHighlightedDropTarget: Boolean,
     onCardClick: () -> Unit,
@@ -466,9 +783,13 @@ private fun TimelineEntryCard(
     onConfirmAutoPlacement: () -> Unit,
     onStepMoveUp: (() -> Unit)?,
     onStepMoveDown: (() -> Unit)?,
-    dragHandleModifier: Modifier
+    dragHandleModifier: Modifier,
+    modifier: Modifier = Modifier
 ) {
     val earthAccent = entry.catalog.earthId.badgeColor()
+    val org = MarvelOrganization.fromCatalog(entry.catalog)
+    val orgAccent = org.badgeColor()
+
     val borderMod = if (isHighlightedDropTarget) {
         Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp))
     } else if (entry.showNewAutoPlacedBadge) {
@@ -482,7 +803,7 @@ private fun TimelineEntryCard(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainer
         ),
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .then(borderMod)
             .clickable(onClick = onCardClick)
@@ -536,8 +857,8 @@ private fun TimelineEntryCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .width(68.dp)
-                        .height(100.dp)
+                        .width(64.dp)
+                        .height(94.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                     contentAlignment = Alignment.Center
@@ -563,7 +884,7 @@ private fun TimelineEntryCard(
 
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -577,8 +898,22 @@ private fun TimelineEntryCard(
                                 fontWeight = FontWeight.Bold
                             )
                         }
+                        if (showOrganizationBadge) {
+                            Surface(
+                                color = orgAccent.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = org.shortBadge,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = orgAccent,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
                         Surface(
-                            color = earthAccent.copy(alpha = 0.18f),
+                            color = earthAccent.copy(alpha = 0.16f),
                             shape = RoundedCornerShape(6.dp)
                         ) {
                             Text(
@@ -594,7 +929,7 @@ private fun TimelineEntryCard(
                             shape = RoundedCornerShape(6.dp)
                         ) {
                             Text(
-                                text = "Year ${entry.catalog.inUniverseYearStart}",
+                                text = "${entry.catalog.inUniverseYearStart}",
                                 style = MaterialTheme.typography.labelSmall,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
@@ -617,19 +952,17 @@ private fun TimelineEntryCard(
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    Text(
-                        text = "${entry.catalog.mediaType.displayLabel} • ${entry.catalog.releaseDate ?: "TBA"} • ${entry.catalog.sagaName}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    // Episode-level progress bar or Post-Credits Stinger pill
+                    // Compact single metadata line
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        Text(
+                            text = "${entry.catalog.mediaType.displayLabel} • ${entry.catalog.releaseDate?.take(4) ?: "TBA"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
                         if (entry.isTvMultiEpisode) {
                             Surface(
                                 color = MaterialTheme.colorScheme.secondaryContainer,
@@ -674,7 +1007,7 @@ private fun TimelineEntryCard(
                                     )
                                     Spacer(modifier = Modifier.width(3.dp))
                                     Text(
-                                        text = "${entry.catalog.postCreditsCount} Stinger${if (entry.catalog.postCreditsCount == 1) "" else "s"}",
+                                        text = "${entry.catalog.postCreditsCount}",
                                         style = MaterialTheme.typography.labelSmall
                                     )
                                 }
@@ -696,18 +1029,17 @@ private fun TimelineEntryCard(
                         Text(
                             text = entry.catalog.placementReasoning,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                            maxLines = 2,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
 
                     entry.watchState?.let { ws ->
-                        if (ws.personalRating != null || ws.watchedWithTags.isNotEmpty() || ws.continuityNotes.isNotBlank()) {
+                        if (ws.personalRating != null || ws.watchedWithTags.isNotEmpty()) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.padding(top = 2.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 ws.personalRating?.let { rating ->
                                     AssistChip(
