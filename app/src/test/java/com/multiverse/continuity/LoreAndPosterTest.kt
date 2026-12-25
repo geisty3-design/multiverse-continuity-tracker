@@ -250,14 +250,34 @@ class LoreAndPosterTest {
 
     @Test
     fun `McuHistoricalEra and MultiverseRepository parseEpisodeBounds map years and split episode blocks accurately`() {
-        val era = com.multiverse.continuity.core.model.McuHistoricalEra
-        assertEquals(era.ORIGINS_WWII, era.fromYear(1943))
-        assertEquals(era.COLD_WAR_90S, era.fromYear(1995))
-        assertEquals(era.LEGACY_2000S, era.fromYear(2004))
-        assertEquals(era.AVENGERS_DAWN, era.fromYear(2012))
-        assertEquals(era.CIVIL_WAR_PRE_SNAP, era.fromYear(2018))
-        assertEquals(era.BLIP_AFTERMATH, era.fromYear(2023))
-        assertEquals(era.DOOMSDAY_HORIZON, era.fromYear(2028))
+        assertEquals(
+            com.multiverse.continuity.core.model.McuHistoricalEra.ORIGINS_WWII,
+            com.multiverse.continuity.core.model.McuHistoricalEra.fromYear(1943)
+        )
+        assertEquals(
+            com.multiverse.continuity.core.model.McuHistoricalEra.COLD_WAR_90S,
+            com.multiverse.continuity.core.model.McuHistoricalEra.fromYear(1995)
+        )
+        assertEquals(
+            com.multiverse.continuity.core.model.McuHistoricalEra.LEGACY_2000S,
+            com.multiverse.continuity.core.model.McuHistoricalEra.fromYear(2004)
+        )
+        assertEquals(
+            com.multiverse.continuity.core.model.McuHistoricalEra.AVENGERS_DAWN,
+            com.multiverse.continuity.core.model.McuHistoricalEra.fromYear(2012)
+        )
+        assertEquals(
+            com.multiverse.continuity.core.model.McuHistoricalEra.CIVIL_WAR_PRE_SNAP,
+            com.multiverse.continuity.core.model.McuHistoricalEra.fromYear(2018)
+        )
+        assertEquals(
+            com.multiverse.continuity.core.model.McuHistoricalEra.BLIP_AFTERMATH,
+            com.multiverse.continuity.core.model.McuHistoricalEra.fromYear(2023)
+        )
+        assertEquals(
+            com.multiverse.continuity.core.model.McuHistoricalEra.DOOMSDAY_HORIZON,
+            com.multiverse.continuity.core.model.McuHistoricalEra.fromYear(2028)
+        )
 
         fun block(id: String, totalEps: Int) = MediaCatalogEntity(
             tmdbId = id,
