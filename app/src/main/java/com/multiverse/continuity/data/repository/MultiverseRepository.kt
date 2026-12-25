@@ -35,6 +35,7 @@ class MultiverseRepository(
     private val mediaCatalogDao: MediaCatalogDao,
     private val userWatchStateDao: UserWatchStateDao,
     private val customWatchlistDao: com.multiverse.continuity.data.local.dao.CustomWatchlistDao,
+    private val episodeDetailDao: com.multiverse.continuity.data.local.dao.EpisodeDetailDao? = null,
     private val seedCatalogLoader: SeedCatalogLoader,
     private val settingsDataStore: AppSettingsDataStore,
     private val tmdbApiService: TmdbApiService,
@@ -56,6 +57,126 @@ class MultiverseRepository(
 
     suspend fun deleteCustomWatchlist(listId: String) {
         customWatchlistDao.deleteWatchlist(listId)
+    }
+
+    suspend fun loadEpisodesForCatalogBlock(
+        entry: MediaCatalogEntity
+    ): List<com.multiverse.continuity.data.local.entity.EpisodeDetailEntity> = withContext(Dispatchers.IO) {
+        if (entry.mediaType != MediaType.TV) return@withContext emptyList()
+        val bounds = parseEpisodeBounds(entry)
+        val seriesId = entry.parentSeriesTmdbId ?: entry.rawTmdbNumericId ?: 0
+        val seasonNum = entry.seasonNumber ?: 1
+
+        // 1. Check Room cache first
+        var cached = episodeDetailDao?.takeIf { seriesId > 0 }
+            ?.getSeasonEpisodes(seriesId, seasonNum)
+            .orEmpty()
+
+        // 2. Fetch live TMDB episode titles & air dates if token is configured and block isn't cached yet
+        val rawToken = settingsDataStore.getSnapshot().tmdbReadAccessToken.trim()
+        val coversBounds = bounds.all { epNum -> cached.any { it.episodeNumber == epNum } }
+        if (!coversBounds && rawToken.isNotBlank() && seriesId > 0) {
+            val bearer = if (rawToken.startsWith("Bearer ", ignoreCase = true)) rawToken else "Bearer $rawToken"
+            val tmdbSeason = runCatching {
+                tmdbApiService.getTvSeasonDetails(
+                    bearerAuth = bearer,
+                    seriesId = seriesId,
+                    seasonNumber = seasonNum
+                )
+            }.getOrNull()
+            if (tmdbSeason != null && tmdbSeason.episodes.isNotEmpty()) {
+                val perEpDefaultRuntime = (entry.runtimeMinutes / entry.totalEpisodes.coerceAtLeast(1)).coerceAtLeast(20)
+                val entities = tmdbSeason.episodes.map { dto ->
+                    com.multiverse.continuity.data.local.entity.EpisodeDetailEntity(
+                        episodeKey = "tv:$seriesId:s$seasonNum:e${dto.episodeNumber}",
+                        seriesTmdbId = seriesId,
+                        seasonNumber = seasonNum,
+                        episodeNumber = dto.episodeNumber,
+                        title = dto.name.ifBlank {
+                            landmarkEpisodeTitle(seriesId, seasonNum, dto.episodeNumber) ?: "Episode ${dto.episodeNumber}"
+                        },
+                        airDate = dto.airDate,
+                        runtimeMinutes = dto.runtime?.takeIf { it > 0 } ?: perEpDefaultRuntime,
+                        overview = dto.overview
+                    )
+                }
+                episodeDetailDao?.upsertAll(entities)
+                cached = entities
+            }
+        }
+
+        val cachedByNum = cached.associateBy { it.episodeNumber }
+        val fallbackRuntime = (entry.runtimeMinutes / entry.totalEpisodes.coerceAtLeast(1)).coerceAtLeast(20)
+
+        bounds.map { epNum ->
+            cachedByNum[epNum] ?: com.multiverse.continuity.data.local.entity.EpisodeDetailEntity(
+                episodeKey = "tv:$seriesId:s$seasonNum:e$epNum",
+                seriesTmdbId = seriesId,
+                seasonNumber = seasonNum,
+                episodeNumber = epNum,
+                title = landmarkEpisodeTitle(seriesId, seasonNum, epNum) ?: "Episode $epNum",
+                airDate = entry.releaseDate,
+                runtimeMinutes = fallbackRuntime,
+                overview = ""
+            )
+        }
+    }
+
+    companion object {
+        private val EPISODE_SUFFIX_REGEX = Regex(""":e(\d+)(?:-(\d+))?$""")
+
+        fun parseEpisodeBounds(entry: MediaCatalogEntity): IntRange {
+            val match = EPISODE_SUFFIX_REGEX.find(entry.tmdbId)
+            if (match != null) {
+                val start = match.groupValues[1].toIntOrNull() ?: 1
+                val end = match.groupValues.getOrNull(2)?.takeIf { it.isNotBlank() }?.toIntOrNull() ?: start
+                if (end >= start) return start..end
+            }
+            val total = entry.totalEpisodes.coerceAtLeast(1)
+            return 1..total
+        }
+
+        private fun landmarkEpisodeTitle(seriesId: Int, seasonNum: Int, epNum: Int): String? =
+            when ("$seriesId:$seasonNum:$epNum") {
+                "1403:1:1" -> "Pilot (Centipede Project)"
+                "1403:1:7" -> "The Hub (Pause After -> Thor: The Dark World)"
+                "1403:1:8" -> "The Well (Greenwich Battle Cleanup)"
+                "1403:1:16" -> "End of the Beginning (Pause After -> The Winter Soldier)"
+                "1403:1:17" -> "Turn, Turn, Turn (HYDRA Uprising)"
+                "1403:2:19" -> "The Dirty Half Dozen (Theta Protocol -> Age of Ultron)"
+                "1403:2:20" -> "Scars (Sokovia Fallout)"
+                "1403:3:19" -> "Failed Experiments (Pause After -> Civil War)"
+                "1403:3:20" -> "Emancipation (Sokovia Accords Fallout)"
+                "1403:4:1" -> "The Ghost (Ghost Rider Debut)"
+                "1403:4:8" -> "The Laws of Inferno Dynamics (Pause After -> Slingshot)"
+                "1403:4:9" -> "Broken Promises (LMD Pod Begins)"
+                "1403:4:15" -> "Self Control"
+                "1403:4:16" -> "What If... (Agents of HYDRA Framework)"
+                "1403:5:18" -> "All Roads Lead... (Pause After -> Ant-Man & the Wasp)"
+                "1403:5:19" -> "Option Two (Thanos's Forces Attack NYC)"
+                "1403:5:22" -> "The End (Simultaneous Pre-Snap Finale)"
+                "1403:7:1" -> "The New Deal (1931 New York)"
+                "1403:7:3" -> "Alien Commies from the Future! (1955 Agent Sousa)"
+                "1403:7:4" -> "Out of the Past (Daniel Sousa Joins Zephyr)"
+                "1403:7:9" -> "As I Have Always Been (Time Loop)"
+                "1403:7:13" -> "What We're Fighting For (Quantum Return)"
+                "61889:2:4" -> "Penny and Dime (Punisher Arc Climax)"
+                "61889:2:13" -> "A Cold Day in Hell's Kitchen (Claire Quits Metro-General)"
+                "62126:1:7" -> "Manifest (Claire Arrives in Harlem)"
+                "62126:2:10" -> "The Main Ingredient (Danny Rand / Iron Fist Team-Up)"
+                "67466:3:8" -> "Devil's Torture Chamber (Cloak & Dagger Crossover Pt. 1)"
+                "67466:3:9" -> "Left Your Eyeballs (Cloak & Dagger Crossover Pt. 2)"
+                "84958:1:6" -> "For All Time. Always. (Sacred Timeline Branches)"
+                "84958:2:6" -> "Glorious Purpose (Loki's Yggdrasil Throne)"
+                "85271:1:9" -> "The Series Finale (Scarlet Witch & Darkhold)"
+                "88329:1:5" -> "Ronin (Kingpin Reveal & New Statue of Liberty)"
+                "92782:1:6" -> "No Normal (Carol Danvers Post-Credits Swap -> The Marvels)"
+                "138502:1:5" -> "Remember It (Genosha)"
+                "138502:1:10" -> "Tolerance Is Extinction — Part 3"
+                "888:1:17" -> "Neogenic Nightmare Ch. 4: The Mutant Agenda (X-Men Crossover)"
+                "888:1:18" -> "Neogenic Nightmare Ch. 5: Mutants' Revenge (Wolverine & Beast)"
+                else -> null
+            }
     }
 
     suspend fun fetchUsStreamingProviders(entry: MediaCatalogEntity): List<String> = withContext(Dispatchers.IO) {

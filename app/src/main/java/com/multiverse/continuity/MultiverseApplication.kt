@@ -90,6 +90,7 @@ class AppContainer(
         mediaCatalogDao = database.mediaCatalogDao(),
         userWatchStateDao = database.userWatchStateDao(),
         customWatchlistDao = database.customWatchlistDao(),
+        episodeDetailDao = database.episodeDetailDao(),
         seedCatalogLoader = seedCatalogLoader,
         settingsDataStore = settingsDataStore,
         tmdbApiService = tmdbApiService,

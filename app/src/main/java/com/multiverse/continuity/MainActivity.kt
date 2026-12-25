@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Theaters
 import androidx.compose.material.icons.filled.ViewTimeline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -54,6 +55,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -81,6 +83,7 @@ import com.multiverse.continuity.ui.theme.MultiverseContinuityTheme
 import com.multiverse.continuity.ui.timeline.TimelineScreen
 import com.multiverse.continuity.ui.timeline.TimelineViewModel
 import com.multiverse.continuity.ui.timeline.WatchLogBottomSheet
+import com.multiverse.continuity.wear.WearSyncBridge
 import com.multiverse.continuity.widget.MultiverseUpNextWidgetProvider
 
 private enum class MainTab(
@@ -150,6 +153,8 @@ private fun MultiverseAppShell(
     val state by timelineViewModel.uiState.collectAsStateWithLifecycle()
     val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
     val customWatchlists by timelineViewModel.customWatchlists.collectAsStateWithLifecycle()
+    val theaterSession by WearSyncBridge.theaterSessionFlow.collectAsStateWithLifecycle()
+    val coroutineScope = rememberCoroutineScope()
 
     var currentTab by rememberSaveable { mutableStateOf(MainTab.TIMELINE) }
     var showSettingsScreen by rememberSaveable { mutableStateOf(false) }
@@ -352,6 +357,68 @@ private fun MultiverseAppShell(
                     }
                 }
 
+                theaterSession?.let { session ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Theaters,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    Text(
+                                        text = "${session.title} • Ends ~${session.formattedFinishClock()}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = session.spoilerFreeSeatGuidance,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            TextButton(
+                                onClick = {
+                                    timelineViewModel.toggleWatched(session.tmdbId, true)
+                                    WearSyncBridge.clearTheaterSession(appContext, coroutineScope)
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "Done ✓",
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                                )
+                            }
+                        }
+                    }
+                }
+
                 Box(modifier = Modifier.fillMaxSize()) {
                     when (currentTab) {
                         MainTab.TIMELINE -> TimelineScreen(
@@ -361,6 +428,7 @@ private fun MultiverseAppShell(
                             onSelectFilterMode = timelineViewModel::setFilterMode,
                             onToggleSectionedByOrganization = timelineViewModel::setSectionedByOrganization,
                             onSelectOrganization = timelineViewModel::setSelectedOrganization,
+                            onSelectEra = timelineViewModel::setSelectedEra,
                             onSearchQueryChange = timelineViewModel::setSearchQuery,
                             onToggleExpandedLegacyLayer = { enabled ->
                                 timelineViewModel.setIncludeExpandedLegacyLayer(enabled)
@@ -529,7 +597,8 @@ private fun MultiverseAppShell(
                 prepTargetOverrideId = targetId
                 currentTab = MainTab.PREP
             },
-            loadStreamingProviders = timelineViewModel::loadStreamingProviders
+            loadStreamingProviders = timelineViewModel::loadStreamingProviders,
+            loadBlockEpisodes = timelineViewModel::loadBlockEpisodes
         )
     }
 }

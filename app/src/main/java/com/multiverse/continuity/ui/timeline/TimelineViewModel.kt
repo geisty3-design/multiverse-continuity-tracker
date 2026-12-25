@@ -5,8 +5,10 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.multiverse.continuity.core.model.EarthId
 import com.multiverse.continuity.core.model.MarvelOrganization
+import com.multiverse.continuity.core.model.McuHistoricalEra
 import com.multiverse.continuity.core.model.TimelineViewMode
 import com.multiverse.continuity.data.local.entity.CustomWatchlistEntity
+import com.multiverse.continuity.data.local.entity.EpisodeDetailEntity
 import com.multiverse.continuity.data.local.entity.MediaCatalogEntity
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
 import com.multiverse.continuity.data.local.entity.UserWatchStateEntity
@@ -38,6 +40,7 @@ data class TimelineUiState(
     val filterMode: QuickFilterMode = QuickFilterMode.ALL,
     val sectionedByOrganization: Boolean = true,
     val selectedOrganization: MarvelOrganization? = null,
+    val selectedEra: McuHistoricalEra? = null,
     val searchQuery: String = "",
     val includeExpandedLegacyLayer: Boolean = true,
     val isRefreshing: Boolean = false,
@@ -55,6 +58,7 @@ data class TimelineUiState(
     val isDragReorderSupported: Boolean
         get() = !sectionedByOrganization &&
             selectedOrganization == null &&
+            selectedEra == null &&
             viewMode == TimelineViewMode.NARRATIVE_MULTIVERSE &&
             filterMode == QuickFilterMode.ALL &&
             searchQuery.isBlank()
@@ -69,6 +73,7 @@ class TimelineViewModel(
     private val selectedFilterMode = MutableStateFlow(QuickFilterMode.ALL)
     private val sectionedByOrganization = MutableStateFlow(true)
     private val selectedOrganization = MutableStateFlow<MarvelOrganization?>(null)
+    private val selectedEra = MutableStateFlow<McuHistoricalEra?>(null)
     private val searchQuery = MutableStateFlow("")
     private val isRefreshing = MutableStateFlow(false)
     private val statusBanner = MutableStateFlow<String?>(null)
@@ -77,23 +82,25 @@ class TimelineViewModel(
         val filter: QuickFilterMode,
         val sectioned: Boolean,
         val orgFilter: MarvelOrganization?,
+        val eraFilter: McuHistoricalEra?,
         val query: String,
         val refreshing: Boolean,
         val banner: String?
     )
 
     private val controlsFlow = combine(
-        combine(selectedFilterMode, sectionedByOrganization, selectedOrganization) { f, s, o ->
-            Triple(f, s, o)
+        combine(selectedFilterMode, sectionedByOrganization, selectedOrganization, selectedEra) { f, s, o, e ->
+            listOf(f, s, o, e)
         },
         combine(searchQuery, isRefreshing, statusBanner) { q, r, b ->
             Triple(q, r, b)
         }
-    ) { (f, s, o), (q, r, b) ->
+    ) { left, (q, r, b) ->
         FilterControls(
-            filter = f,
-            sectioned = s,
-            orgFilter = o,
+            filter = left[0] as QuickFilterMode,
+            sectioned = left[1] as Boolean,
+            orgFilter = left[2] as MarvelOrganization?,
+            eraFilter = left[3] as McuHistoricalEra?,
             query = q,
             refreshing = r,
             banner = b
@@ -135,6 +142,7 @@ class TimelineViewModel(
         val filtered = layerFiltered.filter { entry ->
             val entryOrg = MarvelOrganization.fromCatalog(entry.catalog)
             val matchesOrg = ctrl.orgFilter == null || entryOrg == ctrl.orgFilter
+            val matchesEra = ctrl.eraFilter == null || ctrl.eraFilter.containsYear(entry.catalog.inUniverseYearStart)
             val matchesFilter = when (ctrl.filter) {
                 QuickFilterMode.ALL -> true
                 QuickFilterMode.UNWATCHED -> !entry.isWatched
@@ -158,7 +166,7 @@ class TimelineViewModel(
                     entry.watchState?.continuityNotes?.contains(q, ignoreCase = true) == true ||
                     entry.watchState?.watchedWithTags?.any { it.contains(q, ignoreCase = true) } == true
             }
-            matchesOrg && matchesFilter && matchesSearch
+            matchesOrg && matchesEra && matchesFilter && matchesSearch
         }
 
         val ordered = sortEntriesForMode(filtered, mode)
@@ -178,6 +186,7 @@ class TimelineViewModel(
             filterMode = ctrl.filter,
             sectionedByOrganization = ctrl.sectioned,
             selectedOrganization = ctrl.orgFilter,
+            selectedEra = ctrl.eraFilter,
             searchQuery = ctrl.query,
             includeExpandedLegacyLayer = settings.includeExpandedLegacyLayer,
             isRefreshing = ctrl.refreshing,
@@ -215,6 +224,14 @@ class TimelineViewModel(
             null
         } else {
             organization
+        }
+    }
+
+    fun setSelectedEra(era: McuHistoricalEra?) {
+        selectedEra.value = if (selectedEra.value == era) {
+            null
+        } else {
+            era
         }
     }
 
@@ -293,6 +310,10 @@ class TimelineViewModel(
     suspend fun loadStreamingProviders(
         catalog: MediaCatalogEntity
     ): List<String> = repository.fetchUsStreamingProviders(catalog)
+
+    suspend fun loadBlockEpisodes(
+        catalog: MediaCatalogEntity
+    ): List<EpisodeDetailEntity> = repository.loadEpisodesForCatalogBlock(catalog)
 
     fun resetCustomPin(tmdbId: String) {
         viewModelScope.launch {

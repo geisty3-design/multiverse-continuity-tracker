@@ -44,6 +44,22 @@
             </intent-filter>
         </service>
 
+        <!-- Pixel Watch 4 Swipeable Carousel Tile: Multiverse %, Up Next & Theater Stinger Mode -->
+        <service
+            android:name=".MultiverseWatchTileService"
+            android:description="@string/tile_description"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_round"
+            android:label="@string/tile_label"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data
+                android:name="androidx.wear.tiles.PREVIEW"
+                android:resource="@mipmap/ic_launcher_round" />
+        </service>
+
         <!-- Pixel Watch 4 Watch-Face Complication: Multiverse % & Up Next -->
         <service
             android:name=".MultiverseWatchComplicationService"

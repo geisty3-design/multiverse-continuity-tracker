@@ -17,22 +17,29 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -45,6 +52,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.multiverse.continuity.core.model.EarthId
 import com.multiverse.continuity.core.model.MarvelOrganization
@@ -52,7 +60,25 @@ import com.multiverse.continuity.core.model.MediaType
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
 import com.multiverse.continuity.ui.theme.badgeColor
 import kotlinx.coroutines.launch
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
+
+private enum class StatsSubView(val label: String) {
+    ANALYTICS("Analytics"),
+    DIARY("Watch Diary")
+}
+
+private data class DiarySessionItem(
+    val dateIso: String,
+    val monthKey: String,
+    val title: String,
+    val episodeRangeLabel: String,
+    val earthLabel: String,
+    val isRewatch: Boolean,
+    val personalRating: Float?,
+    val tags: List<String>
+)
 
 private data class BreakdownRow(
     val title: String,
@@ -63,17 +89,21 @@ private data class BreakdownRow(
     val accent: Color
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StatsDashboardScreen(
     activeEntries: List<TimelineEntryRelation>,
     includeExpandedLegacyLayer: Boolean,
     onToggleExpandedLegacyLayer: (Boolean) -> Unit
 ) {
+    var activeSubView by rememberSaveable { mutableStateOf(StatsSubView.ANALYTICS) }
     var expandOrganizations by rememberSaveable { mutableStateOf(true) }
     var expandSagas by rememberSaveable { mutableStateOf(false) }
     var expandEarths by rememberSaveable { mutableStateOf(false) }
     var expandFormats by rememberSaveable { mutableStateOf(false) }
     var expandAchievements by rememberSaveable { mutableStateOf(false) }
+    var expandUndatedDiary by rememberSaveable { mutableStateOf(false) }
+    val expandedDiaryMonths = remember { mutableStateMapOf<String, Boolean>() }
 
     val totalCount = activeEntries.size
     val watchedCount = remember(activeEntries) { activeEntries.count { it.isWatched } }
@@ -105,6 +135,61 @@ fun StatsDashboardScreen(
     val avgRating = remember(activeEntries) {
         val ratings = activeEntries.mapNotNull { it.watchState?.personalRating }
         if (ratings.isEmpty()) null else ratings.average().toFloat()
+    }
+
+    val totalRewatchesCount = remember(activeEntries) {
+        activeEntries.sumOf { it.watchState?.rewatchCount ?: 0 }
+    }
+
+    val mostRewatchedEntries = remember(activeEntries) {
+        activeEntries
+            .filter { (it.watchState?.rewatchCount ?: 0) > 0 }
+            .sortedByDescending { it.watchState?.rewatchCount ?: 0 }
+            .take(5)
+    }
+
+    val diarySessionsByMonth = remember(activeEntries) {
+        val sessions = mutableListOf<DiarySessionItem>()
+        for (entry in activeEntries) {
+            val ws = entry.watchState ?: continue
+            val firstDate = ws.watchedDate?.trim()?.takeIf { it.length >= 7 }
+            if (ws.isWatched && firstDate != null) {
+                sessions += DiarySessionItem(
+                    dateIso = firstDate,
+                    monthKey = firstDate.take(7),
+                    title = entry.catalog.title,
+                    episodeRangeLabel = entry.catalog.episodeRangeLabel,
+                    earthLabel = entry.catalog.earthId.canonicalName,
+                    isRewatch = false,
+                    personalRating = ws.personalRating,
+                    tags = ws.watchedWithTags
+                )
+            }
+            for (rwDateRaw in ws.rewatchHistoryDates) {
+                val rwDate = rwDateRaw.trim().takeIf { it.length >= 7 } ?: continue
+                sessions += DiarySessionItem(
+                    dateIso = rwDate,
+                    monthKey = rwDate.take(7),
+                    title = entry.catalog.title,
+                    episodeRangeLabel = entry.catalog.episodeRangeLabel,
+                    earthLabel = entry.catalog.earthId.canonicalName,
+                    isRewatch = true,
+                    personalRating = ws.personalRating,
+                    tags = ws.watchedWithTags
+                )
+            }
+        }
+        sessions
+            .sortedByDescending { it.dateIso }
+            .groupBy { it.monthKey }
+            .entries
+            .sortedByDescending { it.key }
+    }
+
+    val undatedWatchedEntries = remember(activeEntries) {
+        activeEntries.filter {
+            it.isWatched && it.watchState?.watchedDate.isNullOrBlank()
+        }
     }
 
     val organizationRows = remember(activeEntries) {
@@ -194,6 +279,35 @@ fun StatsDashboardScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
+        item {
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                StatsSubView.entries.forEachIndexed { index, sub ->
+                    SegmentedButton(
+                        selected = activeSubView == sub,
+                        onClick = { activeSubView = sub },
+                        shape = SegmentedButtonDefaults.itemShape(
+                            index = index,
+                            count = StatsSubView.entries.size
+                        ),
+                        icon = {
+                            Icon(
+                                imageVector = if (sub == StatsSubView.ANALYTICS) {
+                                    Icons.Default.Insights
+                                } else {
+                                    Icons.Default.CalendarMonth
+                                },
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    ) {
+                        Text(sub.label, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+
+        if (activeSubView == StatsSubView.ANALYTICS) {
         // Hero Radial Completion Ring & Totals
         item {
             Card(
@@ -540,7 +654,332 @@ fun StatsDashboardScreen(
                 }
             }
         }
+        } else {
+            // Chronological Watch Diary & Rewatch Summary Hero Card
+            item {
+                val totalDatedSessions = diarySessionsByMonth.sumOf { it.value.size }
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.CalendarMonth,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Chronological Watch Diary & Rewatches",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Text(
+                                        text = "$totalDatedSessions",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = "Dated Sessions",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Text(
+                                        text = "↻ $totalRewatchesCount",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.tertiary
+                                    )
+                                    Text(
+                                        text = "Rewatches",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Text(
+                                        text = "${diarySessionsByMonth.size}",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                    Text(
+                                        text = "Active Months",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+
+                        if (mostRewatchedEntries.isNotEmpty()) {
+                            HorizontalDivider()
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Repeat,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Most Rewatched Favorites",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            mostRewatchedEntries.forEach { fav ->
+                                val rw = fav.watchState?.rewatchCount ?: 0
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = fav.catalog.title,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = "↻ ${rw}× rewatched",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.tertiary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (diarySessionsByMonth.isEmpty() && undatedWatchedEntries.isEmpty()) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Your Viewing Diary Is Ready",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Check off any film or episode block—or tap '+1 Rewatch Today' inside any title's Watch Log sheet—to automatically build a month-by-month Marvel viewing diary.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            diarySessionsByMonth.forEachIndexed { index, (monthKey, monthItems) ->
+                item(key = "diary_month_$monthKey") {
+                    val isMonthExpanded = expandedDiaryMonths[monthKey] ?: (index < 2)
+                    val friendlyMonth = formatMonthHeader(monthKey)
+                    val monthRewatches = monthItems.count { it.isRewatch }
+
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { expandedDiaryMonths[monthKey] = !isMonthExpanded }
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = friendlyMonth,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "${monthItems.size} logged session${if (monthItems.size == 1) "" else "s"}" +
+                                            if (monthRewatches > 0) " • $monthRewatches rewatch${if (monthRewatches == 1) "" else "es"}" else "",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Icon(
+                                    imageVector = if (isMonthExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = if (isMonthExpanded) "Collapse" else "Expand"
+                                )
+                            }
+
+                            if (isMonthExpanded) {
+                                HorizontalDivider()
+                                monthItems.forEach { session ->
+                                    val epSuffix = session.episodeRangeLabel
+                                        .takeIf { it.isNotBlank() }
+                                        ?.let { " ($it)" }
+                                        .orEmpty()
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "${session.title}$epSuffix",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            val metaParts = buildList {
+                                                add(session.dateIso)
+                                                add(if (session.isRewatch) "↻ Rewatch" else "First Watch")
+                                                add(session.earthLabel)
+                                                if (session.tags.isNotEmpty()) {
+                                                    add(session.tags.take(2).joinToString(", "))
+                                                }
+                                            }
+                                            Text(
+                                                text = metaParts.joinToString(" • "),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (session.isRewatch) {
+                                                    MaterialTheme.colorScheme.tertiary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                }
+                                            )
+                                        }
+                                        session.personalRating?.let { r ->
+                                            Text(
+                                                text = "${"%.1f".format(r)}★",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (undatedWatchedEntries.isNotEmpty()) {
+                item(key = "diary_undated") {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { expandUndatedDiary = !expandUndatedDiary }
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Completed Without Specific Date",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "${undatedWatchedEntries.size} watched continuity block${if (undatedWatchedEntries.size == 1) "" else "s"}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Icon(
+                                    imageVector = if (expandUndatedDiary) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = if (expandUndatedDiary) "Collapse" else "Expand"
+                                )
+                            }
+                            if (expandUndatedDiary) {
+                                HorizontalDivider()
+                                undatedWatchedEntries.take(40).forEach { entry ->
+                                    val epSuffix = entry.catalog.episodeRangeLabel
+                                        .takeIf { it.isNotBlank() }
+                                        ?.let { " ($it)" }
+                                        .orEmpty()
+                                    Text(
+                                        text = "• ${entry.catalog.title}$epSuffix (${entry.catalog.earthId.canonicalName})",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
+}
+
+private fun formatMonthHeader(monthKey: String): String {
+    return runCatching {
+        val ym = YearMonth.parse(monthKey)
+        ym.format(DateTimeFormatter.ofPattern("MMMM yyyy"))
+    }.getOrDefault(monthKey)
 }
 
 @Composable

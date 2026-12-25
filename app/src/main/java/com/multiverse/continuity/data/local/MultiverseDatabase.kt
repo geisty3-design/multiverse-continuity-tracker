@@ -8,9 +8,11 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.multiverse.continuity.data.local.dao.CustomWatchlistDao
+import com.multiverse.continuity.data.local.dao.EpisodeDetailDao
 import com.multiverse.continuity.data.local.dao.MediaCatalogDao
 import com.multiverse.continuity.data.local.dao.UserWatchStateDao
 import com.multiverse.continuity.data.local.entity.CustomWatchlistEntity
+import com.multiverse.continuity.data.local.entity.EpisodeDetailEntity
 import com.multiverse.continuity.data.local.entity.MediaCatalogEntity
 import com.multiverse.continuity.data.local.entity.UserWatchStateEntity
 
@@ -18,9 +20,10 @@ import com.multiverse.continuity.data.local.entity.UserWatchStateEntity
     entities = [
         MediaCatalogEntity::class,
         UserWatchStateEntity::class,
-        CustomWatchlistEntity::class
+        CustomWatchlistEntity::class,
+        EpisodeDetailEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 @TypeConverters(RoomConverters::class)
@@ -29,6 +32,7 @@ abstract class MultiverseDatabase : RoomDatabase() {
     abstract fun mediaCatalogDao(): MediaCatalogDao
     abstract fun userWatchStateDao(): UserWatchStateDao
     abstract fun customWatchlistDao(): CustomWatchlistDao
+    abstract fun episodeDetailDao(): EpisodeDetailDao
 
     companion object {
         private const val DATABASE_NAME = "multiverse_continuity.db"
@@ -74,6 +78,32 @@ abstract class MultiverseDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE user_watch_state ADD COLUMN checkedEpisodeNumbers TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE user_watch_state ADD COLUMN rewatchCount INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE user_watch_state ADD COLUMN rewatchHistoryDates TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `episode_details` (
+                        `episodeKey` TEXT NOT NULL,
+                        `seriesTmdbId` INTEGER NOT NULL,
+                        `seasonNumber` INTEGER NOT NULL,
+                        `episodeNumber` INTEGER NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `airDate` TEXT,
+                        `runtimeMinutes` INTEGER NOT NULL,
+                        `overview` TEXT NOT NULL,
+                        PRIMARY KEY(`episodeKey`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_episode_details_seriesTmdbId_seasonNumber_episodeNumber` ON `episode_details` (`seriesTmdbId`, `seasonNumber`, `episodeNumber`)"
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: MultiverseDatabase? = null
 
@@ -84,7 +114,7 @@ abstract class MultiverseDatabase : RoomDatabase() {
                     MultiverseDatabase::class.java,
                     DATABASE_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = false)
                     .build()
                     .also { INSTANCE = it }

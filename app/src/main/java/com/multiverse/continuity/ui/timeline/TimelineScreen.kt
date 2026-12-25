@@ -86,6 +86,7 @@ import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.multiverse.continuity.core.model.EarthId
 import com.multiverse.continuity.core.model.MarvelOrganization
+import com.multiverse.continuity.core.model.McuHistoricalEra
 import com.multiverse.continuity.core.model.TimelineViewMode
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
 import com.multiverse.continuity.ui.theme.badgeColor
@@ -100,6 +101,7 @@ fun TimelineScreen(
     onSelectFilterMode: (QuickFilterMode) -> Unit,
     onToggleSectionedByOrganization: (Boolean) -> Unit,
     onSelectOrganization: (MarvelOrganization?) -> Unit,
+    onSelectEra: (McuHistoricalEra?) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onToggleExpandedLegacyLayer: (Boolean) -> Unit,
     onPullToRefresh: () -> Unit,
@@ -110,6 +112,7 @@ fun TimelineScreen(
     onConfirmAutoPlacement: (String) -> Unit,
     onCommitReorder: (Int, Int) -> Unit
 ) {
+    var showEraStripManual by remember { androidx.compose.runtime.mutableStateOf(false) }
     val expandedOrgs = remember {
         mutableStateMapOf<MarvelOrganization, Boolean>().apply {
             MarvelOrganization.entries.forEach { org ->
@@ -125,11 +128,15 @@ fun TimelineScreen(
         }
     }
 
-    // Auto-expand when user explicitly selects a single organization, Episode Splits filter, or enters a search query
-    LaunchedEffect(state.selectedOrganization, state.searchQuery, state.filterMode) {
+    // Auto-expand when user explicitly selects a single organization, Era, Episode Splits filter, or enters a search query
+    LaunchedEffect(state.selectedOrganization, state.selectedEra, state.searchQuery, state.filterMode) {
         if (state.selectedOrganization != null) {
             expandedOrgs[state.selectedOrganization] = true
-        } else if (state.searchQuery.isNotBlank() || state.filterMode == QuickFilterMode.EPISODE_SPLITS) {
+        } else if (
+            state.searchQuery.isNotBlank() ||
+            state.selectedEra != null ||
+            state.filterMode == QuickFilterMode.EPISODE_SPLITS
+        ) {
             MarvelOrganization.entries.forEach { expandedOrgs[it] = true }
             EarthId.entries.forEach { expandedEarths[it] = true }
         }
@@ -307,6 +314,24 @@ fun TimelineScreen(
                     )
                 }
 
+                FilterChip(
+                    selected = showEraStripManual || state.selectedEra != null || state.viewMode == TimelineViewMode.STRICT_CHRONOLOGICAL,
+                    onClick = {
+                        if (state.selectedEra != null) {
+                            onSelectEra(null)
+                        } else {
+                            showEraStripManual = !showEraStripManual
+                        }
+                    },
+                    label = {
+                        Text(
+                            text = state.selectedEra?.shortChipLabel ?: "Eras",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                )
+
                 QuickFilterMode.entries.forEach { filter ->
                     FilterChip(
                         selected = state.filterMode == filter,
@@ -339,6 +364,35 @@ fun TimelineScreen(
                         )
                     }
                 )
+            }
+
+            // 4. Collapsible Historical Era Jump Bar (auto-shown in In-Universe mode or when Eras is toggled)
+            if (showEraStripManual || state.selectedEra != null || state.viewMode == TimelineViewMode.STRICT_CHRONOLOGICAL) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = state.selectedEra == null,
+                        onClick = { onSelectEra(null) },
+                        label = { Text("All Eras", style = MaterialTheme.typography.labelSmall) }
+                    )
+                    McuHistoricalEra.entries.forEach { era ->
+                        FilterChip(
+                            selected = state.selectedEra == era,
+                            onClick = { onSelectEra(era) },
+                            label = {
+                                Text(
+                                    text = era.shortChipLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (state.selectedEra == era) FontWeight.Bold else FontWeight.Normal
+                                )
+                            }
+                        )
+                    }
+                }
             }
 
             state.statusBannerMessage?.let { banner ->
@@ -1067,7 +1121,7 @@ private fun TimelineEntryCard(
                     }
 
                     entry.watchState?.let { ws ->
-                        if (ws.personalRating != null || ws.watchedWithTags.isNotEmpty()) {
+                        if (ws.personalRating != null || ws.watchedWithTags.isNotEmpty() || ws.rewatchCount > 0) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1085,6 +1139,14 @@ private fun TimelineEntryCard(
                                             )
                                         },
                                         colors = AssistChipDefaults.assistChipColors()
+                                    )
+                                }
+                                if (ws.rewatchCount > 0) {
+                                    Text(
+                                        text = "↻ ${ws.rewatchCount}×",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.tertiary
                                     )
                                 }
                                 if (ws.watchedWithTags.isNotEmpty()) {

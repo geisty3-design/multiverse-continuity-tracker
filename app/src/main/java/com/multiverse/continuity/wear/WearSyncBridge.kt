@@ -1,7 +1,6 @@
 package com.multiverse.continuity.wear
 
 import android.content.Context
-import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
@@ -10,17 +9,79 @@ import com.multiverse.continuity.MultiverseApplication
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+
+data class TheaterStingerSession(
+    val tmdbId: String,
+    val title: String,
+    val startedAtEpochMs: Long,
+    val endAtEpochMs: Long,
+    val postCreditsCount: Int
+) {
+    val spoilerFreeSeatGuidance: String
+        get() = when {
+            postCreditsCount <= 0 -> "0 Post-Credits Scenes • Safe to leave when credits roll"
+            postCreditsCount == 1 -> "Stay Seated: 1 Mid/Post-Credits Stinger"
+            postCreditsCount == 2 -> "Stay Seated: 1 Mid-Credits + 1 End Post-Credits Stinger"
+            else -> "Stay Seated: $postCreditsCount Credits Stingers"
+        }
+
+    fun formattedFinishClock(): String {
+        val fmt = DateTimeFormatter.ofPattern("h:mm a").withZone(ZoneId.systemDefault())
+        return fmt.format(Instant.ofEpochMilli(endAtEpochMs))
+    }
+
+    fun remainingMinutes(nowMs: Long = System.currentTimeMillis()): Int =
+        (((endAtEpochMs - nowMs).coerceAtLeast(0L)) / 60_000L).toInt()
+}
 
 object WearSyncBridge {
     const val PATH_WATCH_SNAPSHOT = "/multiverse/watch_snapshot"
     const val PATH_ADVANCE_UP_NEXT = "/multiverse/advance_up_next"
     const val PATH_REQUEST_SYNC = "/multiverse/request_sync"
+
+    private val _theaterSession = MutableStateFlow<TheaterStingerSession?>(null)
+    val theaterSessionFlow: StateFlow<TheaterStingerSession?> = _theaterSession.asStateFlow()
+
+    fun startTheaterSession(
+        context: Context,
+        tmdbId: String,
+        title: String,
+        runtimeMinutes: Int,
+        postCreditsCount: Int,
+        scope: CoroutineScope
+    ) {
+        val now = System.currentTimeMillis()
+        val durationMs = runtimeMinutes.coerceAtLeast(15) * 60_000L
+        _theaterSession.value = TheaterStingerSession(
+            tmdbId = tmdbId,
+            title = title,
+            startedAtEpochMs = now,
+            endAtEpochMs = now + durationMs,
+            postCreditsCount = postCreditsCount.coerceAtLeast(0)
+        )
+        scope.launch(Dispatchers.IO) {
+            pushSnapshotToWatch(context.applicationContext)
+        }
+    }
+
+    fun clearTheaterSession(context: Context, scope: CoroutineScope) {
+        _theaterSession.value = null
+        scope.launch(Dispatchers.IO) {
+            pushSnapshotToWatch(context.applicationContext)
+        }
+    }
 
     suspend fun pushSnapshotToWatch(context: Context) {
         runCatching {
@@ -53,6 +114,8 @@ object WearSyncBridge {
                 )
             }
 
+            val activeTheater = _theaterSession.value
+
             val payload = JSONObject().apply {
                 put("watchedCount", watched)
                 put("totalCount", total)
@@ -65,6 +128,14 @@ object WearSyncBridge {
                     put("upNextIsTv", upNext.isTvMultiEpisode)
                     put("upNextWatchedEps", upNext.effectiveWatchedEpisodes)
                     put("upNextTotalEps", upNext.totalEpisodes)
+                    put("upNextEpRange", upNext.catalog.episodeRangeLabel)
+                    put("upNextStingers", upNext.catalog.postCreditsCount)
+                }
+                if (activeTheater != null) {
+                    put("theaterTitle", activeTheater.title)
+                    put("theaterEndMs", activeTheater.endAtEpochMs)
+                    put("theaterStingers", activeTheater.postCreditsCount)
+                    put("theaterFinishClock", activeTheater.formattedFinishClock())
                 }
                 put("premieres", premieresJson)
             }.toString()

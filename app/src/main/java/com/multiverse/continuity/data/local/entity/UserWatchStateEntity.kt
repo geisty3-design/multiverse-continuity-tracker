@@ -41,5 +41,11 @@ data class UserWatchStateEntity(
     @ColumnInfo(defaultValue = "0")
     val midCreditsWatched: Boolean = false,
     @ColumnInfo(defaultValue = "0")
-    val postCreditsWatched: Boolean = false
+    val postCreditsWatched: Boolean = false,
+    @ColumnInfo(defaultValue = "'[]'")
+    val checkedEpisodeNumbers: List<Int> = emptyList(),
+    @ColumnInfo(defaultValue = "0")
+    val rewatchCount: Int = 0,
+    @ColumnInfo(defaultValue = "'[]'")
+    val rewatchHistoryDates: List<String> = emptyList()
 )

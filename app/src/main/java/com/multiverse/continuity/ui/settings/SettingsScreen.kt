@@ -18,8 +18,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
@@ -31,6 +33,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,6 +46,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.multiverse.continuity.BuildConfig
@@ -89,7 +94,7 @@ fun SettingsScreen(
     var showTmdbToken by remember { mutableStateOf(false) }
     var showGeminiKey by remember { mutableStateOf(false) }
 
-    // Storage Access Framework launchers for UserWatchStateEntity JSON Export / Import
+    // Storage Access Framework launchers for UserWatchStateEntity JSON Export / Import / Co-Watch Match
     val exportSafLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -100,6 +105,12 @@ fun SettingsScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) viewModel.importWatchLogs(uri)
+    }
+
+    val coWatchSafLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) viewModel.comparePartnerWatchLog(uri)
     }
 
     LaunchedEffect(state.feedbackMessage) {
@@ -496,7 +507,7 @@ fun SettingsScreen(
                 }
             }
 
-            // SAF Personal Watch State JSON Export / Import Card
+            // Cloud Vault & SAF Personal Watch State JSON Export / Import Card
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(
@@ -509,15 +520,24 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "Personal Watch Logs Backup (SAF JSON)",
+                        text = "Cloud Vault & Watch-Log Backup",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Export or restore your decoupled UserWatchStateEntity database table (watched dates, ratings, viewing tags, continuity notes, and custom pinned sort overrides) via Android Storage Access Framework.",
+                        text = "Back up your decoupled UserWatchStateEntity database (watched dates, episode checklists, rewatch logs, ratings, notes, and custom watchlists) to Google Drive in 1 tap or export/restore via Storage Access Framework.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+
+                    FilledTonalButton(
+                        onClick = { viewModel.shareCloudVaultBackup() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.CloudUpload, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("1-Tap Cloud Vault (Save to Google Drive / Share)")
+                    }
 
                     HorizontalDivider()
 
@@ -547,6 +567,131 @@ fun SettingsScreen(
                             Icon(Icons.Default.FileDownload, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Import JSON")
+                        }
+                    }
+                }
+            }
+
+            // Family & Watch-Party Co-Watch Matcher Card (Read-Only Comparison)
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Group,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Family & Watch-Party Co-Watch Matcher",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        text = "Compare a partner, kid, or friend's exported Cloud Vault JSON against yours in read-only mode—never overwrites your personal Room logs—to see overlap % and your joint 'Up Next Together' queue.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    OutlinedButton(
+                        onClick = {
+                            coWatchSafLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Group, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Compare Partner / Family JSON")
+                    }
+
+                    state.coWatchReport?.let { report ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = "${report.compatibilityPercent}% Continuity Overlap",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = "Both: ${report.bothWatchedCount} • Only You: ${report.onlyYouWatchedCount} • Only Partner: ${report.onlyPartnerWatchedCount} • Unwatched Together: ${report.neitherWatchedCount}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    TextButton(onClick = { viewModel.clearCoWatchReport() }) {
+                                        Text("Clear")
+                                    }
+                                }
+
+                                if (report.upNextTogetherQueue.isNotEmpty()) {
+                                    HorizontalDivider()
+                                    Text(
+                                        text = "Up Next Together (Unwatched by Both)",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.tertiary
+                                    )
+                                    report.upNextTogetherQueue.take(6).forEachIndexed { idx, item ->
+                                        val epSuffix = item.catalog.episodeRangeLabel
+                                            .takeIf { it.isNotBlank() }
+                                            ?.let { " ($it)" }
+                                            .orEmpty()
+                                        Text(
+                                            text = "${idx + 1}. ${item.catalog.title}$epSuffix • ${item.catalog.earthId.canonicalName}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                if (report.partnerCatchUpForDoomsday.isNotEmpty()) {
+                                    HorizontalDivider()
+                                    Text(
+                                        text = "Avengers: Doomsday Joint Catch-Up (${report.partnerCatchUpForDoomsday.size} left)",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                    report.partnerCatchUpForDoomsday.take(5).forEach { item ->
+                                        val whoNeeds = when {
+                                            !item.isWatched -> "Wait for Watch-Party"
+                                            else -> "Partner Needs Catch-Up"
+                                        }
+                                        Text(
+                                            text = "• ${item.catalog.title} ($whoNeeds)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

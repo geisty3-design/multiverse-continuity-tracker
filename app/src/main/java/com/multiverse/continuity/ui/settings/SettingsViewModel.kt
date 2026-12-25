@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.multiverse.continuity.BuildConfig
 import com.multiverse.continuity.data.preferences.AppSettingsDataStore
 import com.multiverse.continuity.data.preferences.AppSettingsSnapshot
+import com.multiverse.continuity.data.repository.CoWatchComparisonReport
 import com.multiverse.continuity.data.repository.MultiverseRepository
 import com.multiverse.continuity.data.repository.WatchStateBackupManager
 import com.multiverse.continuity.sync.SyncScheduler
@@ -35,7 +36,8 @@ data class SettingsUiState(
     val savedSettings: AppSettingsSnapshot = AppSettingsSnapshot(),
     val isSyncRunning: Boolean = false,
     val feedbackMessage: String? = null,
-    val appUpdate: AppUpdateUiState = AppUpdateUiState()
+    val appUpdate: AppUpdateUiState = AppUpdateUiState(),
+    val coWatchReport: CoWatchComparisonReport? = null
 )
 
 class SettingsViewModel(
@@ -48,18 +50,21 @@ class SettingsViewModel(
     private val isSyncRunning = MutableStateFlow(false)
     private val feedbackMessage = MutableStateFlow<String?>(null)
     private val appUpdateState = MutableStateFlow(AppUpdateUiState())
+    private val coWatchReport = MutableStateFlow<CoWatchComparisonReport?>(null)
 
     val uiState: StateFlow<SettingsUiState> = combine(
         settingsDataStore.settingsFlow,
         isSyncRunning,
         feedbackMessage,
-        appUpdateState
-    ) { settings, syncing, message, updateState ->
+        appUpdateState,
+        coWatchReport
+    ) { settings, syncing, message, updateState, report ->
         SettingsUiState(
             savedSettings = settings,
             isSyncRunning = syncing,
             feedbackMessage = message,
-            appUpdate = updateState
+            appUpdate = updateState,
+            coWatchReport = report
         )
     }.stateIn(
         scope = viewModelScope,
@@ -299,6 +304,36 @@ class SettingsViewModel(
                 onFailure = { err -> "Import failed: ${err.localizedMessage}" }
             )
         }
+    }
+
+    fun shareCloudVaultBackup() {
+        viewModelScope.launch {
+            val outcome = backupManager.shareCloudBackupViaSheet()
+            feedbackMessage.value = outcome.fold(
+                onSuccess = { count -> "Prepared Cloud Vault JSON ($count entries) for Google Drive / Share." },
+                onFailure = { err -> "Cloud Vault share failed: ${err.localizedMessage}" }
+            )
+        }
+    }
+
+    fun comparePartnerWatchLog(sourceUri: Uri) {
+        viewModelScope.launch {
+            val outcome = backupManager.compareCoWatcherFromUri(sourceUri)
+            outcome.fold(
+                onSuccess = { report ->
+                    coWatchReport.value = report
+                    feedbackMessage.value =
+                        "Co-Watch match ready: ${report.compatibilityPercent}% overlap (${report.bothWatchedCount} watched together)."
+                },
+                onFailure = { err ->
+                    feedbackMessage.value = "Co-Watch comparison failed: ${err.localizedMessage}"
+                }
+            )
+        }
+    }
+
+    fun clearCoWatchReport() {
+        coWatchReport.value = null
     }
 
     fun clearFeedback() {

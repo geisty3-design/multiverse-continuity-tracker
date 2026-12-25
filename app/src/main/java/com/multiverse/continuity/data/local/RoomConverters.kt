@@ -38,4 +38,15 @@ class RoomConverters {
         return runCatching { json.decodeFromString<List<String>>(serialized) }
             .getOrDefault(emptyList())
     }
+
+    @TypeConverter
+    fun fromIntList(values: List<Int>?): String =
+        json.encodeToString(values ?: emptyList())
+
+    @TypeConverter
+    fun toIntList(serialized: String?): List<Int> {
+        if (serialized.isNullOrBlank()) return emptyList()
+        return runCatching { json.decodeFromString<List<Int>>(serialized) }
+            .getOrDefault(emptyList())
+    }
 }

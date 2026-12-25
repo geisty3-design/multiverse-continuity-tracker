@@ -2,6 +2,7 @@ package com.multiverse.continuity.watch
 
 import android.content.ComponentName
 import android.content.Context
+import androidx.wear.tiles.TileService
 import androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataMapItem
@@ -26,7 +27,7 @@ data class WatchPremiereItem(
 
 data class WatchMultiverseSnapshot(
     val watchedCount: Int = 0,
-    val totalCount: Int = 144,
+    val totalCount: Int = 184,
     val updatedAtEpochMs: Long = 0L,
     val upNextId: String = "",
     val upNextTitle: String = "Open Phone App to Sync",
@@ -35,6 +36,12 @@ data class WatchMultiverseSnapshot(
     val upNextIsTv: Boolean = false,
     val upNextWatchedEps: Int = 0,
     val upNextTotalEps: Int = 1,
+    val upNextEpRange: String = "",
+    val upNextStingers: Int = 0,
+    val theaterTitle: String = "",
+    val theaterEndMs: Long = 0L,
+    val theaterStingers: Int = 0,
+    val theaterFinishClock: String = "",
     val premieres: List<WatchPremiereItem> = emptyList(),
     val hasSyncedOnce: Boolean = false
 ) {
@@ -43,6 +50,17 @@ data class WatchMultiverseSnapshot(
 
     val canAdvanceEpisode: Boolean
         get() = upNextIsTv && upNextTotalEps > 1 && (upNextWatchedEps + 1) < upNextTotalEps
+
+    val hasActiveTheaterSession: Boolean
+        get() = theaterTitle.isNotBlank() && theaterEndMs > (System.currentTimeMillis() - 3_600_000L)
+
+    val theaterStingerGuidance: String
+        get() = when {
+            theaterStingers <= 0 -> "0 Stingers • Safe to leave"
+            theaterStingers == 1 -> "Stay Seated: 1 Credits Stinger"
+            theaterStingers == 2 -> "Stay Seated: Mid + End Stingers"
+            else -> "Stay Seated: $theaterStingers Stingers"
+        }
 }
 
 object WatchStateStore {
@@ -83,6 +101,7 @@ object WatchStateStore {
         _snapshot.value = parsed
         loaded = true
         refreshComplications(context)
+        refreshTiles(context)
     }
 
     fun refreshComplications(context: Context) {
@@ -91,6 +110,13 @@ object WatchStateStore {
                 context.applicationContext,
                 ComponentName(context.applicationContext, MultiverseWatchComplicationService::class.java)
             ).requestUpdateAll()
+        }
+    }
+
+    fun refreshTiles(context: Context) {
+        runCatching {
+            TileService.getUpdater(context.applicationContext)
+                .requestUpdate(MultiverseWatchTileService::class.java)
         }
     }
 
@@ -128,7 +154,7 @@ object WatchStateStore {
         if (current.upNextId.isBlank()) return requestPhoneSync(context)
 
         val stepEpisode = current.canAdvanceEpisode
-        // Optimistic local state update so watch UI & complication feel instant
+        // Optimistic local state update so watch UI, tile & complication feel instant
         val optimistic = if (stepEpisode) {
             current.copy(
                 upNextWatchedEps = current.upNextWatchedEps + 1,
@@ -143,6 +169,7 @@ object WatchStateStore {
         }
         _snapshot.value = optimistic
         refreshComplications(context)
+        refreshTiles(context)
 
         val payload = JSONObject().apply {
             put("tmdbId", current.upNextId)
@@ -189,7 +216,7 @@ object WatchStateStore {
             }
             WatchMultiverseSnapshot(
                 watchedCount = obj.optInt("watchedCount", 0),
-                totalCount = obj.optInt("totalCount", 144).coerceAtLeast(1),
+                totalCount = obj.optInt("totalCount", 184).coerceAtLeast(1),
                 updatedAtEpochMs = obj.optLong("updatedAt", System.currentTimeMillis()),
                 upNextId = obj.optString("upNextId", ""),
                 upNextTitle = obj.optString("upNextTitle", "All Caught Up!"),
@@ -198,6 +225,12 @@ object WatchStateStore {
                 upNextIsTv = obj.optBoolean("upNextIsTv", false),
                 upNextWatchedEps = obj.optInt("upNextWatchedEps", 0),
                 upNextTotalEps = obj.optInt("upNextTotalEps", 1).coerceAtLeast(1),
+                upNextEpRange = obj.optString("upNextEpRange", ""),
+                upNextStingers = obj.optInt("upNextStingers", 0),
+                theaterTitle = obj.optString("theaterTitle", ""),
+                theaterEndMs = obj.optLong("theaterEndMs", 0L),
+                theaterStingers = obj.optInt("theaterStingers", 0),
+                theaterFinishClock = obj.optString("theaterFinishClock", ""),
                 premieres = premieres,
                 hasSyncedOnce = true
             )

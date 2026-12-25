@@ -131,6 +131,27 @@ data class TmdbWatchProviderItemDto(
     val providerName: String = ""
 )
 
+@Serializable
+data class TmdbSeasonDetailDto(
+    val id: Int = 0,
+    @SerialName("season_number")
+    val seasonNumber: Int = 1,
+    val name: String = "",
+    val episodes: List<TmdbEpisodeDto> = emptyList()
+)
+
+@Serializable
+data class TmdbEpisodeDto(
+    val id: Int = 0,
+    @SerialName("episode_number")
+    val episodeNumber: Int,
+    val name: String = "",
+    val overview: String = "",
+    @SerialName("air_date")
+    val airDate: String? = null,
+    val runtime: Int? = null
+)
+
 interface TmdbApiService {
 
     @GET("3/discover/movie")
@@ -166,6 +187,13 @@ interface TmdbApiService {
         @Path("series_id") seriesId: Int,
         @Query("append_to_response") appendToResponse: String = "credits,keywords"
     ): TmdbTvDetailDto
+
+    @GET("3/tv/{series_id}/season/{season_number}")
+    suspend fun getTvSeasonDetails(
+        @Header("Authorization") bearerAuth: String,
+        @Path("series_id") seriesId: Int,
+        @Path("season_number") seasonNumber: Int
+    ): TmdbSeasonDetailDto
 
     @GET("3/movie/{movie_id}/watch/providers")
     suspend fun getMovieWatchProviders(

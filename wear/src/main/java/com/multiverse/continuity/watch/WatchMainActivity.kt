@@ -83,19 +83,33 @@ private val WatchMarvelColors = darkColorScheme(
 )
 
 class WatchMainActivity : ComponentActivity() {
+    private var pendingTileAction by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WatchStateStore.ensureLoaded(applicationContext)
+        pendingTileAction = intent?.getStringExtra("quickTileAction")
         setContent {
             MaterialTheme(colorScheme = WatchMarvelColors) {
-                WatchCompanionApp()
+                WatchCompanionApp(
+                    quickTileAction = pendingTileAction,
+                    onConsumeTileAction = { pendingTileAction = null }
+                )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        pendingTileAction = intent.getStringExtra("quickTileAction")
     }
 }
 
 @Composable
-private fun WatchCompanionApp() {
+private fun WatchCompanionApp(
+    quickTileAction: String?,
+    onConsumeTileAction: () -> Unit
+) {
     val context = LocalContext.current
     val snapshot by WatchStateStore.snapshot.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -108,6 +122,22 @@ private fun WatchCompanionApp() {
     LaunchedEffect(Unit) {
         WatchStateStore.requestPhoneSync(context)
         availableWatchRelease = WatchWifiOtaUpdater.checkLatestWatchRelease()
+    }
+
+    LaunchedEffect(quickTileAction) {
+        if (!quickTileAction.isNullOrBlank()) {
+            when (quickTileAction) {
+                "advance" -> {
+                    val delivered = WatchStateStore.advanceUpNextAndNotifyPhone(context)
+                    statusBanner = if (delivered) "Tile: Synced to Phone" else "Tile: Saved locally"
+                }
+                "sync" -> {
+                    val ok = WatchStateStore.requestPhoneSync(context)
+                    statusBanner = if (ok) "Tile: Sync requested" else "Phone offline"
+                }
+            }
+            onConsumeTileAction()
+        }
     }
 
     Box(
@@ -201,6 +231,51 @@ private fun WatchCompanionApp() {
                 }
             }
 
+            // Active In-Theater Stinger Alert Card (synced live from phone WatchLogBottomSheet)
+            if (snapshot.hasActiveTheaterSession) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xFF3A1A08),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            val remMin = (((snapshot.theaterEndMs - System.currentTimeMillis()).coerceAtLeast(0L)) / 60_000L).toInt()
+                            Text(
+                                text = "IN-THEATER • ~${snapshot.theaterFinishClock}",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                            Text(
+                                text = snapshot.theaterTitle,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (remMin > 0) {
+                                    "${remMin}m left • ${snapshot.theaterStingerGuidance}"
+                                } else {
+                                    "Credits Rolling • ${snapshot.theaterStingerGuidance}"
+                                },
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFFFDEA8),
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            }
+
             // Up Next Card
             item {
                 Surface(
@@ -234,9 +309,23 @@ private fun WatchCompanionApp() {
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
+                        if (snapshot.upNextEpRange.isNotBlank()) {
+                            Text(
+                                text = snapshot.upNextEpRange,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.tertiary
+                            )
+                        }
                         if (snapshot.upNextIsTv && snapshot.upNextTotalEps > 1) {
                             Text(
                                 text = "Episode ${snapshot.upNextWatchedEps} / ${snapshot.upNextTotalEps}",
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        } else if (snapshot.upNextStingers > 0) {
+                            Text(
+                                text = "${snapshot.upNextStingers} Credits Stinger${if (snapshot.upNextStingers == 1) "" else "s"}",
                                 fontSize = 10.sp,
                                 color = MaterialTheme.colorScheme.secondary
                             )

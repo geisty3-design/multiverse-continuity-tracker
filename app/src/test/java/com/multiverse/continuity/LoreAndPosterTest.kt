@@ -223,4 +223,138 @@ class LoreAndPosterTest {
         assertEquals("Multiverse Anchor Being", ProgressPosterGenerator.computeContinuityRank(80))
         assertEquals("God of Stories • Chosen of Uatu", ProgressPosterGenerator.computeContinuityRank(98))
     }
+
+    @Test
+    fun `all MicroChronologyCatalog intercut steps reference valid multiverse_seed_json tmdbIds`() {
+        val seedFile = listOf(
+            File("src/main/assets/multiverse_seed.json"),
+            File("app/src/main/assets/multiverse_seed.json")
+        ).first { it.exists() }
+        val root = Json.parseToJsonElement(seedFile.readText()).jsonObject
+        val seedIds = root.getValue("items").jsonArray
+            .map { it.jsonObject.getValue("tmdbId").jsonPrimitive.content }
+            .toSet()
+
+        val guides = com.multiverse.continuity.domain.lore.MicroChronologyCatalog.GUIDES
+        assertTrue("Expected at least 6 micro-chronology guides", guides.size >= 6)
+        for (guide in guides) {
+            assertTrue("Guide ${guide.id} must have >= 3 intercut steps", guide.steps.size >= 3)
+            for (step in guide.steps) {
+                assertTrue(
+                    "MicroChronology guide ${guide.id} step ${step.stepNumber} references unknown tmdbId ${step.tmdbId}",
+                    step.tmdbId in seedIds
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `McuHistoricalEra and MultiverseRepository parseEpisodeBounds map years and split episode blocks accurately`() {
+        val era = com.multiverse.continuity.core.model.McuHistoricalEra
+        assertEquals(era.ORIGINS_WWII, era.fromYear(1943))
+        assertEquals(era.COLD_WAR_90S, era.fromYear(1995))
+        assertEquals(era.LEGACY_2000S, era.fromYear(2004))
+        assertEquals(era.AVENGERS_DAWN, era.fromYear(2012))
+        assertEquals(era.CIVIL_WAR_PRE_SNAP, era.fromYear(2018))
+        assertEquals(era.BLIP_AFTERMATH, era.fromYear(2023))
+        assertEquals(era.DOOMSDAY_HORIZON, era.fromYear(2028))
+
+        fun block(id: String, totalEps: Int) = MediaCatalogEntity(
+            tmdbId = id,
+            mediaType = MediaType.TV,
+            title = "Agents of S.H.I.E.L.D.",
+            posterUrl = null,
+            releaseDate = "2013-09-24",
+            productionStudio = "ABC / Marvel Television",
+            earthId = EarthId.EARTH_616,
+            inUniverseYearStart = 2013,
+            chronologicalSortKey = 100.0,
+            narrativeMultiverseSortKey = 100.0,
+            placementSource = PlacementSource.CURATED,
+            placementReasoning = "Test block",
+            totalEpisodes = totalEps
+        )
+
+        assertEquals(
+            1..7,
+            com.multiverse.continuity.data.repository.MultiverseRepository.parseEpisodeBounds(block("tv:1403:s1", 7))
+        )
+        assertEquals(
+            8..16,
+            com.multiverse.continuity.data.repository.MultiverseRepository.parseEpisodeBounds(block("tv:1403:s1:e8-16", 9))
+        )
+        assertEquals(
+            13..13,
+            com.multiverse.continuity.data.repository.MultiverseRepository.parseEpisodeBounds(block("tv:1403:s7:e13", 1))
+        )
+    }
+
+    @Test
+    fun `CoWatchComparisonReport computes overlap and Up Next Together queue without mutating state`() {
+        fun entry(
+            id: String,
+            title: String,
+            sortKey: Double,
+            watchedByYou: Boolean,
+            prereqs: List<String> = emptyList()
+        ) = TimelineEntryRelation(
+            catalog = MediaCatalogEntity(
+                tmdbId = id,
+                mediaType = MediaType.MOVIE,
+                title = title,
+                posterUrl = null,
+                releaseDate = "2026-01-01",
+                productionStudio = "Marvel Studios",
+                earthId = EarthId.EARTH_616,
+                inUniverseYearStart = 2026,
+                chronologicalSortKey = sortKey,
+                narrativeMultiverseSortKey = sortKey,
+                placementSource = PlacementSource.CURATED,
+                placementReasoning = "Test",
+                prerequisiteTmdbIds = prereqs
+            ),
+            watchState = if (watchedByYou) {
+                UserWatchStateEntity(tmdbId = id, isWatched = true, rewatchCount = 2, rewatchHistoryDates = listOf("2026-12-20"))
+            } else {
+                null
+            }
+        )
+
+        val localCatalog = listOf(
+            entry("movie:1726", "Iron Man", 10.0, watchedByYou = true),
+            entry("movie:24428", "The Avengers", 20.0, watchedByYou = true),
+            entry("movie:986056", "Thunderbolts*", 30.0, watchedByYou = false),
+            entry("movie:617126", "The Fantastic Four: First Steps", 40.0, watchedByYou = false),
+            entry(
+                "movie:1003596",
+                "Avengers: Doomsday",
+                50.0,
+                watchedByYou = false,
+                prereqs = listOf("movie:24428", "movie:986056")
+            )
+        )
+
+        val partnerJson = """
+            {
+              "schemaVersion": 3,
+              "exportedAtEpochMs": 1766620000000,
+              "watchStates": [
+                { "tmdbId": "movie:1726", "isWatched": true },
+                { "tmdbId": "movie:986056", "isWatched": true }
+              ]
+            }
+        """.trimIndent()
+
+        val report = com.multiverse.continuity.data.repository.WatchStateBackupManager
+            .decodeAndCompareCoWatcher(partnerJson, localCatalog)
+
+        assertEquals(2, report.partnerWatchedTotal)
+        assertEquals(1, report.bothWatchedCount)        // Iron Man
+        assertEquals(1, report.onlyYouWatchedCount)     // The Avengers
+        assertEquals(1, report.onlyPartnerWatchedCount) // Thunderbolts*
+        assertEquals(2, report.neitherWatchedCount)     // Fantastic Four & Doomsday
+        assertEquals(33, report.compatibilityPercent)   // 1 / 3 active union = 33%
+        assertEquals("movie:617126", report.upNextTogetherQueue.first().catalog.tmdbId)
+        assertEquals(2, report.partnerCatchUpForDoomsday.size)
+    }
 }

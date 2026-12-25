@@ -87,8 +87,9 @@ import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 enum class LoreSectionTab(val label: String) {
-    WATCHER_AI("Watcher AI"),
+    WATCHER_AI("Watcher"),
     CODEX("Codex"),
+    INTERCUTS("Intercuts"),
     TRACKS("Tracks"),
     PREMIERES("Premieres")
 }
@@ -131,7 +132,7 @@ fun LoreHubScreen(
                     label = {
                         Text(
                             text = tab.label,
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -150,6 +151,11 @@ fun LoreHubScreen(
                 activeEntries = activeEntries,
                 onOpenWatchLog = onOpenWatchLog,
                 onToggleWatched = onToggleWatched
+            )
+
+            LoreSectionTab.INTERCUTS -> MicroChronologyIntercutsSection(
+                activeEntries = activeEntries,
+                onOpenWatchLog = onOpenWatchLog
             )
 
             LoreSectionTab.TRACKS -> ThematicTracksSection(
@@ -1177,4 +1183,152 @@ private fun shareUpcomingPremieresIcs(
         Intent.createChooser(shareIntent, "Export Marvel Premieres (.ics)")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     )
+}
+
+@Composable
+private fun MicroChronologyIntercutsSection(
+    activeEntries: List<TimelineEntryRelation>,
+    onOpenWatchLog: (TimelineEntryRelation) -> Unit
+) {
+    var expandedGuideId by rememberSaveable { mutableStateOf<String?>("furys_big_week") }
+    val byId = remember(activeEntries) { activeEntries.associateBy { it.catalog.tmdbId } }
+
+    LazyColumn(
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        item {
+            Text(
+                text = "Scene-level simultaneous timestamp guides for overlapping Marvel films, One-Shots, and TV episodes.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        items(
+            items = com.multiverse.continuity.domain.lore.MicroChronologyCatalog.GUIDES,
+            key = { it.id }
+        ) { guide ->
+            val isExpanded = expandedGuideId == guide.id
+            val involvedEntries = guide.involvedTmdbIds.mapNotNull { byId[it] }
+            val watchedCount = involvedEntries.count { it.isWatched }
+            val totalCount = involvedEntries.size.coerceAtLeast(1)
+
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        expandedGuideId = if (isExpanded) null else guide.id
+                    }
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = guide.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = guide.eraLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "$watchedCount/${involvedEntries.size}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.tertiary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Icon(
+                                imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = null
+                            )
+                        }
+                    }
+
+                    LinearProgressIndicator(
+                        progress = { (watchedCount.toFloat() / totalCount.toFloat()).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Text(
+                        text = guide.summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    if (isExpanded) {
+                        HorizontalDivider()
+                        guide.steps.forEach { step ->
+                            val linkedEntry = byId[step.tmdbId]
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(enabled = linkedEntry != null) {
+                                        if (linkedEntry != null) onOpenWatchLog(linkedEntry)
+                                    }
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "${step.stepNumber}. ${step.projectLabel}",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (linkedEntry?.isWatched == true) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Text(
+                                                text = step.timestampCue,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = step.sceneNote,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
