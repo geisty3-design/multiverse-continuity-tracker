@@ -201,6 +201,7 @@ class WatchStateBackupManager(
             require(profileId != activeId) { "Switch to another profile before deleting the active profile." }
             require(profileId != "default") { "Primary Canon profile cannot be deleted." }
             vaultAndLoreDao?.deleteViewerProfile(profileId)
+            Unit
         }
     }
 

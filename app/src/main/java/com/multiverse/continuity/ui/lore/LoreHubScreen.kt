@@ -276,6 +276,14 @@ private fun WatcherAiSection(
     val timeGapRefreshers = remember(activeEntries) {
         WatcherContinuityEngine.detectTimeGapRefreshers(activeEntries)
     }
+    val byId = remember(activeEntries) { activeEntries.associateBy { it.catalog.tmdbId } }
+    val recommendations = remember(selectedMood, maxTimeBudgetMinutes, activeEntries) {
+        WatcherContinuityEngine.recommendByMoodAndRuntime(
+            mood = selectedMood,
+            maxMinutesBudget = maxTimeBudgetMinutes,
+            activeEntries = activeEntries
+        )
+    }
 
     fun submitPrompt(promptText: String) {
         val clean = promptText.trim()
@@ -380,13 +388,6 @@ private fun WatcherAiSection(
             }
 
             WatcherSubMode.MOOD_TIME -> {
-                val recommendations = remember(selectedMood, maxTimeBudgetMinutes, activeEntries) {
-                    WatcherContinuityEngine.recommendByMoodAndRuntime(
-                        mood = selectedMood,
-                        maxMinutesBudget = maxTimeBudgetMinutes,
-                        activeEntries = activeEntries
-                    )
-                }
                 item {
                     Card(
                         shape = RoundedCornerShape(16.dp),
@@ -465,7 +466,6 @@ private fun WatcherAiSection(
             }
 
             WatcherSubMode.LIST_BUILDER -> {
-                val byId = remember(activeEntries) { activeEntries.associateBy { it.catalog.tmdbId } }
                 item {
                     Card(
                         shape = RoundedCornerShape(16.dp),
@@ -1527,9 +1527,9 @@ private fun MultiverseArchivesSection(
                                                         fontWeight = FontWeight.Bold,
                                                         color = if (entry?.isWatched == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                                     )
-                                                    Text(step.timestampWindow, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+                                                    Text(step.timestampCue, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
                                                 }
-                                                Text(step.handoffInstruction, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Text(step.sceneNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
                                         }
                                     }

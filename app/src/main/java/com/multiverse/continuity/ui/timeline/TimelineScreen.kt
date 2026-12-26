@@ -1994,7 +1994,7 @@ private fun CustomCatalogEntryDialog(
                                 narrativeMultiverseSortKey = sk,
                                 placementSource = PlacementSource.USER_PINNED,
                                 placementReasoning = reasoning.trim().ifBlank { "Custom user continuity entry" },
-                                isUserConfirmed = true,
+                                isPlacementConfirmed = true,
                                 sagaName = "Custom Continuity",
                                 runtimeMinutes = rt,
                                 isCustomUserEntry = true
