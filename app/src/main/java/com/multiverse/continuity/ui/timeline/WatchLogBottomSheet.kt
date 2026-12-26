@@ -158,10 +158,9 @@ fun WatchLogBottomSheet(
     val comicInspiration = remember(entry.catalog.tmdbId) {
         ContentAdvisoryCatalog.comicSourceInspiration(entry.catalog)
     }
-    val downstreamUnlocks = remember(entry.catalog.tmdbId, activeEntries) {
-        activeEntries.filter { candidate ->
-            entry.catalog.tmdbId in candidate.catalog.prerequisiteTmdbIds
-        }
+    val unlockImpact = remember(entry.catalog.tmdbId, activeEntries) {
+        com.multiverse.continuity.domain.continuity.ContinuityGraphAnalyzer
+            .computeDownstreamUnlockImpact(entry.catalog.tmdbId, activeEntries)
     }
 
     var streamingProviders by remember(entry.catalog.tmdbId) { mutableStateOf<List<String>>(emptyList()) }
@@ -686,7 +685,7 @@ fun WatchLogBottomSheet(
                 }
             }
 
-            if (downstreamUnlocks.isNotEmpty()) {
+            if (unlockImpact.totalDirectDependents > 0 || unlockImpact.transitiveMilestonePayoffs.isNotEmpty()) {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     shape = RoundedCornerShape(12.dp),
@@ -694,7 +693,7 @@ fun WatchLogBottomSheet(
                 ) {
                     Column(
                         modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
@@ -705,25 +704,85 @@ fun WatchLogBottomSheet(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Finishing This Directly Unlocks (${downstreamUnlocks.size})",
+                                text = if (entry.isWatched) {
+                                    "What Finishing This Unlocked (${unlockImpact.totalDirectDependents} Direct)"
+                                } else {
+                                    "Finishing This Unlocks (${unlockImpact.totalDirectDependents} Direct)"
+                                },
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            downstreamUnlocks.forEach { downstream ->
-                                AssistChip(
-                                    onClick = { onSelectAnotherEntry?.invoke(downstream) },
-                                    label = {
-                                        Text(
-                                            text = (if (downstream.isWatched) "✓ " else "→ ") + downstream.catalog.title,
-                                            style = MaterialTheme.typography.labelSmall
-                                        )
-                                    }
-                                )
+                        if (unlockImpact.newlyUnlockedOrImmediate.isNotEmpty()) {
+                            Text(
+                                text = "★ 100% Ready Next Once Watched:",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                unlockImpact.newlyUnlockedOrImmediate.forEach { downstream ->
+                                    AssistChip(
+                                        onClick = { onSelectAnotherEntry?.invoke(downstream) },
+                                        label = {
+                                            Text(
+                                                text = (if (downstream.isWatched) "✓ " else "★ ") + downstream.catalog.title,
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        if (unlockImpact.partiallyAdvanced.isNotEmpty()) {
+                            Text(
+                                text = "Advances Multi-Prerequisite Crossovers:",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                unlockImpact.partiallyAdvanced.forEach { (downstream, progressLabel) ->
+                                    AssistChip(
+                                        onClick = { onSelectAnotherEntry?.invoke(downstream) },
+                                        label = {
+                                            Text(
+                                                text = "→ ${downstream.catalog.title} ($progressLabel)",
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        if (unlockImpact.transitiveMilestonePayoffs.isNotEmpty()) {
+                            Text(
+                                text = "Feeds Into Multiverse Milestones:",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.tertiary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                unlockImpact.transitiveMilestonePayoffs.take(4).forEach { milestone ->
+                                    AssistChip(
+                                        onClick = { onSelectAnotherEntry?.invoke(milestone) },
+                                        label = {
+                                            Text(
+                                                text = "⇢ ${milestone.catalog.title}",
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
+                                    )
+                                }
                             }
                         }
                     }

@@ -602,7 +602,8 @@ private fun MultiverseAppShell(
                             onOpenInPrepPlanner = { targetId ->
                                 prepTargetOverrideId = targetId
                                 currentTab = MainTab.PREP
-                            }
+                            },
+                            onSaveCustomWatchlist = timelineViewModel::saveCustomWatchlist
                         )
 
                         MainTab.LORE -> LoreHubScreen(
