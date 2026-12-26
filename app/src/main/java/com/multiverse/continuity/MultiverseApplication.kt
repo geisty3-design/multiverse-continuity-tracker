@@ -86,6 +86,15 @@ class AppContainer(
         json = networkJson
     )
 
+    val backupManager: WatchStateBackupManager = WatchStateBackupManager(
+        context = context,
+        mediaCatalogDao = database.mediaCatalogDao(),
+        userWatchStateDao = database.userWatchStateDao(),
+        customWatchlistDao = database.customWatchlistDao(),
+        vaultAndLoreDao = database.vaultAndLoreDao(),
+        settingsDataStore = settingsDataStore
+    )
+
     val repository: MultiverseRepository = MultiverseRepository(
         mediaCatalogDao = database.mediaCatalogDao(),
         userWatchStateDao = database.userWatchStateDao(),
@@ -102,16 +111,12 @@ class AppContainer(
             backgroundScope.launch {
                 WearSyncBridge.pushSnapshotToWatch(context)
             }
+        },
+        onWatchStateMutated = { mutatedTmdbId ->
+            backgroundScope.launch {
+                backupManager.autoScrobbleSingleEntryIfEnabled(mutatedTmdbId)
+            }
         }
-    )
-
-    val backupManager: WatchStateBackupManager = WatchStateBackupManager(
-        context = context,
-        mediaCatalogDao = database.mediaCatalogDao(),
-        userWatchStateDao = database.userWatchStateDao(),
-        customWatchlistDao = database.customWatchlistDao(),
-        vaultAndLoreDao = database.vaultAndLoreDao(),
-        settingsDataStore = settingsDataStore
     )
 }
 

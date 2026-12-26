@@ -739,19 +739,133 @@ class LoreAndPosterTest {
         assertEquals(listOf("tv:84958:s2", "movie:533535", "movie:1003596"), decodedWl.tmdbIds)
 
         val existing = listOf(
-            UserWatchStateEntity(tmdbId = "movie:1726", isWatched = true, continuityNotes = "My theater memory"),
-            UserWatchStateEntity(tmdbId = "movie:24428", isWatched = true)
+            UserWatchStateEntity(
+                tmdbId = "movie:1726",
+                isWatched = true,
+                watchedDate = "2020-05-02",
+                continuityNotes = "My theater memory",
+                ownedFormats = listOf("Steelbook")
+            ),
+            UserWatchStateEntity(tmdbId = "movie:24428", isWatched = true),
+            UserWatchStateEntity(
+                tmdbId = "tv:84958:s2",
+                isWatched = false,
+                watchedEpisodesCount = 2,
+                checkedEpisodeNumbers = listOf(1, 2),
+                starredEpisodeNumbers = listOf(1),
+                episodeNotesJson = """{"1":"Ouroboros debut"}"""
+            )
         )
         val incoming = listOf(
-            UserWatchStateEntity(tmdbId = "movie:1726", isWatched = true, personalRating = 5.0f),
-            UserWatchStateEntity(tmdbId = "movie:986056", isWatched = true, personalRating = 4.5f)
+            UserWatchStateEntity(
+                tmdbId = "movie:1726",
+                isWatched = true,
+                personalRating = 5.0f,
+                continuityNotes = "Tablet IMAX rewatch note",
+                ownedFormats = listOf("4K UHD")
+            ),
+            UserWatchStateEntity(tmdbId = "movie:986056", isWatched = true, personalRating = 4.5f),
+            UserWatchStateEntity(
+                tmdbId = "tv:84958:s2",
+                isWatched = false,
+                watchedEpisodesCount = 4,
+                checkedEpisodeNumbers = listOf(2, 3, 4),
+                starredEpisodeNumbers = listOf(4),
+                episodeNotesJson = """{"4":"Temporal Loom cliffhanger"}"""
+            )
         )
-        val diff = com.multiverse.continuity.data.repository.WatchStateBackupManager
-            .computeRestoreDiff("content://backup.json", existing, incoming)
+        val diff = com.multiverse.continuity.data.repository.WatchStateBackupManager.computeRestoreDiff(
+            sourceUriString = "gist://abc123",
+            existing = existing,
+            incoming = incoming,
+            incomingWatchlistsCount = 2,
+            sourceLabel = "Private GitHub Gist",
+            catalogTitlesById = mapOf("movie:986056" to "Thunderbolts*")
+        )
         assertEquals(1, diff.newlyWatchedAdditions)
+        assertEquals(listOf("Thunderbolts*"), diff.newlyWatchedTitlesSample)
+        assertEquals(1, diff.episodeProgressAdvancesCount)
         assertEquals(2, diff.ratingChangesCount)
-        assertEquals(1, diff.preservedLocalNotesCount)
+        assertEquals(0, diff.preservedLocalNotesCount)
+        assertEquals(1, diff.mergedNotesCount)
+        assertEquals(2, diff.incomingWatchlistsCount)
         assertEquals(1, diff.wouldRemoveInMirrorCount)
+
+        // Wave 4 #4: Verify non-destructive additive merge unions episode checklists, episode notes, owned formats & notes
+        val merged = com.multiverse.continuity.data.repository.WatchStateBackupManager
+            .mergeWatchStatesNonDestructive(existing, incoming)
+        val mergedIronMan = merged.first { it.tmdbId == "movie:1726" }
+        assertTrue(mergedIronMan.continuityNotes.contains("My theater memory"))
+        assertTrue(mergedIronMan.continuityNotes.contains("Tablet IMAX rewatch note"))
+        assertEquals(setOf("Steelbook", "4K UHD"), mergedIronMan.ownedFormats.toSet())
+        assertEquals("2020-05-02", mergedIronMan.watchedDate)
+
+        val mergedLoki = merged.first { it.tmdbId == "tv:84958:s2" }
+        assertEquals(listOf(1, 2, 3, 4), mergedLoki.checkedEpisodeNumbers)
+        assertEquals(4, mergedLoki.watchedEpisodesCount)
+        assertEquals(listOf(1, 4), mergedLoki.starredEpisodeNumbers)
+        assertTrue(mergedLoki.episodeNotesJson.contains("Ouroboros debut"))
+        assertTrue(mergedLoki.episodeNotesJson.contains("Temporal Loom cliffhanger"))
+
+        // Wave 4 #1: Profile JSON watched count helper
+        val profileJson = Json.encodeToString(kotlinx.serialization.builtins.ListSerializer(UserWatchStateEntity.serializer()), existing)
+        assertEquals(2, com.multiverse.continuity.data.repository.WatchStateBackupManager.countWatchedInProfileJson(profileJson))
+
+        // Wave 4 #6: Trakt Movies + Individual TV Episodes sync payload
+        val traktEntries = listOf(
+            TimelineEntryRelation(
+                catalog = MediaCatalogEntity(
+                    tmdbId = "movie:1726",
+                    mediaType = MediaType.MOVIE,
+                    title = "Iron Man",
+                    posterUrl = null,
+                    releaseDate = "2008-05-02",
+                    productionStudio = "Marvel Studios",
+                    earthId = EarthId.EARTH_616,
+                    inUniverseYearStart = 2008,
+                    chronologicalSortKey = 10.0,
+                    narrativeMultiverseSortKey = 10.0,
+                    placementSource = PlacementSource.CURATED,
+                    placementReasoning = "Test",
+                    rawTmdbNumericId = 1726
+                ),
+                watchState = UserWatchStateEntity(tmdbId = "movie:1726", isWatched = true, watchedDate = "2026-12-20")
+            ),
+            TimelineEntryRelation(
+                catalog = MediaCatalogEntity(
+                    tmdbId = "tv:1403:s1:e17-22",
+                    mediaType = MediaType.TV,
+                    title = "Agents of S.H.I.E.L.D. (S1 Ep 17–22)",
+                    posterUrl = null,
+                    releaseDate = "2014-04-08",
+                    productionStudio = "ABC / Marvel Television",
+                    earthId = EarthId.EARTH_616,
+                    inUniverseYearStart = 2014,
+                    chronologicalSortKey = 120.0,
+                    narrativeMultiverseSortKey = 120.0,
+                    placementSource = PlacementSource.CURATED,
+                    placementReasoning = "HYDRA uprising",
+                    parentSeriesTmdbId = 1403,
+                    seasonNumber = 1,
+                    totalEpisodes = 6
+                ),
+                watchState = UserWatchStateEntity(
+                    tmdbId = "tv:1403:s1:e17-22",
+                    isWatched = false,
+                    watchedEpisodesCount = 2,
+                    checkedEpisodeNumbers = listOf(17, 18),
+                    watchedDate = "2026-12-24"
+                )
+            )
+        )
+        val (traktJson, traktSummary) = com.multiverse.continuity.data.repository.WatchStateBackupManager
+            .buildTraktHistoryPayload(traktEntries)
+        assertEquals(1, traktSummary.moviesSynced)
+        assertEquals(2, traktSummary.episodesSynced)
+        assertTrue(traktJson.contains("\"tmdb\":1726"))
+        assertTrue(traktJson.contains("\"tmdb\":1403"))
+        assertTrue(traktJson.contains("\"number\":17"))
+        assertTrue(traktJson.contains("\"number\":18"))
 
         fun item(id: String, type: MediaType, runtime: Int, eps: Int = 1) = TimelineEntryRelation(
             catalog = MediaCatalogEntity(

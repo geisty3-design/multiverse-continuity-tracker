@@ -27,6 +27,8 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -45,24 +47,53 @@ import kotlin.math.abs
 
 @Serializable
 data class UserWatchStateBackupEnvelope(
-    val schemaVersion: Int = 4,
+    val schemaVersion: Int = 5,
     val exportedAtEpochMs: Long,
+    val profileName: String = "Primary Canon",
     val watchStates: List<UserWatchStateEntity>,
     val customWatchlists: List<CustomWatchlistEntity> = emptyList()
 )
 
+enum class ProfileAvatarCrest(val code: String, val label: String) {
+    EARTH_616("616", "Earth-616"),
+    TVA("TVA", "TVA Analyst"),
+    XMEN_97("X-97", "X-Men '97"),
+    SPIDER("SPDR", "Spider-Verse"),
+    SHIELD("SHLD", "S.H.I.E.L.D."),
+    FANTASTIC("F4", "First Steps"),
+    KIDS("KIDS", "Kids ≤PG-13")
+}
+
+data class RollingSnapshotSummary(
+    val fileName: String,
+    val modifiedEpochMs: Long,
+    val sizeBytes: Long,
+    val watchedCount: Int
+)
+
 enum class BackupRestoreMode(val displayName: String) {
-    ADDITIVE_MERGE("Selective Merge (Keep Local Notes & Watched)"),
-    EXACT_MIRROR("Exact Mirror (Replace Current Profile State)")
+    ADDITIVE_MERGE("Selective Merge (Keep Local Notes, Episodes & Watched)"),
+    EXACT_MIRROR("Exact Mirror (Auto-Saves Safety Backup First)")
 }
 
 data class RestoreDiffPreview(
     val sourceUriString: String,
+    val sourceLabel: String = "Backup File",
+    val rawJsonPayload: String = "",
     val incomingTotal: Int,
     val newlyWatchedAdditions: Int,
+    val episodeProgressAdvancesCount: Int = 0,
     val ratingChangesCount: Int,
     val preservedLocalNotesCount: Int,
-    val wouldRemoveInMirrorCount: Int
+    val mergedNotesCount: Int = 0,
+    val incomingWatchlistsCount: Int = 0,
+    val wouldRemoveInMirrorCount: Int,
+    val newlyWatchedTitlesSample: List<String> = emptyList()
+)
+
+data class TraktSyncSummary(
+    val moviesSynced: Int,
+    val episodesSynced: Int
 )
 
 enum class WatchPartyTimeBudget(val label: String) {
@@ -90,9 +121,13 @@ data class CsvImportReport(
 )
 
 /**
- * Exports, shares (Save to Google Drive / Nearby Share / Messages), manages Multiple Local Viewer
- * Profiles, Rolling Local Backups, Pre-Restore Diff Previews, Trakt Scrobbling, and Compact/QR
- * Family & Watch-Party Co-Watch Pairing.
+ * Wave 4 & Wave 8 Vault Engine:
+ * - Multiple Local Household Viewer Profiles (Avatar Crests, Clone/Fork for Rewatch, Rename, Auto Kids Mode)
+ * - Scheduled & On-Demand Rolling Local Backups (retaining latest 5 snapshots + SAF folder mirror)
+ * - Granular Pre-Restore Diff Preview + Episode-Note-Safe Additive Merge vs. Auto-Safety Exact Mirror
+ * - Two-Device Private GitHub Gist & Google Drive / SAF Folder Bi-Directional Sync (Phone <-> Tablet)
+ * - Trakt.tv Movies + Individual TV Episodes Sync & Automatic Background Scrobbling
+ * - Living-Room Compact `MCT1:` Co-Watch Pairing & `MWL1:` Watchlist Share Codes
  */
 class WatchStateBackupManager(
     private val context: Context,
@@ -108,11 +143,15 @@ class WatchStateBackupManager(
         encodeDefaults = true
     }
 
+    private val httpClient = OkHttpClient()
+
     private suspend fun buildCurrentEnvelopeJson(): Pair<String, Int> {
         val allStates = userWatchStateDao.getAllWatchStatesSnapshot()
         val allLists = customWatchlistDao.getAllSnapshot()
+        val profileName = settingsDataStore?.getSnapshot()?.activeViewerProfileName ?: "Primary Canon"
         val envelope = UserWatchStateBackupEnvelope(
             exportedAtEpochMs = System.currentTimeMillis(),
+            profileName = profileName,
             watchStates = allStates,
             customWatchlists = allLists
         )
@@ -132,14 +171,14 @@ class WatchStateBackupManager(
     }
 
     /**
-     * Wave 4 #1: Multiple Local Viewer Profiles.
-     * Saves the active profile's `user_watch_state` snapshot into `viewer_profiles`, then swaps
-     * `user_watch_state` cleanly to [targetProfileId] without touching catalog or custom pins.
+     * Wave 4 #1: Multiple Local Viewer Profiles with Clone-Current-Progress ("Fork for Rewatch"),
+     * Marvel Avatar Crests, and automatic Kid-Safe Family Mode activation for `KIDS` profiles.
      */
     suspend fun switchOrCreateViewerProfile(
         targetProfileId: String,
         targetDisplayName: String,
-        avatarBadge: String = "616"
+        avatarBadge: String = "616",
+        cloneCurrentWatchState: Boolean = false
     ): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
             val vaultDao = vaultAndLoreDao ?: error("Profile vault DAO unavailable.")
@@ -147,34 +186,39 @@ class WatchStateBackupManager(
             val currentSettings = dataStore.getSnapshot()
             val now = System.currentTimeMillis()
 
-            // 1. Snapshot current active profile first
+            // 1. Snapshot current active profile into `viewer_profiles`
             val currentStates = userWatchStateDao.getAllWatchStatesSnapshot()
             val existingCurrentProfile = vaultDao.getViewerProfileById(currentSettings.activeViewerProfileId)
             vaultDao.upsertViewerProfile(
                 ViewerProfileEntity(
                     profileId = currentSettings.activeViewerProfileId,
                     displayName = currentSettings.activeViewerProfileName,
-                    avatarBadge = existingCurrentProfile?.avatarBadge ?: "616",
+                    avatarBadge = existingCurrentProfile?.avatarBadge ?: currentSettings.activeViewerProfileBadge,
                     watchStatesJson = prettyJson.encodeToString(currentStates),
                     updatedAtEpochMs = now
                 )
             )
 
-            // 2. Load or initialize target profile
+            // 2. Load existing target profile or initialize (empty vs. cloned from current)
             val targetExisting = vaultDao.getViewerProfileById(targetProfileId)
-            val targetStates: List<UserWatchStateEntity> = if (targetExisting != null && targetExisting.watchStatesJson.isNotBlank()) {
-                runCatching {
-                    prettyJson.decodeFromString<List<UserWatchStateEntity>>(targetExisting.watchStatesJson)
-                }.getOrDefault(emptyList())
-            } else {
-                emptyList()
+            val targetStates: List<UserWatchStateEntity> = when {
+                targetExisting != null && targetExisting.watchStatesJson.isNotBlank() -> {
+                    runCatching {
+                        prettyJson.decodeFromString<List<UserWatchStateEntity>>(targetExisting.watchStatesJson)
+                    }.getOrDefault(emptyList())
+                }
+                cloneCurrentWatchState -> currentStates
+                else -> emptyList()
             }
+
+            val resolvedBadge = (targetExisting?.avatarBadge ?: avatarBadge).ifBlank { "616" }
+            val resolvedName = targetDisplayName.trim().ifBlank { "Marvel Profile" }
 
             vaultDao.upsertViewerProfile(
                 ViewerProfileEntity(
                     profileId = targetProfileId,
-                    displayName = targetDisplayName.trim().ifBlank { "Marvel Profile" },
-                    avatarBadge = targetExisting?.avatarBadge ?: avatarBadge,
+                    displayName = resolvedName,
+                    avatarBadge = resolvedBadge,
                     watchStatesJson = prettyJson.encodeToString(targetStates),
                     updatedAtEpochMs = now + 1
                 )
@@ -187,11 +231,53 @@ class WatchStateBackupManager(
             }
             dataStore.setActiveViewerProfile(
                 profileId = targetProfileId,
-                displayName = targetDisplayName.trim().ifBlank { "Marvel Profile" }
+                displayName = resolvedName,
+                badge = resolvedBadge
             )
+            if (resolvedBadge == ProfileAvatarCrest.KIDS.code) {
+                dataStore.setKidSafeFamilyMode(true)
+            }
+
             MultiverseUpNextWidgetProvider.refreshAllWidgets(context)
             WearSyncBridge.pushSnapshotToWatch(context)
             targetStates.count { it.isWatched }
+        }
+    }
+
+    /**
+     * Wave 4 #1: Renames or updates the Marvel Avatar Crest on an existing local viewer profile.
+     */
+    suspend fun renameViewerProfile(
+        profileId: String,
+        newDisplayName: String,
+        newAvatarBadge: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val vaultDao = vaultAndLoreDao ?: error("Profile vault DAO unavailable.")
+            val dataStore = settingsDataStore ?: error("Settings DataStore unavailable.")
+            val cleanName = newDisplayName.trim()
+            require(cleanName.isNotEmpty()) { "Profile name cannot be blank." }
+            val cleanBadge = newAvatarBadge.trim().ifBlank { "616" }
+            val settings = dataStore.getSnapshot()
+
+            val existing = vaultDao.getViewerProfileById(profileId)
+            val snapshotJson = if (profileId == settings.activeViewerProfileId) {
+                prettyJson.encodeToString(userWatchStateDao.getAllWatchStatesSnapshot())
+            } else {
+                existing?.watchStatesJson ?: "[]"
+            }
+            vaultDao.upsertViewerProfile(
+                ViewerProfileEntity(
+                    profileId = profileId,
+                    displayName = cleanName,
+                    avatarBadge = cleanBadge,
+                    watchStatesJson = snapshotJson,
+                    updatedAtEpochMs = System.currentTimeMillis()
+                )
+            )
+            if (profileId == settings.activeViewerProfileId) {
+                dataStore.setActiveViewerProfile(profileId, cleanName, cleanBadge)
+            }
         }
     }
 
@@ -206,59 +292,105 @@ class WatchStateBackupManager(
     }
 
     /**
-     * Wave 4 #2: Writes a timestamped rolling JSON backup (retaining the latest 5 local snapshots
-     * and optionally mirroring into a user-authorized SAF tree folder for Google Drive / Cloud sync).
+     * Wave 4 #2: Lists the retained local rolling JSON snapshots (up to 5) sorted newest-first.
      */
-    suspend fun writeRollingBackupSnapshot(): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            val (payload, count) = buildCurrentEnvelopeJson()
-            val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmm"))
-            val fileName = "multiverse_rolling_$stamp.json"
-
-            // Always retain latest 5 local rolling snapshots
-            val localDir = File(context.filesDir, "rolling_backups").apply { mkdirs() }
-            File(localDir, fileName).writeText(payload, Charsets.UTF_8)
-            val allRolling = localDir.listFiles()
-                ?.filter { it.name.endsWith(".json") }
-                ?.sortedByDescending { it.lastModified() }
-                .orEmpty()
-            allRolling.drop(5).forEach { it.delete() }
-
-            // Also mirror to user-authorized SAF folder (e.g. Google Drive / Nextcloud folder) if configured
-            val folderUriRaw = settingsDataStore?.getSnapshot()?.autoRollingBackupFolderUri.orEmpty()
-            var mirroredToFolder = false
-            if (folderUriRaw.isNotBlank()) {
-                runCatching {
-                    val treeUri = Uri.parse(folderUriRaw)
-                    val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(
-                        treeUri,
-                        DocumentsContract.getTreeDocumentId(treeUri)
-                    )
-                    val createdDoc = DocumentsContract.createDocument(
-                        context.contentResolver,
-                        parentDocUri,
-                        "application/json",
-                        fileName
-                    )
-                    if (createdDoc != null) {
-                        context.contentResolver.openOutputStream(createdDoc, "wt")
-                            ?.bufferedWriter(Charsets.UTF_8)
-                            ?.use { it.write(payload) }
-                        mirroredToFolder = true
-                    }
-                }
+    suspend fun listLocalRollingSnapshots(): List<RollingSnapshotSummary> = withContext(Dispatchers.IO) {
+        val localDir = File(context.filesDir, "rolling_backups")
+        if (!localDir.exists()) return@withContext emptyList()
+        localDir.listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".json") }
+            ?.sortedByDescending { it.lastModified() }
+            ?.take(5)
+            ?.map { f ->
+                val raw = runCatching { f.readText(Charsets.UTF_8) }.getOrDefault("")
+                val watched = runCatching {
+                    decodeStatesFromRawJson(raw).first.count { it.isWatched }
+                }.getOrDefault(0)
+                RollingSnapshotSummary(
+                    fileName = f.name,
+                    modifiedEpochMs = f.lastModified(),
+                    sizeBytes = f.length(),
+                    watchedCount = watched
+                )
             }
-
-            if (mirroredToFolder) {
-                "Saved rolling backup ($count entries) to local vault & synced Cloud/SAF folder."
-            } else {
-                "Saved rolling local snapshot $fileName ($count entries • last 5 retained)."
-            }
-        }
+            .orEmpty()
     }
 
     /**
-     * Wave 4 #3: Pre-Restore Diff Preview before committing any JSON backup restore.
+     * Wave 4 #2: Writes a timestamped rolling JSON backup (retaining the latest 5 local snapshots
+     * and optionally mirroring into a user-authorized SAF tree folder for Google Drive / Cloud sync).
+     */
+    suspend fun writeRollingBackupSnapshot(prefix: String = "multiverse_rolling"): Result<String> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val (payload, count) = buildCurrentEnvelopeJson()
+                val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmmss"))
+                val fileName = "${prefix}_$stamp.json"
+
+                val localDir = File(context.filesDir, "rolling_backups").apply { mkdirs() }
+                File(localDir, fileName).writeText(payload, Charsets.UTF_8)
+                val allRolling = localDir.listFiles()
+                    ?.filter { it.name.endsWith(".json") }
+                    ?.sortedByDescending { it.lastModified() }
+                    .orEmpty()
+                allRolling.drop(5).forEach { it.delete() }
+
+                val folderUriRaw = settingsDataStore?.getSnapshot()?.autoRollingBackupFolderUri.orEmpty()
+                var mirroredToFolder = false
+                if (folderUriRaw.isNotBlank()) {
+                    runCatching {
+                        val treeUri = Uri.parse(folderUriRaw)
+                        val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(
+                            treeUri,
+                            DocumentsContract.getTreeDocumentId(treeUri)
+                        )
+                        val createdDoc = DocumentsContract.createDocument(
+                            context.contentResolver,
+                            parentDocUri,
+                            "application/json",
+                            fileName
+                        )
+                        if (createdDoc != null) {
+                            context.contentResolver.openOutputStream(createdDoc, "wt")
+                                ?.bufferedWriter(Charsets.UTF_8)
+                                ?.use { it.write(payload) }
+                            mirroredToFolder = true
+                        }
+                    }
+                }
+
+                val summary = if (mirroredToFolder) {
+                    "Saved $fileName ($count entries) to local vault & synced Cloud/SAF folder."
+                } else {
+                    "Saved rolling snapshot $fileName ($count entries • last 5 retained)."
+                }
+                settingsDataStore?.recordAutoBackupOutcome(System.currentTimeMillis(), summary)
+                summary
+            }
+        }
+
+    private suspend fun buildPreviewFromRawPayload(
+        sourceUriOrKey: String,
+        sourceLabel: String,
+        rawJson: String
+    ): RestoreDiffPreview {
+        val (incoming, incomingLists) = decodeStatesFromRawJson(rawJson)
+        val existing = userWatchStateDao.getAllWatchStatesSnapshot()
+        val catalogTitleMap = mediaCatalogDao.getAllCatalogItemsSnapshot()
+            .associate { it.tmdbId to it.title }
+        return computeRestoreDiff(
+            sourceUriString = sourceUriOrKey,
+            existing = existing,
+            incoming = incoming,
+            incomingWatchlistsCount = incomingLists.size,
+            sourceLabel = sourceLabel,
+            rawJsonPayload = rawJson,
+            catalogTitlesById = catalogTitleMap
+        )
+    }
+
+    /**
+     * Wave 4 #3: Pre-Restore Diff Preview from a SAF file URI.
      */
     suspend fun previewImportDiffFromUri(sourceUri: Uri): Result<RestoreDiffPreview> =
         withContext(Dispatchers.IO) {
@@ -267,57 +399,254 @@ class WatchStateBackupManager(
                     ?.bufferedReader(Charsets.UTF_8)
                     ?.use { it.readText() }
                     ?: error("Unable to read selected JSON backup file.")
-                val incoming = decodeStatesFromRawJson(raw).first
-                val existing = userWatchStateDao.getAllWatchStatesSnapshot()
-                computeRestoreDiff(
-                    sourceUriString = sourceUri.toString(),
-                    existing = existing,
-                    incoming = incoming
+                buildPreviewFromRawPayload(
+                    sourceUriOrKey = sourceUri.toString(),
+                    sourceLabel = "Selected JSON File",
+                    rawJson = raw
                 )
             }
         }
 
     /**
-     * Wave 4 #6: Optional Trakt.tv Scrobble & Watch History Sync Hook.
+     * Wave 4 #2 & #3: Pre-Restore Diff Preview from one of the 5 retained local rolling snapshots.
      */
-    suspend fun syncWatchedHistoryToTrakt(traktBearerToken: String): Result<Int> =
+    suspend fun previewImportDiffFromLocalSnapshot(fileName: String): Result<RestoreDiffPreview> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val file = File(File(context.filesDir, "rolling_backups"), fileName)
+                require(file.exists()) { "Rolling snapshot $fileName no longer exists." }
+                val raw = file.readText(Charsets.UTF_8)
+                buildPreviewFromRawPayload(
+                    sourceUriOrKey = "rolling://$fileName",
+                    sourceLabel = "Rolling Snapshot ($fileName)",
+                    rawJson = raw
+                )
+            }
+        }
+
+    /**
+     * Wave 4 #5: Pulls the newest `.json` snapshot from the user's bound SAF / Google Drive sync
+     * folder on a second device (e.g. Android tablet) straight into the Pre-Restore Diff Preview!
+     */
+    suspend fun pullLatestDiffFromBoundFolder(): Result<RestoreDiffPreview> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val folderUriRaw = settingsDataStore?.getSnapshot()?.autoRollingBackupFolderUri.orEmpty()
+                require(folderUriRaw.isNotBlank()) { "Bind a Google Drive / SAF Auto-Sync Folder first." }
+                val treeUri = Uri.parse(folderUriRaw)
+                val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
+                    treeUri,
+                    DocumentsContract.getTreeDocumentId(treeUri)
+                )
+                var newestDocId: String? = null
+                var newestName = ""
+                var newestMod = -1L
+
+                context.contentResolver.query(
+                    childrenUri,
+                    arrayOf(
+                        DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                        DocumentsContract.Document.COLUMN_LAST_MODIFIED
+                    ),
+                    null,
+                    null,
+                    null
+                )?.use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val docId = cursor.getString(0).orEmpty()
+                        val name = cursor.getString(1).orEmpty()
+                        val mod = cursor.getLong(2)
+                        if (name.endsWith(".json", ignoreCase = true) && mod >= newestMod) {
+                            newestMod = mod
+                            newestDocId = docId
+                            newestName = name
+                        }
+                    }
+                }
+
+                val targetDocId = newestDocId
+                    ?: error("No .json backup snapshots found in the bound sync folder yet.")
+                val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, targetDocId)
+                val raw = context.contentResolver.openInputStream(docUri)
+                    ?.bufferedReader(Charsets.UTF_8)
+                    ?.use { it.readText() }
+                    ?: error("Unable to read $newestName from bound sync folder.")
+
+                buildPreviewFromRawPayload(
+                    sourceUriOrKey = docUri.toString(),
+                    sourceLabel = "Synced Folder ($newestName)",
+                    rawJson = raw
+                )
+            }
+        }
+
+    /**
+     * Wave 4 #5: Two-Device Private GitHub Gist Push (creates a new Secret Gist if [existingGistId]
+     * is blank, or updates `multiverse_continuity_vault.json` in place when [existingGistId] is set).
+     */
+    suspend fun pushVaultToPrivateGist(
+        githubToken: String,
+        existingGistId: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanToken = githubToken.trim()
+            require(cleanToken.isNotEmpty()) { "Enter a GitHub Personal Access Token (with `gist` scope) first." }
+            val cleanGistId = existingGistId.trim()
+            val (vaultPayload, count) = buildCurrentEnvelopeJson()
+
+            val bodyJson = buildJsonObject {
+                put("description", "Multiverse Continuity Tracker Private Two-Device Sync Vault")
+                if (cleanGistId.isEmpty()) {
+                    put("public", false)
+                }
+                put(
+                    "files",
+                    buildJsonObject {
+                        put(
+                            GIST_VAULT_FILENAME,
+                            buildJsonObject {
+                                put("content", vaultPayload)
+                            }
+                        )
+                    }
+                )
+            }.toString()
+
+            val url = if (cleanGistId.isEmpty()) {
+                "https://api.github.com/gists"
+            } else {
+                "https://api.github.com/gists/$cleanGistId"
+            }
+            val reqBuilder = Request.Builder()
+                .url(url)
+                .addHeader("Accept", "application/vnd.github+json")
+                .addHeader("Authorization", "Bearer $cleanToken")
+                .addHeader("X-GitHub-Api-Version", "2022-11-28")
+
+            val req = if (cleanGistId.isEmpty()) {
+                reqBuilder.post(bodyJson.toRequestBody("application/json".toMediaType())).build()
+            } else {
+                reqBuilder.patch(bodyJson.toRequestBody("application/json".toMediaType())).build()
+            }
+
+            val returnedGistId = httpClient.newCall(req).execute().use { resp ->
+                val respBody = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    error("GitHub Gist API returned HTTP ${resp.code}")
+                }
+                val parsed = prettyJson.parseToJsonElement(respBody).jsonObject
+                parsed["id"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                    ?: cleanGistId.ifBlank { error("GitHub Gist response missing gist ID.") }
+            }
+
+            settingsDataStore?.updatePrivateGistConfig(cleanToken, returnedGistId)
+            settingsDataStore?.recordAutoBackupOutcome(
+                System.currentTimeMillis(),
+                "Synced $count entries to Private GitHub Gist ($returnedGistId)."
+            )
+            returnedGistId
+        }
+    }
+
+    /**
+     * Wave 4 #5: Two-Device Private GitHub Gist Pull -> opens straight into Pre-Restore Diff Preview!
+     */
+    suspend fun pullVaultDiffFromPrivateGist(
+        githubToken: String,
+        gistId: String
+    ): Result<RestoreDiffPreview> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanToken = githubToken.trim()
+            val cleanGistId = gistId.trim()
+            require(cleanGistId.isNotEmpty()) { "Enter your Private GitHub Gist ID to pull." }
+
+            val reqBuilder = Request.Builder()
+                .url("https://api.github.com/gists/$cleanGistId")
+                .addHeader("Accept", "application/vnd.github+json")
+                .addHeader("X-GitHub-Api-Version", "2022-11-28")
+            if (cleanToken.isNotEmpty()) {
+                reqBuilder.addHeader("Authorization", "Bearer $cleanToken")
+            }
+
+            val vaultJson = httpClient.newCall(reqBuilder.get().build()).execute().use { resp ->
+                val respBody = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    error("GitHub Gist pull returned HTTP ${resp.code}")
+                }
+                val root = prettyJson.parseToJsonElement(respBody).jsonObject
+                val filesObj = root["files"]?.jsonObject
+                    ?: error("Gist contains no files.")
+                val targetFileObj = (filesObj[GIST_VAULT_FILENAME] ?: filesObj.values.firstOrNull())?.jsonObject
+                    ?: error("No JSON vault file found inside Gist.")
+                targetFileObj["content"]?.jsonPrimitive?.content
+                    ?: error("Gist file content was empty.")
+            }
+
+            if (cleanToken.isNotEmpty()) {
+                settingsDataStore?.updatePrivateGistConfig(cleanToken, cleanGistId)
+            }
+            buildPreviewFromRawPayload(
+                sourceUriOrKey = "gist://$cleanGistId",
+                sourceLabel = "Private GitHub Gist ($cleanGistId)",
+                rawJson = vaultJson
+            )
+        }
+    }
+
+    /**
+     * Wave 4 #6: Pushes BOTH watched Marvel Movies AND individual checked Marvel TV Episodes
+     * to Trakt.tv `/sync/history`.
+     */
+    suspend fun syncWatchedHistoryToTrakt(traktBearerToken: String): Result<TraktSyncSummary> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val cleanToken = traktBearerToken.trim()
                 require(cleanToken.isNotEmpty()) { "Enter your Trakt OAuth Bearer Token first." }
-                val watchedEntries = mediaCatalogDao.getAllTimelineEntriesSnapshot().filter { it.isWatched }
-                val moviesJson = buildJsonArray {
-                    watchedEntries.filter {
-                        it.catalog.mediaType == MediaType.MOVIE && it.catalog.rawTmdbNumericId != null
-                    }.forEach { entry ->
-                        add(
-                            buildJsonObject {
-                                put("ids", buildJsonObject { put("tmdb", entry.catalog.rawTmdbNumericId) })
-                                entry.watchState?.watchedDate?.takeIf { d -> d.length >= 10 }?.let { d ->
-                                    put("watched_at", "${d.take(10)}T20:00:00.000Z")
-                                }
-                            }
-                        )
-                    }
-                }
-                val payload = buildJsonObject { put("movies", moviesJson) }.toString()
-                val client = OkHttpClient()
-                val req = Request.Builder()
-                    .url("https://api.trakt.tv/sync/history")
-                    .addHeader("Content-Type", "application/json")
-                    .addHeader("Authorization", "Bearer $cleanToken")
-                    .addHeader("trakt-api-version", "2")
-                    .addHeader("trakt-api-key", "multiverse-continuity-tracker")
-                    .post(payload.toRequestBody("application/json".toMediaType()))
-                    .build()
-                client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) {
-                        error("Trakt API returned HTTP ${resp.code}")
-                    }
-                }
-                moviesJson.size
+                val allEntries = mediaCatalogDao.getAllTimelineEntriesSnapshot()
+                val (payload, summary) = buildTraktHistoryPayload(allEntries)
+                postPayloadToTraktHistory(cleanToken, payload)
+                summary
             }
         }
+
+    /**
+     * Wave 4 #6: Automatic real-time background Trakt scrobble hook triggered when the user checks
+     * off a Marvel movie or TV episode while `traktAutoScrobbleEnabled` is active.
+     */
+    suspend fun autoScrobbleSingleEntryIfEnabled(tmdbId: String) = withContext(Dispatchers.IO) {
+        runCatching {
+            val settings = settingsDataStore?.getSnapshot() ?: return@runCatching
+            val token = settings.traktAccessToken.trim()
+            if (!settings.traktAutoScrobbleEnabled || token.isEmpty()) return@runCatching
+
+            val catalog = mediaCatalogDao.getById(tmdbId) ?: return@runCatching
+            val ws = userWatchStateDao.getById(tmdbId) ?: return@runCatching
+            val relation = TimelineEntryRelation(catalog = catalog, watchState = ws)
+            if (!relation.isWatched && relation.effectiveWatchedEpisodes <= 0) return@runCatching
+
+            val (payload, summary) = buildTraktHistoryPayload(listOf(relation))
+            if (summary.moviesSynced > 0 || summary.episodesSynced > 0) {
+                postPayloadToTraktHistory(token, payload)
+            }
+        }
+    }
+
+    private fun postPayloadToTraktHistory(cleanToken: String, payload: String) {
+        val req = Request.Builder()
+            .url("https://api.trakt.tv/sync/history")
+            .addHeader("Content-Type", "application/json")
+            .addHeader("Authorization", "Bearer $cleanToken")
+            .addHeader("trakt-api-version", "2")
+            .addHeader("trakt-api-key", "multiverse-continuity-tracker")
+            .post(payload.toRequestBody("application/json".toMediaType()))
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                error("Trakt API returned HTTP ${resp.code}")
+            }
+        }
+    }
 
     suspend fun buildMyCoWatchPairingCode(): String = withContext(Dispatchers.IO) {
         val watchedIds = userWatchStateDao.getAllWatchStatesSnapshot()
@@ -392,11 +721,20 @@ class WatchStateBackupManager(
     companion object {
         private const val PAIRING_PREFIX = "MCT1:"
         private const val WATCHLIST_PREFIX = "MWL1:"
+        const val GIST_VAULT_FILENAME = "multiverse_continuity_vault.json"
 
         private val sharedJson = Json {
             prettyPrint = true
             ignoreUnknownKeys = true
             encodeDefaults = true
+        }
+
+        fun countWatchedInProfileJson(watchStatesJson: String): Int {
+            if (watchStatesJson.isBlank() || watchStatesJson == "[]") return 0
+            return runCatching {
+                sharedJson.decodeFromString<List<UserWatchStateEntity>>(watchStatesJson)
+                    .count { it.isWatched }
+            }.getOrDefault(0)
         }
 
         private fun gzipEncodeBase64Url(plainText: String): String {
@@ -412,10 +750,6 @@ class WatchStateBackupManager(
                 .use { it.readText() }
         }
 
-        /**
-         * Wave 8 #1: Encodes watched `tmdbId` keys into a compact URL-safe pairing string for
-         * zero-file living-room QR / copy-paste Co-Watch matching.
-         */
         fun encodeCoWatchPairingCode(watchedTmdbIds: Collection<String>): String {
             val body = watchedTmdbIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct().sorted().joinToString("|")
             return PAIRING_PREFIX + gzipEncodeBase64Url(body)
@@ -429,9 +763,6 @@ class WatchStateBackupManager(
             return payload.split("|").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
         }
 
-        /**
-         * Wave 8 #4: Compact Share Codes for Custom Watchlists (`MWL1:...`).
-         */
         fun encodeCustomWatchlistShareCode(watchlist: CustomWatchlistEntity): String {
             val raw = sharedJson.encodeToString(watchlist)
             return WATCHLIST_PREFIX + gzipEncodeBase64Url(raw)
@@ -448,9 +779,6 @@ class WatchStateBackupManager(
             )
         }
 
-        /**
-         * Wave 8 #2: "Tonight's Watch-Party Picker" filtering joint unwatched Co-Watch candidates by time budget.
-         */
         fun pickWatchPartyCandidate(
             togetherQueue: List<TimelineEntryRelation>,
             budget: WatchPartyTimeBudget,
@@ -472,25 +800,116 @@ class WatchStateBackupManager(
         }
 
         /**
-         * Wave 4 #3: Computes exact pre-restore diff between current Room watch state and an incoming backup.
+         * Wave 4 #4: Pure non-destructive additive merge preserving watched status, unioning
+         * checked episode checklists, per-episode notes maps, starred episodes, tags, owned formats,
+         * rewatch history dates, and distinct personal continuity notes.
+         */
+        fun mergeWatchStatesNonDestructive(
+            existing: List<UserWatchStateEntity>,
+            incoming: List<UserWatchStateEntity>
+        ): List<UserWatchStateEntity> {
+            val existingById = existing.associateBy { it.tmdbId }
+            return incoming.map { inc ->
+                val local = existingById[inc.tmdbId]
+                if (local == null) {
+                    inc
+                } else {
+                    val localEpNotes = runCatching {
+                        if (local.episodeNotesJson.isBlank() || local.episodeNotesJson == "{}") emptyMap()
+                        else sharedJson.decodeFromString<Map<String, String>>(local.episodeNotesJson)
+                    }.getOrDefault(emptyMap())
+                    val incEpNotes = runCatching {
+                        if (inc.episodeNotesJson.isBlank() || inc.episodeNotesJson == "{}") emptyMap()
+                        else sharedJson.decodeFromString<Map<String, String>>(inc.episodeNotesJson)
+                    }.getOrDefault(emptyMap())
+
+                    val mergedEpNotesMap = LinkedHashMap<String, String>()
+                    for ((k, v) in localEpNotes) {
+                        if (v.isNotBlank()) mergedEpNotesMap[k] = v
+                    }
+                    for ((k, v) in incEpNotes) {
+                        if (v.isBlank()) continue
+                        val cur = mergedEpNotesMap[k]
+                        mergedEpNotesMap[k] = when {
+                            cur.isNullOrBlank() -> v
+                            cur.contains(v, ignoreCase = true) -> cur
+                            v.contains(cur, ignoreCase = true) -> v
+                            else -> "$cur | $v"
+                        }
+                    }
+
+                    val mergedContinuityNote = when {
+                        local.continuityNotes.isBlank() -> inc.continuityNotes
+                        inc.continuityNotes.isBlank() -> local.continuityNotes
+                        local.continuityNotes.contains(inc.continuityNotes, ignoreCase = true) -> local.continuityNotes
+                        inc.continuityNotes.contains(local.continuityNotes, ignoreCase = true) -> inc.continuityNotes
+                        else -> "${local.continuityNotes}\n---\n${inc.continuityNotes}"
+                    }
+
+                    val mergedCheckedEps = (local.checkedEpisodeNumbers + inc.checkedEpisodeNumbers)
+                        .distinct()
+                        .sorted()
+
+                    inc.copy(
+                        isWatched = inc.isWatched || local.isWatched,
+                        watchedDate = local.watchedDate ?: inc.watchedDate,
+                        personalRating = inc.personalRating ?: local.personalRating,
+                        continuityNotes = mergedContinuityNote,
+                        customSortOverrideKey = local.customSortOverrideKey ?: inc.customSortOverrideKey,
+                        watchedWithTags = (local.watchedWithTags + inc.watchedWithTags).distinct(),
+                        ownedFormats = (local.ownedFormats + inc.ownedFormats).distinct(),
+                        starredEpisodeNumbers = (local.starredEpisodeNumbers + inc.starredEpisodeNumbers).distinct().sorted(),
+                        checkedEpisodeNumbers = mergedCheckedEps,
+                        episodeNotesJson = if (mergedEpNotesMap.isEmpty()) "{}" else sharedJson.encodeToString(mergedEpNotesMap),
+                        midCreditsWatched = local.midCreditsWatched || inc.midCreditsWatched,
+                        postCreditsWatched = local.postCreditsWatched || inc.postCreditsWatched,
+                        rewatchHistoryDates = (local.rewatchHistoryDates + inc.rewatchHistoryDates).distinct().sorted(),
+                        rewatchCount = maxOf(local.rewatchCount, inc.rewatchCount),
+                        watchedEpisodesCount = maxOf(
+                            maxOf(local.watchedEpisodesCount, inc.watchedEpisodesCount),
+                            mergedCheckedEps.size
+                        )
+                    )
+                }
+            }
+        }
+
+        /**
+         * Wave 4 #3: Computes exact itemized pre-restore diff between current Room watch state and an incoming backup.
          */
         fun computeRestoreDiff(
             sourceUriString: String,
             existing: List<UserWatchStateEntity>,
-            incoming: List<UserWatchStateEntity>
+            incoming: List<UserWatchStateEntity>,
+            incomingWatchlistsCount: Int = 0,
+            sourceLabel: String = "Backup File",
+            rawJsonPayload: String = "",
+            catalogTitlesById: Map<String, String> = emptyMap()
         ): RestoreDiffPreview {
             val existingById = existing.associateBy { it.tmdbId }
             val incomingById = incoming.associateBy { it.tmdbId }
 
             var newWatched = 0
+            var epAdvances = 0
             var ratingUpdates = 0
+            var notesMerged = 0
+            val sampleNewTitles = mutableListOf<String>()
+
             for (inc in incoming) {
                 val cur = existingById[inc.tmdbId]
                 if (inc.isWatched && cur?.isWatched != true) {
                     newWatched++
+                    if (sampleNewTitles.size < 5) {
+                        sampleNewTitles += (catalogTitlesById[inc.tmdbId] ?: inc.tmdbId)
+                    }
+                } else if (!inc.isWatched && inc.watchedEpisodesCount > (cur?.watchedEpisodesCount ?: 0)) {
+                    epAdvances++
                 }
                 if (inc.personalRating != null && inc.personalRating != cur?.personalRating) {
                     ratingUpdates++
+                }
+                if (inc.continuityNotes.isNotBlank() && inc.continuityNotes != cur?.continuityNotes) {
+                    notesMerged++
                 }
             }
             val localNotesPreserved = existing.count {
@@ -502,11 +921,115 @@ class WatchStateBackupManager(
 
             return RestoreDiffPreview(
                 sourceUriString = sourceUriString,
+                sourceLabel = sourceLabel,
+                rawJsonPayload = rawJsonPayload,
                 incomingTotal = incoming.size,
                 newlyWatchedAdditions = newWatched,
+                episodeProgressAdvancesCount = epAdvances,
                 ratingChangesCount = ratingUpdates,
                 preservedLocalNotesCount = localNotesPreserved,
-                wouldRemoveInMirrorCount = removedInMirror
+                mergedNotesCount = notesMerged,
+                incomingWatchlistsCount = incomingWatchlistsCount,
+                wouldRemoveInMirrorCount = removedInMirror,
+                newlyWatchedTitlesSample = sampleNewTitles
+            )
+        }
+
+        /**
+         * Wave 4 #6: Builds Trakt `/sync/history` JSON payload covering BOTH watched Marvel Movies
+         * AND individual checked Marvel TV Episodes (including interleaved split blocks).
+         */
+        fun buildTraktHistoryPayload(entries: List<TimelineEntryRelation>): Pair<String, TraktSyncSummary> {
+            var movieCount = 0
+            val moviesJson = buildJsonArray {
+                entries.filter {
+                    it.isWatched && it.catalog.mediaType != MediaType.TV && it.catalog.rawTmdbNumericId != null
+                }.forEach { entry ->
+                    movieCount++
+                    add(
+                        buildJsonObject {
+                            put("ids", buildJsonObject { put("tmdb", entry.catalog.rawTmdbNumericId) })
+                            entry.watchState?.watchedDate?.takeIf { d -> d.length >= 10 }?.let { d ->
+                                put("watched_at", "${d.take(10)}T20:00:00.000Z")
+                            }
+                        }
+                    )
+                }
+            }
+
+            // Aggregate checked episode numbers across split blocks belonging to the same (seriesTmdbId, seasonNumber)
+            data class EpStamp(val epNum: Int, val watchedDateIso: String?)
+            val tvBySeriesAndSeason = linkedMapOf<Int, MutableMap<Int, MutableMap<Int, EpStamp>>>()
+
+            entries.filter { it.catalog.mediaType == MediaType.TV }.forEach { entry ->
+                val seriesId = entry.catalog.parentSeriesTmdbId
+                    ?: entry.catalog.rawTmdbNumericId
+                    ?: entry.catalog.tmdbId.split(":").getOrNull(1)?.toIntOrNull()
+                    ?: return@forEach
+                val seasonNum = entry.catalog.seasonNumber
+                    ?: entry.catalog.tmdbId.split(":").getOrNull(2)?.removePrefix("s")?.toIntOrNull()
+                    ?: 1
+                val checkedEps = entry.effectiveCheckedEpisodeSet
+                if (checkedEps.isEmpty()) return@forEach
+
+                val watchedAt = entry.watchState?.watchedDate?.takeIf { it.length >= 10 }?.take(10)
+                val seasonMap = tvBySeriesAndSeason.getOrPut(seriesId) { linkedMapOf() }
+                val epMap = seasonMap.getOrPut(seasonNum) { linkedMapOf() }
+                for (epNum in checkedEps) {
+                    val prev = epMap[epNum]
+                    if (prev == null || (prev.watchedDateIso == null && watchedAt != null)) {
+                        epMap[epNum] = EpStamp(epNum, watchedAt)
+                    }
+                }
+            }
+
+            var episodeCount = 0
+            val showsJson = buildJsonArray {
+                for ((seriesTmdbId, seasonsMap) in tvBySeriesAndSeason) {
+                    add(
+                        buildJsonObject {
+                            put("ids", buildJsonObject { put("tmdb", seriesTmdbId) })
+                            put(
+                                "seasons",
+                                buildJsonArray {
+                                    for ((seasonNum, epsMap) in seasonsMap.entries.sortedBy { it.key }) {
+                                        add(
+                                            buildJsonObject {
+                                                put("number", seasonNum)
+                                                put(
+                                                    "episodes",
+                                                    buildJsonArray {
+                                                        for (ep in epsMap.values.sortedBy { it.epNum }) {
+                                                            episodeCount++
+                                                            add(
+                                                                buildJsonObject {
+                                                                    put("number", ep.epNum)
+                                                                    ep.watchedDateIso?.let { d ->
+                                                                        put("watched_at", "${d}T20:00:00.000Z")
+                                                                    }
+                                                                }
+                                                            )
+                                                        }
+                                                    }
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            )
+                        }
+                    )
+                }
+            }
+
+            val payload = buildJsonObject {
+                put("movies", moviesJson)
+                put("shows", showsJson)
+            }.toString()
+
+            return payload to TraktSyncSummary(
+                moviesSynced = movieCount,
+                episodesSynced = episodeCount
             )
         }
 
@@ -551,28 +1074,18 @@ class WatchStateBackupManager(
                     !youWatched && theyWatched -> onlyPartner++
                     else -> {
                         neither++
-                        if (togetherQueue.size < 16) {
-                            togetherQueue += entry
-                        }
+                        togetherQueue += entry
                     }
                 }
             }
 
-            val unionActive = (bothWatched + onlyYou + onlyPartner).coerceAtLeast(1)
-            val overlapPct = if (bothWatched + onlyYou + onlyPartner == 0) {
-                100
-            } else {
-                ((bothWatched * 100f) / unionActive).toInt().coerceIn(0, 100)
-            }
+            val activeUnion = (bothWatched + onlyYou + onlyPartner).coerceAtLeast(1)
+            val overlapPct = ((bothWatched * 100.0) / activeUnion).toInt().coerceIn(0, 100)
 
-            val doomsdayPrereqs = sortedCatalog
-                .firstOrNull { it.catalog.tmdbId == "movie:1003596" }
-                ?.catalog?.prerequisiteTmdbIds
-                .orEmpty()
-                .toSet()
-
+            val doomsdayEntry = sortedCatalog.firstOrNull { it.catalog.tmdbId == "movie:1003596" }
+            val prereqIds = doomsdayEntry?.catalog?.prerequisiteTmdbIds.orEmpty().toSet()
             val catchUpDoomsday = sortedCatalog.filter { entry ->
-                entry.catalog.tmdbId in doomsdayPrereqs &&
+                entry.catalog.tmdbId in prereqIds &&
                     (!entry.isWatched || entry.catalog.tmdbId !in partnerWatchedIds)
             }
 
@@ -933,9 +1446,21 @@ class WatchStateBackupManager(
         }
 
     /**
-     * Wave 4 #4: Supports both Selective Non-Destructive Merge (`ADDITIVE_MERGE`) and
-     * Exact Mirror Replacement (`EXACT_MIRROR`).
+     * Wave 4 #4: Restores from a [RestoreDiffPreview] (supporting SAF files, local 5-snapshot
+     * rolling backups, synced SAF folders, and Private GitHub Gists) using either non-destructive
+     * [BackupRestoreMode.ADDITIVE_MERGE] or auto-safety-snapshotted [BackupRestoreMode.EXACT_MIRROR].
      */
+    suspend fun applyRestorePreview(
+        preview: RestoreDiffPreview,
+        mode: BackupRestoreMode
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        if (preview.rawJsonPayload.isNotBlank()) {
+            importFromRawJson(preview.rawJsonPayload, mode)
+        } else {
+            importFromUri(Uri.parse(preview.sourceUriString), mode)
+        }
+    }
+
     suspend fun importFromUri(
         sourceUri: Uri,
         mode: BackupRestoreMode = BackupRestoreMode.ADDITIVE_MERGE
@@ -945,9 +1470,22 @@ class WatchStateBackupManager(
                 ?.bufferedReader(Charsets.UTF_8)
                 ?.use { it.readText() }
                 ?: error("Unable to read selected JSON backup file.")
+            importFromRawJson(raw, mode).getOrThrow()
+        }
+    }
 
-            val (importedStates, importedLists) = decodeStatesFromRawJson(raw)
-            val existingById = userWatchStateDao.getAllWatchStatesSnapshot().associateBy { it.tmdbId }
+    suspend fun importFromRawJson(
+        rawJson: String,
+        mode: BackupRestoreMode = BackupRestoreMode.ADDITIVE_MERGE
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (importedStates, importedLists) = decodeStatesFromRawJson(rawJson)
+            val existingList = userWatchStateDao.getAllWatchStatesSnapshot()
+
+            // Wave 4 #2 & #4: Automatically save a pre-restore safety snapshot before any Exact Mirror replacement!
+            if (mode == BackupRestoreMode.EXACT_MIRROR && existingList.isNotEmpty()) {
+                writeRollingBackupSnapshot(prefix = "multiverse_pre_mirror_safety")
+            }
 
             val now = System.currentTimeMillis()
             for (state in importedStates) {
@@ -991,21 +1529,7 @@ class WatchStateBackupManager(
                 userWatchStateDao.clearAllWatchStates()
                 userWatchStateDao.upsertAllWatchStates(importedStates)
             } else {
-                val mergedStates = importedStates.map { inc ->
-                    val local = existingById[inc.tmdbId]
-                    if (local == null) inc
-                    else inc.copy(
-                        isWatched = inc.isWatched || local.isWatched,
-                        watchedDate = inc.watchedDate ?: local.watchedDate,
-                        personalRating = inc.personalRating ?: local.personalRating,
-                        continuityNotes = inc.continuityNotes.ifBlank { local.continuityNotes },
-                        watchedWithTags = (local.watchedWithTags + inc.watchedWithTags).distinct(),
-                        ownedFormats = (local.ownedFormats + inc.ownedFormats).distinct(),
-                        starredEpisodeNumbers = (local.starredEpisodeNumbers + inc.starredEpisodeNumbers).distinct().sorted(),
-                        rewatchCount = maxOf(local.rewatchCount, inc.rewatchCount),
-                        watchedEpisodesCount = maxOf(local.watchedEpisodesCount, inc.watchedEpisodesCount)
-                    )
-                }
+                val mergedStates = mergeWatchStatesNonDestructive(existingList, importedStates)
                 userWatchStateDao.upsertAllWatchStates(mergedStates)
             }
 

@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -33,10 +34,12 @@ import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
@@ -52,6 +55,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -93,8 +97,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.multiverse.continuity.BuildConfig
+import com.multiverse.continuity.data.local.entity.ViewerProfileEntity
 import com.multiverse.continuity.data.preferences.MultiverseThemePalette
 import com.multiverse.continuity.data.repository.BackupRestoreMode
+import com.multiverse.continuity.data.repository.ProfileAvatarCrest
 import com.multiverse.continuity.data.repository.WatchPartyTimeBudget
 import com.multiverse.continuity.data.repository.WatchStateBackupManager
 import java.time.Instant
@@ -127,10 +133,21 @@ fun SettingsScreen(
     var traktToken by rememberSaveable(state.savedSettings.traktAccessToken) {
         mutableStateOf(state.savedSettings.traktAccessToken)
     }
+    var gistToken by rememberSaveable(state.savedSettings.githubGistToken) {
+        mutableStateOf(state.savedSettings.githubGistToken)
+    }
+    var gistId by rememberSaveable(state.savedSettings.githubGistId) {
+        mutableStateOf(state.savedSettings.githubGistId)
+    }
 
     var showTmdbToken by remember { mutableStateOf(false) }
     var showGeminiKey by remember { mutableStateOf(false) }
+    var showGistToken by remember { mutableStateOf(false) }
     var newProfileNameDraft by remember { mutableStateOf("") }
+    var newProfileCrest by remember { mutableStateOf(ProfileAvatarCrest.EARTH_616) }
+    var cloneCurrentForNewProfile by remember { mutableStateOf(false) }
+    var editingProfile by remember { mutableStateOf<ViewerProfileEntity?>(null) }
+    var expandRollingVaultList by remember { mutableStateOf(false) }
     var partnerCodeInput by remember { mutableStateOf("") }
     var selectedRestoreMode by remember { mutableStateOf(BackupRestoreMode.ADDITIVE_MERGE) }
     var partyBudget by remember { mutableStateOf(WatchPartyTimeBudget.ANY) }
@@ -456,7 +473,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 3. Wave 4 #1: Multiple Local Viewer Profiles Card
+            // 3. Wave 4 #1: Multiple Local Viewer Profiles (Crests, Clone/Fork for Rewatch, Rename & Live Counts)
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(
@@ -482,25 +499,35 @@ fun SettingsScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Active: ${state.savedSettings.activeViewerProfileName} • Each profile stores an isolated Room watch log.",
+                                text = "Active: [${state.savedSettings.activeViewerProfileBadge}] ${state.savedSettings.activeViewerProfileName} • Isolated Room watch logs.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
 
-                    val allProfiles = remember(state.viewerProfiles, state.savedSettings.activeViewerProfileId, state.savedSettings.activeViewerProfileName) {
+                    val allProfiles = remember(
+                        state.viewerProfiles,
+                        state.savedSettings.activeViewerProfileId,
+                        state.savedSettings.activeViewerProfileName,
+                        state.savedSettings.activeViewerProfileBadge
+                    ) {
                         val hasDefault = state.viewerProfiles.any { it.profileId == "default" }
                         val list = state.viewerProfiles.toMutableList()
                         if (!hasDefault) {
                             list.add(
                                 0,
-                                com.multiverse.continuity.data.local.entity.ViewerProfileEntity(
+                                ViewerProfileEntity(
                                     profileId = "default",
                                     displayName = if (state.savedSettings.activeViewerProfileId == "default") {
                                         state.savedSettings.activeViewerProfileName
                                     } else {
                                         "Primary Canon"
+                                    },
+                                    avatarBadge = if (state.savedSettings.activeViewerProfileId == "default") {
+                                        state.savedSettings.activeViewerProfileBadge
+                                    } else {
+                                        "616"
                                     }
                                 )
                             )
@@ -508,35 +535,126 @@ fun SettingsScreen(
                         list
                     }
 
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         allProfiles.forEach { profile ->
                             val isActive = profile.profileId == state.savedSettings.activeViewerProfileId
-                            FilterChip(
-                                selected = isActive,
-                                onClick = {
-                                    if (!isActive) {
-                                        viewModel.switchOrCreateProfile(profile.profileId, profile.displayName, profile.avatarBadge)
-                                    }
+                            val watchedCount = remember(profile.watchStatesJson) {
+                                WatchStateBackupManager.countWatchedInProfileJson(profile.watchStatesJson)
+                            }
+                            Surface(
+                                color = if (isActive) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
                                 },
-                                leadingIcon = if (isActive) {
-                                    { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(15.dp)) }
-                                } else null,
-                                trailingIcon = if (!isActive && profile.profileId != "default") {
-                                    {
-                                        IconButton(
-                                            onClick = { viewModel.deleteProfile(profile.profileId) },
-                                            modifier = Modifier.size(18.dp)
-                                        ) {
-                                            Icon(Icons.Default.Delete, contentDescription = "Delete ${profile.displayName}", modifier = Modifier.size(14.dp))
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        if (!isActive) {
+                                            viewModel.switchOrCreateProfile(
+                                                profileId = profile.profileId,
+                                                displayName = profile.displayName,
+                                                badge = profile.avatarBadge
+                                            )
                                         }
                                     }
-                                } else null,
-                                label = { Text(profile.displayName) }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "[${profile.avatarBadge}] ${profile.displayName}",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = if (isActive) {
+                                                "Active Household Profile"
+                                            } else {
+                                                "$watchedCount watched blocks saved • Tap to switch"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isActive) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            }
+                                        )
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(
+                                            onClick = { editingProfile = profile },
+                                            modifier = Modifier.size(28.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Edit,
+                                                contentDescription = "Rename ${profile.displayName}",
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                        if (!isActive && profile.profileId != "default") {
+                                            IconButton(
+                                                onClick = { viewModel.deleteProfile(profile.profileId) },
+                                                modifier = Modifier.size(28.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Delete,
+                                                    contentDescription = "Delete ${profile.displayName}",
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider()
+
+                    Text(
+                        text = "Create New Profile (Select Marvel Crest):",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        ProfileAvatarCrest.entries.forEach { crest ->
+                            FilterChip(
+                                selected = newProfileCrest == crest,
+                                onClick = { newProfileCrest = crest },
+                                label = {
+                                    Text(
+                                        text = "[${crest.code}] ${crest.label}",
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
                             )
                         }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { cloneCurrentForNewProfile = !cloneCurrentForNewProfile }
+                    ) {
+                        Checkbox(
+                            checked = cloneCurrentForNewProfile,
+                            onCheckedChange = { cloneCurrentForNewProfile = it }
+                        )
+                        Text(
+                            text = "Clone current profile's watched history (Fork for Rewatch)",
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
 
                     Row(
@@ -547,7 +665,7 @@ fun SettingsScreen(
                         OutlinedTextField(
                             value = newProfileNameDraft,
                             onValueChange = { newProfileNameDraft = it },
-                            label = { Text("Create new profile (e.g. Partner Rewatch, Kids)") },
+                            label = { Text("New profile name (e.g. Partner Rewatch, Kids)") },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
@@ -556,21 +674,27 @@ fun SettingsScreen(
                                 val clean = newProfileNameDraft.trim()
                                 if (clean.isNotEmpty()) {
                                     val slug = "profile_${System.currentTimeMillis()}"
-                                    viewModel.switchOrCreateProfile(slug, clean)
+                                    viewModel.switchOrCreateProfile(
+                                        profileId = slug,
+                                        displayName = clean,
+                                        badge = newProfileCrest.code,
+                                        cloneCurrentWatchState = cloneCurrentForNewProfile
+                                    )
                                     newProfileNameDraft = ""
+                                    cloneCurrentForNewProfile = false
                                 }
                             },
                             enabled = newProfileNameDraft.isNotBlank()
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null)
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Switch")
+                            Text("Create")
                         }
                     }
                 }
             }
 
-            // 4. API & Trakt Configuration Card
+            // 4. API & Wave 4 #6 Trakt.tv Movies + Episodes Scrobble Configuration Card
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(
@@ -583,7 +707,7 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "Auto-Discovery, Gemini AI & Trakt Keys",
+                        text = "Auto-Discovery, Gemini AI & Trakt.tv Scrobbling",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -636,12 +760,31 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = traktToken,
                         onValueChange = { traktToken = it },
-                        label = { Text("Trakt.tv OAuth Bearer Token (Optional Scrobble Sync)") },
-                        placeholder = { Text("Paste Trakt access token to push watched Marvel films...") },
+                        label = { Text("Trakt.tv OAuth Bearer Token (Movies + TV Episodes Sync)") },
+                        placeholder = { Text("Paste Trakt access token for Movies & Episodes sync...") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Auto-Scrobble New Movies & Episodes to Trakt", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Automatically pushes newly checked Marvel films and TV episodes in the background.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = state.savedSettings.traktAutoScrobbleEnabled,
+                            onCheckedChange = { viewModel.setTraktAutoScrobbleEnabled(it) }
+                        )
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -650,9 +793,10 @@ fun SettingsScreen(
                         if (traktToken.isNotBlank()) {
                             OutlinedButton(
                                 onClick = { viewModel.syncToTraktNow(traktToken) },
+                                enabled = !state.isVaultNetworkBusy,
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("Push to Trakt.tv")
+                                Text("Push All to Trakt")
                             }
                         }
                         Button(
@@ -757,7 +901,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 6. Wave 4 #2, #3, #4, #5: Cloud Vault, Rolling Auto-Backup & Pre-Restore Diff Card
+            // 6. Wave 4 #2, #3, #4, #5: Cloud Vault, 5-Snapshot Rolling Browser & Two-Device Gist/Drive Sync
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(
@@ -770,14 +914,14 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "Cloud Vault, Rolling Auto-Backups & Safe Restore",
+                        text = "Cloud Vault, 5-Snapshot Rolling Backups & Two-Device Sync",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Weekly rolling backups automatically retain your last 5 snapshots and can sync directly into an authorized Google Drive / SAF folder. Restoring always shows a Pre-Restore Diff Preview first.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = "Last Vault Activity: ${formatEpochTimestamp(state.savedSettings.lastAutoBackupEpochMs)} • ${state.savedSettings.lastAutoBackupSummary}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
                     )
 
                     FilledTonalButton(
@@ -791,7 +935,7 @@ fun SettingsScreen(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
                             onClick = { rollingFolderLauncher.launch(null) },
@@ -800,8 +944,8 @@ fun SettingsScreen(
                             Icon(Icons.Default.FolderOpen, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                if (state.savedSettings.autoRollingBackupFolderUri.isNotBlank()) "Change Auto-Folder"
-                                else "Set Auto-Sync Folder"
+                                if (state.savedSettings.autoRollingBackupFolderUri.isNotBlank()) "Change Folder"
+                                else "Bind Drive Folder"
                             )
                         }
                         OutlinedButton(
@@ -809,6 +953,161 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f)
                         ) {
                             Text("Snapshot Now")
+                        }
+                    }
+
+                    if (state.savedSettings.autoRollingBackupFolderUri.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = { viewModel.pullLatestFromBoundFolderNow() },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.FileDownload, contentDescription = null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Pull Latest Snapshot from Bound Sync Folder (Preview Diff)")
+                        }
+                    }
+
+                    // Wave 4 #2: Browsable 5-Snapshot Local Rolling Vault Drawer
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        expandRollingVaultList = !expandRollingVaultList
+                                        if (expandRollingVaultList) viewModel.refreshLocalRollingSnapshots()
+                                    },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Default.History,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Retained Local Rolling Snapshots (${state.rollingSnapshots.size}/5)",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Text(
+                                    text = if (expandRollingVaultList) "Hide" else "Browse",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+
+                            if (expandRollingVaultList) {
+                                if (state.rollingSnapshots.isEmpty()) {
+                                    Text(
+                                        text = "Tap 'Snapshot Now' above to create your first local rolling checkpoint.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                } else {
+                                    state.rollingSnapshots.forEach { snap ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = snap.fileName,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "${snap.watchedCount} watched • ${formatEpochTimestamp(snap.modifiedEpochMs)}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            TextButton(
+                                                onClick = {
+                                                    viewModel.previewRestoreLocalRollingSnapshot(snap.fileName)
+                                                }
+                                            ) {
+                                                Text("Diff & Restore")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider()
+
+                    // Wave 4 #5: Private GitHub Gist Two-Device Sync (Phone <-> Tablet)
+                    Text(
+                        text = "Private GitHub Gist Two-Device Sync (Phone ↔ Tablet)",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                    Text(
+                        text = "Syncs your watch vault through a private Secret Gist on your own GitHub account. Leave Gist ID blank on first Push to auto-create a Secret Gist.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = gistToken,
+                        onValueChange = { gistToken = it },
+                        label = { Text("GitHub Personal Access Token (`gist` scope)") },
+                        placeholder = { Text("ghp_... or github_pat_...") },
+                        singleLine = true,
+                        visualTransformation = if (showGistToken) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { showGistToken = !showGistToken }) {
+                                Icon(
+                                    imageVector = if (showGistToken) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = "Toggle GitHub Gist Token Visibility"
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = gistId,
+                        onValueChange = { gistId = it },
+                        label = { Text("Secret Gist ID (Auto-filled on first Push)") },
+                        placeholder = { Text("Leave blank to create new Secret Gist...") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilledTonalButton(
+                            onClick = { viewModel.pushToPrivateGistNow(gistToken, gistId) },
+                            enabled = gistToken.isNotBlank() && !state.isVaultNetworkBusy,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (gistId.isBlank()) "Create & Push Gist" else "Push to Gist")
+                        }
+                        OutlinedButton(
+                            onClick = { viewModel.pullFromPrivateGistNow(gistToken, gistId) },
+                            enabled = gistId.isNotBlank() && !state.isVaultNetworkBusy,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Pull & Diff Gist")
                         }
                     }
 
@@ -837,7 +1136,7 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Default.FileDownload, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Restore (Preview Diff)")
+                            Text("Restore JSON (Diff)")
                         }
                     }
                 }
@@ -1165,22 +1464,43 @@ fun SettingsScreen(
         }
     }
 
-    // Wave 4 #3 & #4: Pre-Restore Diff Preview & Merge vs. Exact Mirror Dialog
+    // Wave 4 #3 & #4: Granular Itemized Pre-Restore Diff Preview & Merge vs. Exact Mirror Dialog
     state.pendingRestoreDiff?.let { diff ->
         AlertDialog(
             onDismissRequest = { viewModel.cancelPendingRestore() },
             title = {
-                Text("Pre-Restore Backup Diff Preview", fontWeight = FontWeight.Bold)
+                Text("Pre-Restore Diff Preview", fontWeight = FontWeight.Bold)
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "• Incoming watch records: ${diff.incomingTotal}\n" +
-                            "• +${diff.newlyWatchedAdditions} newly watched titles to add\n" +
-                            "• ${diff.ratingChangesCount} personal rating updates\n" +
-                            "• ${diff.preservedLocalNotesCount} local-only continuity notes",
+                        text = "Source: ${diff.sourceLabel}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = buildString {
+                            appendLine("• Incoming watch records: ${diff.incomingTotal}")
+                            appendLine("• +${diff.newlyWatchedAdditions} newly watched titles to add")
+                            if (diff.episodeProgressAdvancesCount > 0) {
+                                appendLine("• +${diff.episodeProgressAdvancesCount} in-progress TV blocks advancing")
+                            }
+                            appendLine("• ${diff.ratingChangesCount} personal rating updates")
+                            if (diff.incomingWatchlistsCount > 0) {
+                                appendLine("• ${diff.incomingWatchlistsCount} custom watchlists included")
+                            }
+                            append("• ${diff.preservedLocalNotesCount} local-only notes preserved (${diff.mergedNotesCount} incoming notes)")
+                        },
                         style = MaterialTheme.typography.bodySmall
                     )
+                    if (diff.newlyWatchedTitlesSample.isNotEmpty()) {
+                        Text(
+                            text = "Sample additions: " + diff.newlyWatchedTitlesSample.joinToString(", "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
                     HorizontalDivider()
                     Text(
                         text = "Choose Restore Mode:",
@@ -1195,11 +1515,19 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
-                    if (selectedRestoreMode == BackupRestoreMode.EXACT_MIRROR && diff.wouldRemoveInMirrorCount > 0) {
+                    if (selectedRestoreMode == BackupRestoreMode.EXACT_MIRROR) {
                         Text(
-                            text = "Note: Exact Mirror will unmark ${diff.wouldRemoveInMirrorCount} locally watched entries not marked watched in this backup file.",
+                            text = if (diff.wouldRemoveInMirrorCount > 0) {
+                                "Safety Net: A local pre-restore snapshot is saved automatically first. Exact Mirror will unmark ${diff.wouldRemoveInMirrorCount} locally watched entries absent from this backup."
+                            } else {
+                                "Safety Net: A local pre-restore snapshot is saved automatically before replacing your active profile state."
+                            },
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error
+                            color = if (diff.wouldRemoveInMirrorCount > 0) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
                         )
                     }
                 }
@@ -1211,6 +1539,63 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { viewModel.cancelPendingRestore() }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // Wave 4 #1: Profile Rename & Marvel Crest Edit Dialog
+    editingProfile?.let { prof ->
+        var editName by remember(prof.profileId) { mutableStateOf(prof.displayName) }
+        var editBadge by remember(prof.profileId) { mutableStateOf(prof.avatarBadge.ifBlank { "616" }) }
+
+        AlertDialog(
+            onDismissRequest = { editingProfile = null },
+            title = { Text("Edit Household Profile", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = editName,
+                        onValueChange = { editName = it },
+                        label = { Text("Profile Display Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = "Marvel Crest Badge:",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        ProfileAvatarCrest.entries.forEach { crest ->
+                            FilterChip(
+                                selected = editBadge == crest.code,
+                                onClick = { editBadge = crest.code },
+                                label = {
+                                    Text("[${crest.code}] ${crest.label}", style = MaterialTheme.typography.labelSmall)
+                                }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.renameProfile(prof.profileId, editName, editBadge)
+                        editingProfile = null
+                    },
+                    enabled = editName.isNotBlank()
+                ) {
+                    Text("Save Profile")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingProfile = null }) {
                     Text("Cancel")
                 }
             }

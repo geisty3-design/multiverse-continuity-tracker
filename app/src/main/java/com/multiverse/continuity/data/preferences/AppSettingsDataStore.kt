@@ -41,12 +41,18 @@ data class AppSettingsSnapshot(
     val kidSafeFamilyMode: Boolean = false,
     val activeViewerProfileId: String = "default",
     val activeViewerProfileName: String = "Primary Canon",
+    val activeViewerProfileBadge: String = "616",
     val themePalette: MultiverseThemePalette = MultiverseThemePalette.DYNAMIC,
     val pureAmoledBlack: Boolean = false,
     val completedQuizIdsCsv: String = "",
     val bestAllTimeQuizStreak: Int = 0,
     val autoRollingBackupFolderUri: String = "",
-    val traktAccessToken: String = ""
+    val lastAutoBackupEpochMs: Long? = null,
+    val lastAutoBackupSummary: String = "Weekly rolling vault active (retains latest 5 snapshots)",
+    val githubGistToken: String = "",
+    val githubGistId: String = "",
+    val traktAccessToken: String = "",
+    val traktAutoScrobbleEnabled: Boolean = true
 ) {
     val completedQuizIds: Set<String>
         get() = completedQuizIdsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
@@ -81,12 +87,19 @@ class AppSettingsDataStore(private val context: Context) {
             kidSafeFamilyMode = prefs[KEY_KID_SAFE_FAMILY_MODE] ?: false,
             activeViewerProfileId = prefs[KEY_ACTIVE_PROFILE_ID]?.takeIf { it.isNotBlank() } ?: "default",
             activeViewerProfileName = prefs[KEY_ACTIVE_PROFILE_NAME]?.takeIf { it.isNotBlank() } ?: "Primary Canon",
+            activeViewerProfileBadge = prefs[KEY_ACTIVE_PROFILE_BADGE]?.takeIf { it.isNotBlank() } ?: "616",
             themePalette = palette,
             pureAmoledBlack = prefs[KEY_PURE_AMOLED_BLACK] ?: false,
             completedQuizIdsCsv = prefs[KEY_COMPLETED_QUIZ_IDS_CSV].orEmpty(),
             bestAllTimeQuizStreak = prefs[KEY_BEST_QUIZ_STREAK] ?: 0,
             autoRollingBackupFolderUri = prefs[KEY_AUTO_BACKUP_FOLDER_URI].orEmpty(),
-            traktAccessToken = prefs[KEY_TRAKT_ACCESS_TOKEN].orEmpty()
+            lastAutoBackupEpochMs = prefs[KEY_LAST_AUTO_BACKUP_EPOCH_MS],
+            lastAutoBackupSummary = prefs[KEY_LAST_AUTO_BACKUP_SUMMARY]
+                ?: "Weekly rolling vault active (retains latest 5 snapshots)",
+            githubGistToken = prefs[KEY_GITHUB_GIST_TOKEN].orEmpty(),
+            githubGistId = prefs[KEY_GITHUB_GIST_ID].orEmpty(),
+            traktAccessToken = prefs[KEY_TRAKT_ACCESS_TOKEN].orEmpty(),
+            traktAutoScrobbleEnabled = prefs[KEY_TRAKT_AUTO_SCROBBLE] ?: true
         )
     }
 
@@ -108,6 +121,26 @@ class AppSettingsDataStore(private val context: Context) {
             if (traktAccessToken != null) {
                 prefs[KEY_TRAKT_ACCESS_TOKEN] = traktAccessToken.trim()
             }
+        }
+    }
+
+    suspend fun setTraktAutoScrobbleEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_TRAKT_AUTO_SCROBBLE] = enabled
+        }
+    }
+
+    suspend fun updatePrivateGistConfig(gistToken: String, gistId: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_GITHUB_GIST_TOKEN] = gistToken.trim()
+            prefs[KEY_GITHUB_GIST_ID] = gistId.trim()
+        }
+    }
+
+    suspend fun recordAutoBackupOutcome(epochMs: Long, summary: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_LAST_AUTO_BACKUP_EPOCH_MS] = epochMs
+            prefs[KEY_LAST_AUTO_BACKUP_SUMMARY] = summary
         }
     }
 
@@ -147,10 +180,11 @@ class AppSettingsDataStore(private val context: Context) {
         }
     }
 
-    suspend fun setActiveViewerProfile(profileId: String, displayName: String) {
+    suspend fun setActiveViewerProfile(profileId: String, displayName: String, badge: String = "616") {
         context.dataStore.edit { prefs ->
             prefs[KEY_ACTIVE_PROFILE_ID] = profileId
             prefs[KEY_ACTIVE_PROFILE_NAME] = displayName
+            prefs[KEY_ACTIVE_PROFILE_BADGE] = badge.ifBlank { "616" }
         }
     }
 
@@ -220,11 +254,17 @@ class AppSettingsDataStore(private val context: Context) {
         private val KEY_KID_SAFE_FAMILY_MODE = booleanPreferencesKey("kid_safe_family_mode")
         private val KEY_ACTIVE_PROFILE_ID = stringPreferencesKey("active_viewer_profile_id")
         private val KEY_ACTIVE_PROFILE_NAME = stringPreferencesKey("active_viewer_profile_name")
+        private val KEY_ACTIVE_PROFILE_BADGE = stringPreferencesKey("active_viewer_profile_badge")
         private val KEY_THEME_PALETTE = stringPreferencesKey("multiverse_theme_palette")
         private val KEY_PURE_AMOLED_BLACK = booleanPreferencesKey("pure_amoled_black")
         private val KEY_COMPLETED_QUIZ_IDS_CSV = stringPreferencesKey("completed_quiz_ids_csv")
         private val KEY_BEST_QUIZ_STREAK = intPreferencesKey("best_all_time_quiz_streak")
         private val KEY_AUTO_BACKUP_FOLDER_URI = stringPreferencesKey("auto_backup_folder_uri")
+        private val KEY_LAST_AUTO_BACKUP_EPOCH_MS = longPreferencesKey("last_auto_backup_epoch_ms")
+        private val KEY_LAST_AUTO_BACKUP_SUMMARY = stringPreferencesKey("last_auto_backup_summary")
+        private val KEY_GITHUB_GIST_TOKEN = stringPreferencesKey("github_gist_token")
+        private val KEY_GITHUB_GIST_ID = stringPreferencesKey("github_gist_id")
         private val KEY_TRAKT_ACCESS_TOKEN = stringPreferencesKey("trakt_access_token")
+        private val KEY_TRAKT_AUTO_SCROBBLE = booleanPreferencesKey("trakt_auto_scrobble_enabled")
     }
 }

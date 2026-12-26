@@ -10,8 +10,9 @@ import com.multiverse.continuity.MultiverseApplication
 import java.util.concurrent.TimeUnit
 
 /**
- * Wave 4 #2: Weekly WorkManager rolling backup keeping the last 5 local JSON snapshots and
- * mirroring into the user's authorized SAF / Google Drive folder when configured.
+ * Wave 4 #2 & #5: Weekly WorkManager rolling backup keeping the last 5 local JSON snapshots,
+ * mirroring into the user's authorized SAF / Google Drive folder when configured, and pushing
+ * to the user's optional Private GitHub Gist for two-device Phone <-> Tablet sync.
  */
 class RollingBackupWorker(
     appContext: Context,
@@ -20,8 +21,17 @@ class RollingBackupWorker(
 
     override suspend fun doWork(): Result {
         val app = applicationContext as MultiverseApplication
-        app.container.backupManager.writeRollingBackupSnapshot()
-        return Result.success()
+        val backupMgr = app.container.backupManager
+        val settings = app.container.settingsDataStore.getSnapshot()
+
+        val localAndFolderOutcome = backupMgr.writeRollingBackupSnapshot()
+        if (settings.githubGistToken.isNotBlank() && settings.githubGistId.isNotBlank()) {
+            backupMgr.pushVaultToPrivateGist(
+                githubToken = settings.githubGistToken,
+                existingGistId = settings.githubGistId
+            )
+        }
+        return if (localAndFolderOutcome.isSuccess) Result.success() else Result.retry()
     }
 
     companion object {

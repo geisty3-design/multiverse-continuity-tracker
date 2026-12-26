@@ -15,6 +15,7 @@ import com.multiverse.continuity.data.repository.BackupRestoreMode
 import com.multiverse.continuity.data.repository.CoWatchComparisonReport
 import com.multiverse.continuity.data.repository.MultiverseRepository
 import com.multiverse.continuity.data.repository.RestoreDiffPreview
+import com.multiverse.continuity.data.repository.RollingSnapshotSummary
 import com.multiverse.continuity.data.repository.WatchStateBackupManager
 import com.multiverse.continuity.sync.SyncScheduler
 import com.multiverse.continuity.update.AppUpdater
@@ -40,7 +41,9 @@ data class AppUpdateUiState(
 data class SettingsUiState(
     val savedSettings: AppSettingsSnapshot = AppSettingsSnapshot(),
     val viewerProfiles: List<ViewerProfileEntity> = emptyList(),
+    val rollingSnapshots: List<RollingSnapshotSummary> = emptyList(),
     val isSyncRunning: Boolean = false,
+    val isVaultNetworkBusy: Boolean = false,
     val feedbackMessage: String? = null,
     val appUpdate: AppUpdateUiState = AppUpdateUiState(),
     val coWatchReport: CoWatchComparisonReport? = null,
@@ -56,24 +59,30 @@ class SettingsViewModel(
 ) : ViewModel() {
 
     private val isSyncRunning = MutableStateFlow(false)
+    private val isVaultNetworkBusy = MutableStateFlow(false)
     private val feedbackMessage = MutableStateFlow<String?>(null)
     private val appUpdateState = MutableStateFlow(AppUpdateUiState())
     private val coWatchReport = MutableStateFlow<CoWatchComparisonReport?>(null)
     private val myCoWatchPairingCode = MutableStateFlow<String?>(null)
     private val pendingRestoreDiff = MutableStateFlow<RestoreDiffPreview?>(null)
+    private val rollingSnapshots = MutableStateFlow<List<RollingSnapshotSummary>>(emptyList())
 
     private data class TransientAux(
         val coWatch: CoWatchComparisonReport?,
         val pairingCode: String?,
-        val restoreDiff: RestoreDiffPreview?
+        val restoreDiff: RestoreDiffPreview?,
+        val snapshots: List<RollingSnapshotSummary>,
+        val vaultBusy: Boolean
     )
 
     private val auxFlow = combine(
         coWatchReport,
         myCoWatchPairingCode,
-        pendingRestoreDiff
-    ) { report, code, diff ->
-        TransientAux(report, code, diff)
+        pendingRestoreDiff,
+        rollingSnapshots,
+        isVaultNetworkBusy
+    ) { report, code, diff, snaps, busy ->
+        TransientAux(report, code, diff, snaps, busy)
     }
 
     val uiState: StateFlow<SettingsUiState> = combine(
@@ -86,7 +95,9 @@ class SettingsViewModel(
         SettingsUiState(
             savedSettings = settings,
             viewerProfiles = profiles,
+            rollingSnapshots = aux.snapshots,
             isSyncRunning = syncing,
+            isVaultNetworkBusy = aux.vaultBusy,
             feedbackMessage = message,
             appUpdate = updateState,
             coWatchReport = aux.coWatch,
@@ -101,8 +112,15 @@ class SettingsViewModel(
 
     init {
         viewModelScope.launch {
+            refreshLocalRollingSnapshots()
             val repoSlug = settingsDataStore.getSnapshot().githubUpdateRepo
             checkForAppUpdate(repoSlug, silentIfNoReleaseYet = true)
+        }
+    }
+
+    fun refreshLocalRollingSnapshots() {
+        viewModelScope.launch {
+            rollingSnapshots.value = backupManager.listLocalRollingSnapshots()
         }
     }
 
@@ -125,6 +143,45 @@ class SettingsViewModel(
         }
     }
 
+    fun setTraktAutoScrobbleEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setTraktAutoScrobbleEnabled(enabled)
+        }
+    }
+
+    fun savePrivateGistConfig(gistToken: String, gistId: String) {
+        viewModelScope.launch {
+            settingsDataStore.updatePrivateGistConfig(gistToken, gistId)
+            feedbackMessage.value = "Saved Private GitHub Gist credentials."
+        }
+    }
+
+    fun pushToPrivateGistNow(gistTokenDraft: String, gistIdDraft: String) {
+        if (isVaultNetworkBusy.value) return
+        viewModelScope.launch {
+            isVaultNetworkBusy.value = true
+            val res = backupManager.pushVaultToPrivateGist(gistTokenDraft, gistIdDraft)
+            feedbackMessage.value = res.fold(
+                onSuccess = { id -> "Synced watch vault to Private GitHub Gist ($id)!" },
+                onFailure = { err -> "Gist push failed: ${err.localizedMessage}" }
+            )
+            isVaultNetworkBusy.value = false
+        }
+    }
+
+    fun pullFromPrivateGistNow(gistTokenDraft: String, gistIdDraft: String) {
+        if (isVaultNetworkBusy.value) return
+        viewModelScope.launch {
+            isVaultNetworkBusy.value = true
+            val res = backupManager.pullVaultDiffFromPrivateGist(gistTokenDraft, gistIdDraft)
+            res.fold(
+                onSuccess = { preview -> pendingRestoreDiff.value = preview },
+                onFailure = { err -> feedbackMessage.value = "Gist pull failed: ${err.localizedMessage}" }
+            )
+            isVaultNetworkBusy.value = false
+        }
+    }
+
     fun setThemePreferences(palette: MultiverseThemePalette, pureAmoledBlack: Boolean) {
         viewModelScope.launch {
             settingsDataStore.setThemePreferences(palette, pureAmoledBlack)
@@ -143,12 +200,34 @@ class SettingsViewModel(
         }
     }
 
-    fun switchOrCreateProfile(profileId: String, displayName: String, badge: String = "616") {
+    fun switchOrCreateProfile(
+        profileId: String,
+        displayName: String,
+        badge: String = "616",
+        cloneCurrentWatchState: Boolean = false
+    ) {
         viewModelScope.launch {
-            val res = backupManager.switchOrCreateViewerProfile(profileId, displayName, badge)
+            val res = backupManager.switchOrCreateViewerProfile(
+                targetProfileId = profileId,
+                targetDisplayName = displayName,
+                avatarBadge = badge,
+                cloneCurrentWatchState = cloneCurrentWatchState
+            )
             feedbackMessage.value = res.fold(
-                onSuccess = { watchedCount -> "Active profile: $displayName ($watchedCount watched blocks)." },
+                onSuccess = { watchedCount ->
+                    "Active profile: [$badge] $displayName ($watchedCount watched blocks)."
+                },
                 onFailure = { err -> "Profile switch failed: ${err.localizedMessage}" }
+            )
+        }
+    }
+
+    fun renameProfile(profileId: String, newDisplayName: String, newBadge: String) {
+        viewModelScope.launch {
+            val res = backupManager.renameViewerProfile(profileId, newDisplayName, newBadge)
+            feedbackMessage.value = res.fold(
+                onSuccess = { "Updated profile [$newBadge] $newDisplayName." },
+                onFailure = { err -> "Profile update failed: ${err.localizedMessage}" }
             )
         }
     }
@@ -171,6 +250,7 @@ class SettingsViewModel(
             }
             settingsDataStore.setAutoRollingBackupFolderUri(treeUri.toString())
             val snap = backupManager.writeRollingBackupSnapshot()
+            refreshLocalRollingSnapshots()
             feedbackMessage.value = snap.getOrDefault("Bound auto-backup folder and saved initial snapshot.")
         }
     }
@@ -178,6 +258,7 @@ class SettingsViewModel(
     fun runRollingBackupNow() {
         viewModelScope.launch {
             val res = backupManager.writeRollingBackupSnapshot()
+            refreshLocalRollingSnapshots()
             feedbackMessage.value = res.fold(
                 onSuccess = { it },
                 onFailure = { err -> "Rolling snapshot failed: ${err.localizedMessage}" }
@@ -185,8 +266,30 @@ class SettingsViewModel(
         }
     }
 
-    fun syncToTraktNow(traktTokenDraft: String) {
+    fun previewRestoreLocalRollingSnapshot(fileName: String) {
         viewModelScope.launch {
+            val res = backupManager.previewImportDiffFromLocalSnapshot(fileName)
+            res.fold(
+                onSuccess = { preview -> pendingRestoreDiff.value = preview },
+                onFailure = { err -> feedbackMessage.value = "Snapshot read failed: ${err.localizedMessage}" }
+            )
+        }
+    }
+
+    fun pullLatestFromBoundFolderNow() {
+        viewModelScope.launch {
+            val res = backupManager.pullLatestDiffFromBoundFolder()
+            res.fold(
+                onSuccess = { preview -> pendingRestoreDiff.value = preview },
+                onFailure = { err -> feedbackMessage.value = "Folder pull failed: ${err.localizedMessage}" }
+            )
+        }
+    }
+
+    fun syncToTraktNow(traktTokenDraft: String) {
+        if (isVaultNetworkBusy.value) return
+        viewModelScope.launch {
+            isVaultNetworkBusy.value = true
             if (traktTokenDraft.isNotBlank()) {
                 val cur = settingsDataStore.getSnapshot()
                 settingsDataStore.updateCredentials(
@@ -199,9 +302,12 @@ class SettingsViewModel(
             }
             val res = backupManager.syncWatchedHistoryToTrakt(traktTokenDraft)
             feedbackMessage.value = res.fold(
-                onSuccess = { count -> "Synced $count watched Marvel films to Trakt.tv!" },
+                onSuccess = { summary ->
+                    "Synced ${summary.moviesSynced} Marvel films & ${summary.episodesSynced} TV episodes to Trakt.tv!"
+                },
                 onFailure = { err -> "Trakt sync error: ${err.localizedMessage}" }
             )
+            isVaultNetworkBusy.value = false
         }
     }
 
@@ -245,10 +351,11 @@ class SettingsViewModel(
         val diff = pendingRestoreDiff.value ?: return
         pendingRestoreDiff.value = null
         viewModelScope.launch {
-            val outcome = backupManager.importFromUri(Uri.parse(diff.sourceUriString), mode)
+            val outcome = backupManager.applyRestorePreview(diff, mode)
+            refreshLocalRollingSnapshots()
             feedbackMessage.value = outcome.fold(
                 onSuccess = { count ->
-                    "Restored $count entries via ${mode.displayName}."
+                    "Restored $count records from ${diff.sourceLabel} via ${mode.displayName}."
                 },
                 onFailure = { err -> "Restore failed: ${err.localizedMessage}" }
             )

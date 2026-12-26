@@ -42,7 +42,8 @@ class MultiverseRepository(
     private val tmdbApiService: TmdbApiService,
     private val remoteManifestApiService: RemoteManifestApiService,
     private val placementResolver: CompositeTimelinePlacementResolver,
-    private val onHomeWidgetRefreshRequested: () -> Unit = {}
+    private val onHomeWidgetRefreshRequested: () -> Unit = {},
+    private val onWatchStateMutated: (String) -> Unit = {}
 ) {
     private val syncMutex = Mutex()
 
@@ -630,6 +631,7 @@ class MultiverseRepository(
             totalEpisodes = totalEps
         )
         onHomeWidgetRefreshRequested()
+        if (watched) onWatchStateMutated(tmdbId)
     }
 
     suspend fun incrementWatchedEpisode(tmdbId: String) {
@@ -640,11 +642,15 @@ class MultiverseRepository(
             todayIsoDate = LocalDate.now().toString()
         )
         onHomeWidgetRefreshRequested()
+        onWatchStateMutated(tmdbId)
     }
 
     suspend fun saveUserWatchState(watchState: UserWatchStateEntity) {
         userWatchStateDao.upsertWatchState(watchState)
         onHomeWidgetRefreshRequested()
+        if (watchState.isWatched || watchState.watchedEpisodesCount > 0) {
+            onWatchStateMutated(watchState.tmdbId)
+        }
     }
 
     /**

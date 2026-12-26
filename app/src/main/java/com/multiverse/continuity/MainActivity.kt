@@ -184,6 +184,7 @@ private fun MultiverseAppShell(
     var showSettingsScreen by rememberSaveable { mutableStateOf(false) }
     var showSearchBar by rememberSaveable { mutableStateOf(false) }
     var showOtaUpdateDialog by rememberSaveable { mutableStateOf(false) }
+    var showQuickProfileDialog by rememberSaveable { mutableStateOf(false) }
     var prepTargetOverrideId by rememberSaveable { mutableStateOf<String?>(null) }
     var activeWatchLogEntry by remember { mutableStateOf<TimelineEntryRelation?>(null) }
     var activeHandoffTarget by remember { mutableStateOf<TimelineEntryRelation?>(null) }
@@ -253,14 +254,15 @@ private fun MultiverseAppShell(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "${state.watchedCount} / ${state.totalCatalogCount} watched • ${state.activeProfileName}" +
+                                text = "${state.watchedCount} / ${state.totalCatalogCount} watched • [${settingsState.savedSettings.activeViewerProfileBadge}] ${state.activeProfileName} ▾" +
                                     if (state.unconfirmedAutoPlacedCount > 0) {
                                         " • ${state.unconfirmedAutoPlacedCount} new"
                                     } else "",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.clickable { showQuickProfileDialog = true }
                             )
                         }
                     },
@@ -744,6 +746,110 @@ private fun MultiverseAppShell(
             },
             dismissButton = {
                 TextButton(onClick = { showOtaUpdateDialog = false }) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+
+    if (showQuickProfileDialog) {
+        val quickProfiles = remember(
+            settingsState.viewerProfiles,
+            settingsState.savedSettings.activeViewerProfileId,
+            settingsState.savedSettings.activeViewerProfileName,
+            settingsState.savedSettings.activeViewerProfileBadge
+        ) {
+            val list = settingsState.viewerProfiles.toMutableList()
+            if (list.none { it.profileId == "default" }) {
+                list.add(
+                    0,
+                    com.multiverse.continuity.data.local.entity.ViewerProfileEntity(
+                        profileId = "default",
+                        displayName = if (settingsState.savedSettings.activeViewerProfileId == "default") {
+                            settingsState.savedSettings.activeViewerProfileName
+                        } else {
+                            "Primary Canon"
+                        },
+                        avatarBadge = if (settingsState.savedSettings.activeViewerProfileId == "default") {
+                            settingsState.savedSettings.activeViewerProfileBadge
+                        } else {
+                            "616"
+                        }
+                    )
+                )
+            }
+            list
+        }
+        AlertDialog(
+            onDismissRequest = { showQuickProfileDialog = false },
+            title = { Text("Switch Viewer Profile", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Each household profile keeps an isolated Room watch log, ratings, and episode checklist.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    quickProfiles.forEach { prof ->
+                        val isActive = prof.profileId == settingsState.savedSettings.activeViewerProfileId
+                        val watchedCount = if (isActive) {
+                            state.watchedCount
+                        } else {
+                            com.multiverse.continuity.data.repository.WatchStateBackupManager
+                                .countWatchedInProfileJson(prof.watchStatesJson)
+                        }
+                        Surface(
+                            color = if (isActive) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    if (!isActive) {
+                                        settingsViewModel.switchOrCreateProfile(
+                                            prof.profileId,
+                                            prof.displayName,
+                                            prof.avatarBadge
+                                        )
+                                    }
+                                    showQuickProfileDialog = false
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "[${prof.avatarBadge}] ${prof.displayName}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium
+                                )
+                                Text(
+                                    text = if (isActive) "Active • $watchedCount watched" else "$watchedCount watched",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showQuickProfileDialog = false
+                        showSettingsScreen = true
+                    }
+                ) {
+                    Text("Manage Profiles")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showQuickProfileDialog = false }) {
                     Text("Close")
                 }
             }
