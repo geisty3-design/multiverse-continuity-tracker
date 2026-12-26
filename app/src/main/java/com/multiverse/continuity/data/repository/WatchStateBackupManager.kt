@@ -520,7 +520,7 @@ class WatchStateBackupManager(
                     ?.use { it.readText() }
                     ?: error("Unable to read selected CSV file.")
 
-                val catalog = mediaCatalogDao.getAllSnapshot()
+                val catalog = mediaCatalogDao.getAllCatalogItemsSnapshot()
                 val existingMap = userWatchStateDao.getAllWatchStatesSnapshot().associateBy { it.tmdbId }
                 val (updates, report) = parseExternalWatchHistoryCsv(
                     rawCsv = rawCsv,

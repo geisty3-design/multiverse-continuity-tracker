@@ -263,17 +263,13 @@ fun PrepPlannerScreen(
         }
 
         prepPlan?.let { plan ->
-            val unwatchedItems = remember(plan) {
-                plan.orderedChecklist.filter { !it.isWatched }
-            }
-            val deadlinePace = remember(plan, fallbackHorizonDays) {
-                BingePaceCalculator.computeDeadlinePace(
-                    remainingMinutes = plan.remainingRuntimeMinutes,
-                    unwatchedChecklist = unwatchedItems,
-                    targetReleaseDateIso = plan.targetEntry.catalog.releaseDate,
-                    fallbackHorizonDays = fallbackHorizonDays
-                )
-            }
+            val unwatchedItems = plan.orderedPrerequisites.filter { !it.isWatched }
+            val deadlinePace = BingePaceCalculator.computeDeadlinePace(
+                remainingMinutes = plan.remainingRuntimeMinutes,
+                unwatchedChecklist = unwatchedItems,
+                targetReleaseDateIso = plan.targetEntry.catalog.releaseDate,
+                fallbackHorizonDays = fallbackHorizonDays
+            )
 
             item {
                 Card(
