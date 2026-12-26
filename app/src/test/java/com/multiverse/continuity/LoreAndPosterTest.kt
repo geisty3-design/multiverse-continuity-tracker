@@ -571,7 +571,7 @@ class LoreAndPosterTest {
     }
 
     @Test
-    fun `OfflineEpisodeCatalog and ContentAdvisoryCatalog resolve titles, pacing tags, Kid-Safe ratings, and comic pointers`() {
+    fun `OfflineEpisodeCatalog, TimelineEntryRelation Wave 2 episode math, StreamerDeepLinker, and ContentAdvisoryCatalog work accurately`() {
         val wvEp1 = com.multiverse.continuity.data.repository.OfflineEpisodeCatalog.resolveEpisode(
             seriesId = 85271,
             seasonNum = 1,
@@ -580,6 +580,25 @@ class LoreAndPosterTest {
         )
         assertEquals("Filmed Before a Live Studio Audience", wvEp1.title)
         assertEquals(29, wvEp1.runtimeMinutes)
+        assertTrue(wvEp1.synopsis.contains("Westview"))
+
+        val shieldS4Lmd = com.multiverse.continuity.data.repository.OfflineEpisodeCatalog.resolveEpisode(
+            seriesId = 1403,
+            seasonNum = 4,
+            epNum = 15,
+            landmarkFallback = null
+        )
+        assertEquals("Self Control", shieldS4Lmd.title)
+        assertTrue(shieldS4Lmd.synopsis.contains("Life Model Decoys"))
+
+        val jessicaFinale = com.multiverse.continuity.data.repository.OfflineEpisodeCatalog.resolveEpisode(
+            seriesId = 38472,
+            seasonNum = 1,
+            epNum = 13,
+            landmarkFallback = null
+        )
+        assertEquals("AKA Smile", jessicaFinale.title)
+        assertTrue(jessicaFinale.synopsis.isNotBlank())
 
         val shieldCrossover = com.multiverse.continuity.data.repository.OfflineEpisodeCatalog.resolveEpisode(
             seriesId = 1403,
@@ -592,13 +611,72 @@ class LoreAndPosterTest {
             shieldCrossover.pacingTag
         )
 
-        fun stub(id: String, title: String, type: MediaType) = MediaCatalogEntity(
+        // Wave 2 #1 & #6: Split-block next episode title resolution & variable-length remaining runtime weighting
+        val splitShieldBlock = TimelineEntryRelation(
+            catalog = MediaCatalogEntity(
+                tmdbId = "tv:1403:s1:e17-22",
+                mediaType = MediaType.TV,
+                title = "Agents of S.H.I.E.L.D. (S1 Ep 17–22)",
+                posterUrl = null,
+                releaseDate = "2014-04-08",
+                productionStudio = "ABC / Marvel Television",
+                earthId = EarthId.EARTH_616,
+                inUniverseYearStart = 2014,
+                chronologicalSortKey = 120.0,
+                narrativeMultiverseSortKey = 120.0,
+                placementSource = PlacementSource.CURATED,
+                placementReasoning = "Post-Winter Soldier HYDRA arc",
+                runtimeMinutes = 258,
+                totalEpisodes = 6
+            ),
+            watchState = UserWatchStateEntity(
+                tmdbId = "tv:1403:s1:e17-22",
+                isWatched = false,
+                watchedEpisodesCount = 0
+            )
+        )
+        val nextMeta = splitShieldBlock.nextUnwatchedEpisodeMeta
+        assertEquals(17, nextMeta?.first)
+        assertEquals("Turn, Turn, Turn (HYDRA Uprising)", nextMeta?.second?.title)
+        assertEquals(
+            com.multiverse.continuity.data.repository.EpisodePacingTag.CROSSOVER_TIE_IN,
+            nextMeta?.second?.pacingTag
+        )
+
+        val wandaVisionPartial = TimelineEntryRelation(
+            catalog = MediaCatalogEntity(
+                tmdbId = "tv:85271:s1",
+                mediaType = MediaType.TV,
+                title = "WandaVision",
+                posterUrl = null,
+                releaseDate = "2021-01-15",
+                productionStudio = "Marvel Studios",
+                earthId = EarthId.EARTH_616,
+                inUniverseYearStart = 2023,
+                chronologicalSortKey = 400.0,
+                narrativeMultiverseSortKey = 400.0,
+                placementSource = PlacementSource.CURATED,
+                placementReasoning = "Post-Endgame",
+                runtimeMinutes = 345, // 3*29 + 6*43 = 87 + 258 = 345
+                totalEpisodes = 9
+            ),
+            watchState = UserWatchStateEntity(
+                tmdbId = "tv:85271:s1",
+                isWatched = false,
+                watchedEpisodesCount = 3,
+                checkedEpisodeNumbers = listOf(1, 2, 3)
+            )
+        )
+        // Watching the 3 shorter 29m sitcom openers leaves the 6 longer 43m episodes = 258m (more than uniform 230m!)
+        assertEquals(258, wandaVisionPartial.remainingRuntimeMinutes)
+
+        fun stub(id: String, title: String, type: MediaType, studio: String = "Marvel Studios") = MediaCatalogEntity(
             tmdbId = id,
             mediaType = type,
             title = title,
             posterUrl = null,
             releaseDate = "2026-01-01",
-            productionStudio = "Marvel Studios",
+            productionStudio = studio,
             earthId = EarthId.EARTH_616,
             inUniverseYearStart = 2026,
             chronologicalSortKey = 10.0,
@@ -612,6 +690,15 @@ class LoreAndPosterTest {
         val ironMan = stub("movie:1726", "Iron Man", MediaType.MOVIE)
         val spiderVerse = stub("movie:324857", "Spider-Man: Into the Spider-Verse", MediaType.MOVIE)
         val doomsday = stub("movie:1003596", "Avengers: Doomsday", MediaType.MOVIE)
+        val runaways = stub("tv:67466:s1", "Runaways", MediaType.TV, studio = "Hulu / Marvel Television")
+
+        // Wave 2 #7: StreamerDeepLinker package & web fallback resolution
+        val disneyTarget = com.multiverse.continuity.ui.components.StreamerDeepLinker.resolvePrimaryTarget(bornAgain)
+        assertEquals("Disney+", disneyTarget.label)
+        assertEquals("com.disney.disneyplus", disneyTarget.packageName)
+        val huluTarget = com.multiverse.continuity.ui.components.StreamerDeepLinker.resolvePrimaryTarget(runaways)
+        assertEquals("Hulu", huluTarget.label)
+        assertEquals("com.hulu.plus", huluTarget.packageName)
 
         assertEquals("R", com.multiverse.continuity.core.model.ContentAdvisoryCatalog.ratingFor(dpw))
         assertTrue(com.multiverse.continuity.core.model.ContentAdvisoryCatalog.isMatureRestricted(dpw))

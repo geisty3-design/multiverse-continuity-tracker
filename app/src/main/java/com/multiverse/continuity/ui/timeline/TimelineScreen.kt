@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MovieFilter
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
@@ -715,7 +716,9 @@ fun TimelineScreen(
 }
 
 /**
- * Wave 2 #1: Collapsible "Currently Watching" Active Shelf for partially watched TV blocks.
+ * Wave 2 #1, #4, #6 & #7: Collapsible "Currently Watching" Active Shelf surfacing in-progress TV
+ * blocks with exact next episode title, per-episode remaining minutes, crossover tie-in callout,
+ * 1-tap native streamer launch, and 1-tap `+1 Ep` logging.
  */
 @Composable
 private fun CurrentlyWatchingShelfCard(
@@ -726,6 +729,8 @@ private fun CurrentlyWatchingShelfCard(
     onIncrementEpisode: (String) -> Unit
 ) {
     if (entries.isEmpty()) return
+    val context = androidx.compose.ui.platform.LocalContext.current
+
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
@@ -780,11 +785,21 @@ private fun CurrentlyWatchingShelfCard(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     entries.forEach { item ->
+                        val nextMeta = item.nextUnwatchedEpisodeMeta
+                        val remMins = item.remainingRuntimeMinutes
+                        val remLabel = if (remMins >= 60) {
+                            "${remMins / 60}h ${remMins % 60}m left"
+                        } else {
+                            "${remMins}m left"
+                        }
+                        val isNextCrossover = nextMeta?.second?.pacingTag ==
+                            com.multiverse.continuity.data.repository.EpisodePacingTag.CROSSOVER_TIE_IN
+
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier
-                                .width(235.dp)
+                                .width(278.dp)
                                 .clickable { onOpenEntry(item) }
                         ) {
                             Row(
@@ -795,12 +810,12 @@ private fun CurrentlyWatchingShelfCard(
                                 MultiversePosterThumbnail(
                                     catalog = item.catalog,
                                     modifier = Modifier
-                                        .width(42.dp)
-                                        .height(62.dp)
+                                        .width(44.dp)
+                                        .height(66.dp)
                                 )
                                 Column(
                                     modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
                                     Text(
                                         text = item.catalog.title,
@@ -810,13 +825,41 @@ private fun CurrentlyWatchingShelfCard(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "Ep ${item.effectiveWatchedEpisodes}/${item.totalEpisodes}" +
-                                            if (item.catalog.episodeRangeLabel.isNotBlank()) " • ${item.catalog.episodeRangeLabel}" else "",
+                                        text = if (nextMeta != null) {
+                                            "Next: Ep ${nextMeta.first} • ${nextMeta.second.title}"
+                                        } else {
+                                            "Ep ${item.effectiveWatchedEpisodes}/${item.totalEpisodes}"
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.secondary,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "${item.effectiveWatchedEpisodes}/${item.totalEpisodes} • $remLabel",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.secondary,
+                                            maxLines = 1
+                                        )
+                                        if (isNextCrossover) {
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                                                shape = RoundedCornerShape(4.dp)
+                                            ) {
+                                                Text(
+                                                    text = "⚡ Crossover",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                                )
+                                            }
+                                        }
+                                    }
                                     LinearProgressIndicator(
                                         progress = { item.episodeProgressFraction },
                                         color = MaterialTheme.colorScheme.secondary,
@@ -825,15 +868,35 @@ private fun CurrentlyWatchingShelfCard(
                                             .height(4.dp)
                                     )
                                 }
-                                IconButton(
-                                    onClick = { onIncrementEpisode(item.catalog.tmdbId) },
-                                    modifier = Modifier.size(30.dp)
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    Icon(
-                                        Icons.Default.AddCircleOutline,
-                                        contentDescription = "+1 Episode for ${item.catalog.title}",
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
+                                    IconButton(
+                                        onClick = { onIncrementEpisode(item.catalog.tmdbId) },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.AddCircleOutline,
+                                            contentDescription = "+1 Episode for ${item.catalog.title}",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            com.multiverse.continuity.ui.components.StreamerDeepLinker
+                                                .launchForCatalog(context, item.catalog)
+                                        },
+                                        modifier = Modifier.size(26.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.OpenInNew,
+                                            contentDescription = "Open ${item.catalog.title} in Streamer",
+                                            tint = MaterialTheme.colorScheme.secondary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

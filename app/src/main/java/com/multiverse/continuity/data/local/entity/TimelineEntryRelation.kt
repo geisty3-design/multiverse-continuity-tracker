@@ -43,14 +43,87 @@ data class TimelineEntryRelation(
         get() = (effectiveWatchedEpisodes.toFloat() / totalEpisodes.toFloat()).coerceIn(0f, 1f)
 
     /**
-     * Accounts for partially watched TV seasons when computing remaining marathon runtime!
+     * Resolves the exact episode bounds (e.g., `1..7` or `8..16`) for interleaved TV split blocks.
+     */
+    val episodeBounds: IntRange
+        get() = com.multiverse.continuity.data.repository.MultiverseRepository.parseEpisodeBounds(catalog)
+
+    /**
+     * Exact set of checked episode numbers within [episodeBounds].
+     */
+    val effectiveCheckedEpisodeSet: Set<Int>
+        get() {
+            val boundsList = episodeBounds.toList()
+            if (isWatched) return boundsList.toSet()
+            val explicit = watchState?.checkedEpisodeNumbers.orEmpty().filter { it in episodeBounds }.toSet()
+            return if (explicit.isNotEmpty()) {
+                explicit
+            } else {
+                boundsList.take(effectiveWatchedEpisodes).toSet()
+            }
+        }
+
+    /**
+     * Wave 2 #1: Exact next unwatched episode number within this continuity block (or `null` if complete / movie).
+     */
+    val nextUnwatchedEpisodeNumber: Int?
+        get() {
+            if (!isTvMultiEpisode || isWatched) return null
+            val checked = effectiveCheckedEpisodeSet
+            return episodeBounds.firstOrNull { it !in checked }
+        }
+
+    /**
+     * Wave 2 #1: Resolves offline episode title, runtime, and pacing tag for [nextUnwatchedEpisodeNumber].
+     */
+    val nextUnwatchedEpisodeMeta: Pair<Int, com.multiverse.continuity.data.repository.OfflineEpisodeMeta>?
+        get() {
+            val nextEp = nextUnwatchedEpisodeNumber ?: return null
+            val seriesId = catalog.parentSeriesTmdbId
+                ?: catalog.tmdbId.split(":").getOrNull(1)?.toIntOrNull()
+                ?: 0
+            val seasonNum = catalog.seasonNumber
+                ?: catalog.tmdbId.split(":").getOrNull(2)?.removePrefix("s")?.toIntOrNull()
+                ?: 1
+            return nextEp to com.multiverse.continuity.data.repository.OfflineEpisodeCatalog.resolveEpisode(
+                seriesId = seriesId,
+                seasonNum = seasonNum,
+                epNum = nextEp,
+                landmarkFallback = null
+            )
+        }
+
+    /**
+     * Wave 2 #6: Per-episode weighted remaining runtime math across unchecked episodes in [episodeBounds]
+     * (accounts for variable-length episodes such as WandaVision's 29m sitcom openers vs. 43m finales).
      */
     val remainingRuntimeMinutes: Int
         get() {
             if (isWatched) return 0
             if (totalEpisodes <= 1) return catalog.runtimeMinutes.coerceAtLeast(0)
-            val unwatchedRatio = (totalEpisodes - effectiveWatchedEpisodes).toFloat() / totalEpisodes.toFloat()
-            return (catalog.runtimeMinutes * unwatchedRatio).toInt().coerceAtLeast(0)
+            val boundsList = episodeBounds.toList()
+            if (boundsList.size != totalEpisodes) {
+                val unwatchedRatio = (totalEpisodes - effectiveWatchedEpisodes).toFloat() / totalEpisodes.toFloat()
+                return (catalog.runtimeMinutes * unwatchedRatio).toInt().coerceAtLeast(0)
+            }
+            val seriesId = catalog.parentSeriesTmdbId
+                ?: catalog.tmdbId.split(":").getOrNull(1)?.toIntOrNull()
+                ?: 0
+            val seasonNum = catalog.seasonNumber
+                ?: catalog.tmdbId.split(":").getOrNull(2)?.removePrefix("s")?.toIntOrNull()
+                ?: 1
+            val defaultEpLen = (catalog.runtimeMinutes.toDouble() / totalEpisodes.toDouble()).coerceAtLeast(1.0)
+            val epWeights = boundsList.associateWith { epNum ->
+                (com.multiverse.continuity.data.repository.OfflineEpisodeCatalog
+                    .resolveEpisode(seriesId, seasonNum, epNum, null)
+                    .runtimeMinutes?.toDouble() ?: defaultEpLen).coerceAtLeast(1.0)
+            }
+            val totalWeight = epWeights.values.sum().coerceAtLeast(1.0)
+            val checked = effectiveCheckedEpisodeSet
+            val remainingWeight = boundsList
+                .filter { it !in checked }
+                .sumOf { epWeights[it] ?: defaultEpLen }
+            return kotlin.math.round(catalog.runtimeMinutes * (remainingWeight / totalWeight)).toInt().coerceAtLeast(0)
         }
 
     val watchedRuntimeMinutes: Int

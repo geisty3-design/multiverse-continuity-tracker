@@ -1,4 +1,4 @@
-# Multiverse Continuity Tracker (v6.0.0)
+# Multiverse Continuity Tracker (v6.1.0)
 
 Native Android + Pixel Watch 4 (Wear OS) companion suite built in **Kotlin** using **Jetpack Compose**, **Material 3 (5 Marvel Palettes + Pure AMOLED Dark Theme)**, **Retrofit + OkHttp + Kotlinx Serialization**, **WorkManager**, **DataStore**, **Google Wearable Data Layer**, **2 Wear OS Protolayout Tiles & Watch-Face Complications**, **Quick Settings Tile**, **Dual Interactive Home-Screen AppWidgets**, and a **Split Room Database (v6)**.
 

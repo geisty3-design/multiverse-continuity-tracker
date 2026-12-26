@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.ExpandLess
@@ -89,16 +90,23 @@ import com.multiverse.continuity.data.repository.EpisodePacingTag
 import com.multiverse.continuity.data.repository.MultiverseRepository
 import com.multiverse.continuity.data.repository.OfflineEpisodeCatalog
 import com.multiverse.continuity.domain.lore.WatcherContinuityEngine
+import com.multiverse.continuity.ui.components.StreamerDeepLinker
 import com.multiverse.continuity.wear.WearSyncBridge
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.net.URLEncoder
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
+
+private enum class EpisodeChecklistFilter(val label: String) {
+    ALL("All"),
+    ESSENTIAL_CANON("Core & Crossovers"),
+    STARRED("★ Starred"),
+    WITH_NOTES("📝 Notes")
+}
 
 private val PRESET_WATCH_TAGS = listOf(
     "Opening Night",
@@ -199,6 +207,20 @@ fun WatchLogBottomSheet(
     }
     var editingNoteEpisodeNum by remember(entry.catalog.tmdbId) { mutableStateOf<Int?>(null) }
     var revealedEpisodeSynopses by remember(entry.catalog.tmdbId) { mutableStateOf<Set<Int>>(emptySet()) }
+    var episodeFilter by remember(entry.catalog.tmdbId) { mutableStateOf(EpisodeChecklistFilter.ALL) }
+
+    val crossoverHandoffTarget = remember(entry.catalog.tmdbId, entry.catalog.crossoverHandoffNote, activeEntries) {
+        if (entry.catalog.crossoverHandoffNote.isBlank() || activeEntries.isEmpty()) {
+            null
+        } else {
+            val sorted = activeEntries.sortedWith(
+                compareBy<TimelineEntryRelation> { it.effectiveNarrativeSortKey }
+                    .thenBy { it.catalog.releaseDate ?: "9999-12-31" }
+            )
+            val idx = sorted.indexOfFirst { it.catalog.tmdbId == entry.catalog.tmdbId }
+            if (idx >= 0) sorted.getOrNull(idx + 1) else null
+        }
+    }
 
     var ownedFormats by remember(entry.catalog.tmdbId) {
         mutableStateOf(existing?.ownedFormats?.toSet() ?: emptySet())
@@ -235,6 +257,41 @@ fun WatchLogBottomSheet(
         mutableStateOf(existing?.continuityNotes.orEmpty())
     }
 
+    fun buildCurrentWatchStateEntity(forceComplete: Boolean = false): UserWatchStateEntity {
+        val finalWatched = forceComplete || isWatched || watchedEpisodes >= totalEps
+        val finalEps = if (finalWatched) totalEps else watchedEpisodes.coerceIn(0, totalEps)
+        val finalCheckedList = if (finalWatched) {
+            episodeBounds
+        } else {
+            checkedEpisodes.sorted()
+        }
+        val cleanNotesJson = if (episodeNotesMap.isEmpty()) {
+            "{}"
+        } else {
+            episodeNotesJsonCodec.encodeToString(episodeNotesMap)
+        }
+        val resolvedDate = watchedDate.trim().takeIf { it.isNotEmpty() }
+            ?: if (finalWatched) LocalDate.now().toString() else null
+        return UserWatchStateEntity(
+            tmdbId = entry.catalog.tmdbId,
+            isWatched = finalWatched,
+            watchedDate = resolvedDate,
+            watchedWithTags = selectedTags.toList(),
+            personalRating = if (hasRating) ratingValue else null,
+            continuityNotes = continuityNotes.trim(),
+            customSortOverrideKey = existing?.customSortOverrideKey,
+            watchedEpisodesCount = finalEps,
+            midCreditsWatched = midCreditsWatched,
+            postCreditsWatched = postCreditsWatched,
+            checkedEpisodeNumbers = finalCheckedList,
+            rewatchCount = rewatchCount.coerceAtLeast(0),
+            rewatchHistoryDates = rewatchDates,
+            starredEpisodeNumbers = starredEpisodes.sorted(),
+            episodeNotesJson = cleanNotesJson,
+            ownedFormats = ownedFormats.toList()
+        )
+    }
+
     LaunchedEffect(entry.catalog.tmdbId, loadStreamingProviders, loadBlockEpisodes) {
         if (loadStreamingProviders != null) {
             streamingProviders = loadStreamingProviders(entry.catalog)
@@ -254,18 +311,8 @@ fun WatchLogBottomSheet(
         }
     }
 
-    fun launchStreamerDeepLink() {
-        val encodedTitle = URLEncoder.encode(entry.catalog.title, "UTF-8")
-        val primaryProvider = streamingProviders.firstOrNull()?.lowercase().orEmpty()
-        val targetUrl = when {
-            primaryProvider.contains("disney") || entry.catalog.productionStudio.contains("Marvel", ignoreCase = true) ->
-                "https://www.disneyplus.com/search?q=$encodedTitle"
-            primaryProvider.contains("netflix") ->
-                "https://www.netflix.com/search?q=$encodedTitle"
-            else ->
-                "https://www.justwatch.com/us/search?q=$encodedTitle"
-        }
-        launchExternalUrl(targetUrl)
+    val primaryStreamerTarget = remember(entry.catalog.tmdbId, streamingProviders) {
+        StreamerDeepLinker.resolvePrimaryTarget(entry.catalog, streamingProviders)
     }
 
     ModalBottomSheet(
@@ -291,7 +338,7 @@ fun WatchLogBottomSheet(
                 color = MaterialTheme.colorScheme.primary
             )
 
-            // Wave 2 #7 & Wave 10 #4: Streaming Provider Badges + 1-Tap Open Streamer & Official Trailer Buttons
+            // Wave 2 #7 & Wave 10 #4: Streaming Provider Badges + 1-Tap Native App Deep-Linker & Official Trailer
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -311,7 +358,9 @@ fun WatchLogBottomSheet(
                     }
                 }
                 AssistChip(
-                    onClick = { launchStreamerDeepLink() },
+                    onClick = {
+                        StreamerDeepLinker.launchForCatalog(context, entry.catalog, streamingProviders)
+                    },
                     leadingIcon = {
                         Icon(
                             Icons.Default.OpenInNew,
@@ -321,11 +370,7 @@ fun WatchLogBottomSheet(
                     },
                     label = {
                         Text(
-                            text = if (streamingProviders.any { it.contains("Disney", ignoreCase = true) }) {
-                                "Open Disney+ Search"
-                            } else {
-                                "Find on Streamer"
-                            },
+                            text = "Open in ${primaryStreamerTarget.label}",
                             style = MaterialTheme.typography.labelSmall
                         )
                     }
@@ -353,7 +398,7 @@ fun WatchLogBottomSheet(
                 ) {
                     Column(
                         modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
                             text = buildString {
@@ -373,6 +418,32 @@ fun WatchLogBottomSheet(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer
                             )
+                        }
+                        if (crossoverHandoffTarget != null && onSelectAnotherEntry != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        onSave(buildCurrentWatchStateEntity(forceComplete = true))
+                                        onSelectAnotherEntry(crossoverHandoffTarget)
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        Icons.Default.CompareArrows,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Complete & Switch → ${crossoverHandoffTarget.catalog.title}",
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -809,7 +880,9 @@ fun WatchLogBottomSheet(
                 val seriesId = entry.catalog.parentSeriesTmdbId
                     ?: entry.catalog.tmdbId.split(":").getOrNull(1)?.toIntOrNull()
                     ?: 0
-                val seasonNum = entry.catalog.seasonNumber ?: 1
+                val seasonNum = entry.catalog.seasonNumber
+                    ?: entry.catalog.tmdbId.split(":").getOrNull(2)?.removePrefix("s")?.toIntOrNull()
+                    ?: 1
 
                 val displayEpisodes = remember(blockEpisodes, episodeBounds, seriesId, seasonNum) {
                     if (blockEpisodes.isNotEmpty()) {
@@ -825,9 +898,21 @@ fun WatchLogBottomSheet(
                                 title = offline.title,
                                 airDate = entry.catalog.releaseDate,
                                 runtimeMinutes = offline.runtimeMinutes
-                                    ?: (entry.catalog.runtimeMinutes / totalEps).coerceAtLeast(20)
+                                    ?: (entry.catalog.runtimeMinutes / totalEps).coerceAtLeast(20),
+                                overview = offline.synopsis
                             )
                         }
+                    }
+                }
+
+                val offlineMetaByEp = remember(displayEpisodes, seriesId, seasonNum) {
+                    displayEpisodes.associate { ep ->
+                        ep.episodeNumber to OfflineEpisodeCatalog.resolveEpisode(
+                            seriesId = seriesId,
+                            seasonNum = seasonNum,
+                            epNum = ep.episodeNumber,
+                            landmarkFallback = null
+                        )
                     }
                 }
 
@@ -835,6 +920,25 @@ fun WatchLogBottomSheet(
                 val remainingEpisodeMinutes = displayEpisodes
                     .filter { it.episodeNumber !in checkedEpisodes }
                     .sumOf { it.runtimeMinutes }
+
+                val standaloneEpisodes = displayEpisodes.filter {
+                    offlineMetaByEp[it.episodeNumber]?.pacingTag == EpisodePacingTag.STANDALONE_CASE
+                }
+                val essentialEpisodes = displayEpisodes.filter {
+                    offlineMetaByEp[it.episodeNumber]?.pacingTag != EpisodePacingTag.STANDALONE_CASE
+                }
+                val standaloneSavedMinutes = standaloneEpisodes.sumOf { it.runtimeMinutes }
+
+                val visibleEpisodes = displayEpisodes.filter { ep ->
+                    when (episodeFilter) {
+                        EpisodeChecklistFilter.ALL -> true
+                        EpisodeChecklistFilter.ESSENTIAL_CANON ->
+                            offlineMetaByEp[ep.episodeNumber]?.pacingTag != EpisodePacingTag.STANDALONE_CASE
+                        EpisodeChecklistFilter.STARRED -> ep.episodeNumber in starredEpisodes
+                        EpisodeChecklistFilter.WITH_NOTES ->
+                            !episodeNotesMap[ep.episodeNumber.toString()].isNullOrBlank()
+                    }
+                }
 
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -907,6 +1011,45 @@ fun WatchLogBottomSheet(
                             modifier = Modifier.fillMaxWidth()
                         )
 
+                        // Wave 2 #5: Prominent Crossover Handoff Banner when all episodes in a split block are checked
+                        if (watchedEpisodes >= totalEps && crossoverHandoffTarget != null && onSelectAnotherEntry != null) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Crossover Handoff Ready!",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                        Text(
+                                            text = "Next in continuity: ${crossoverHandoffTarget.catalog.title}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            onSave(buildCurrentWatchStateEntity(forceComplete = true))
+                                            onSelectAnotherEntry(crossoverHandoffTarget)
+                                        }
+                                    ) {
+                                        Text("Save & Switch →", fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -917,7 +1060,8 @@ fun WatchLogBottomSheet(
                         ) {
                             Text(
                                 text = "Individual Episode Checklist (${checkedEpisodes.size}/${episodeBounds.size})" +
-                                    if (starredEpisodes.isNotEmpty()) " • ★ ${starredEpisodes.size}" else "",
+                                    (if (starredEpisodes.isNotEmpty()) " • ★ ${starredEpisodes.size}" else "") +
+                                    (if (episodeNotesMap.isNotEmpty()) " • 📝 ${episodeNotesMap.size}" else ""),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.SemiBold
@@ -936,16 +1080,114 @@ fun WatchLogBottomSheet(
                         if (expandEpisodeChecklist) {
                             HorizontalDivider()
 
-                            displayEpisodes.forEach { ep ->
+                            // Wave 2 #2, #3 & #4: Episode Checklist Filter Chips + Peek/Shield All Synopses
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                EpisodeChecklistFilter.entries.forEach { mode ->
+                                    val countBadge = when (mode) {
+                                        EpisodeChecklistFilter.ALL -> "${displayEpisodes.size}"
+                                        EpisodeChecklistFilter.ESSENTIAL_CANON -> "${essentialEpisodes.size}"
+                                        EpisodeChecklistFilter.STARRED -> "${starredEpisodes.size}"
+                                        EpisodeChecklistFilter.WITH_NOTES -> "${episodeNotesMap.size}"
+                                    }
+                                    FilterChip(
+                                        selected = episodeFilter == mode,
+                                        onClick = { episodeFilter = mode },
+                                        label = {
+                                            Text(
+                                                text = "${mode.label} ($countBadge)",
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
+                                    )
+                                }
+                                val allSynopsesOpen = displayEpisodes.all {
+                                    it.episodeNumber in checkedEpisodes || it.episodeNumber in revealedEpisodeSynopses
+                                }
+                                AssistChip(
+                                    onClick = {
+                                        revealedEpisodeSynopses = if (allSynopsesOpen) {
+                                            emptySet()
+                                        } else {
+                                            displayEpisodes.map { it.episodeNumber }.toSet()
+                                        }
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = if (allSynopsesOpen) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = if (allSynopsesOpen) "Shield Unwatched" else "Peek Synopses",
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                )
+                            }
+
+                            // Wave 2 #4: Essential Canon Fast-Track Time-Saver Bar for 13–22 episode blocks
+                            if (standaloneEpisodes.isNotEmpty() && standaloneSavedMinutes > 0) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "Canon Fast-Track: ${essentialEpisodes.size} core/crossover eps (skips ${standaloneEpisodes.size} standalone • saves ${standaloneSavedMinutes / 60}h ${standaloneSavedMinutes % 60}m)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        TextButton(
+                                            onClick = {
+                                                val essentialNums = essentialEpisodes.map { it.episodeNumber }.toSet()
+                                                checkedEpisodes = checkedEpisodes + essentialNums
+                                                watchedEpisodes = checkedEpisodes.size.coerceIn(0, totalEps)
+                                                isWatched = watchedEpisodes >= totalEps
+                                                if (isWatched && watchedDate.isBlank()) {
+                                                    watchedDate = LocalDate.now().toString()
+                                                }
+                                            }
+                                        ) {
+                                            Text("Check Core", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (visibleEpisodes.isEmpty()) {
+                                Text(
+                                    text = "No episodes match this filter yet.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = 4.dp)
+                                )
+                            }
+
+                            visibleEpisodes.forEach { ep ->
                                 val epChecked = ep.episodeNumber in checkedEpisodes
                                 val isStarred = ep.episodeNumber in starredEpisodes
                                 val epNote = episodeNotesMap[ep.episodeNumber.toString()].orEmpty()
-                                val offlineMeta = OfflineEpisodeCatalog.resolveEpisode(
-                                    seriesId = seriesId,
-                                    seasonNum = seasonNum,
-                                    epNum = ep.episodeNumber,
-                                    landmarkFallback = null
-                                )
+                                val offlineMeta = offlineMetaByEp[ep.episodeNumber]
+                                    ?: OfflineEpisodeCatalog.resolveEpisode(
+                                        seriesId = seriesId,
+                                        seasonNum = seasonNum,
+                                        epNum = ep.episodeNumber,
+                                        landmarkFallback = null
+                                    )
                                 val synopsisVisible = epChecked || ep.episodeNumber in revealedEpisodeSynopses
 
                                 Column(
@@ -1417,38 +1659,7 @@ fun WatchLogBottomSheet(
                 }
                 Button(
                     onClick = {
-                        val finalWatched = isWatched || watchedEpisodes >= totalEps
-                        val finalEps = if (finalWatched) totalEps else watchedEpisodes.coerceIn(0, totalEps)
-                        val finalCheckedList = if (finalWatched) {
-                            episodeBounds
-                        } else {
-                            checkedEpisodes.sorted()
-                        }
-                        val cleanNotesJson = if (episodeNotesMap.isEmpty()) {
-                            "{}"
-                        } else {
-                            episodeNotesJsonCodec.encodeToString(episodeNotesMap)
-                        }
-                        onSave(
-                            UserWatchStateEntity(
-                                tmdbId = entry.catalog.tmdbId,
-                                isWatched = finalWatched,
-                                watchedDate = watchedDate.trim().takeIf { it.isNotEmpty() },
-                                watchedWithTags = selectedTags.toList(),
-                                personalRating = if (hasRating) ratingValue else null,
-                                continuityNotes = continuityNotes.trim(),
-                                customSortOverrideKey = existing?.customSortOverrideKey,
-                                watchedEpisodesCount = finalEps,
-                                midCreditsWatched = midCreditsWatched,
-                                postCreditsWatched = postCreditsWatched,
-                                checkedEpisodeNumbers = finalCheckedList,
-                                rewatchCount = rewatchCount.coerceAtLeast(0),
-                                rewatchHistoryDates = rewatchDates,
-                                starredEpisodeNumbers = starredEpisodes.sorted(),
-                                episodeNotesJson = cleanNotesJson,
-                                ownedFormats = ownedFormats.toList()
-                            )
-                        )
+                        onSave(buildCurrentWatchStateEntity())
                         onDismiss()
                     },
                     modifier = Modifier.weight(1f)

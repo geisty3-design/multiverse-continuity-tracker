@@ -414,8 +414,22 @@ class TimelineViewModel(
     }
 
     fun saveWatchLog(state: UserWatchStateEntity) {
+        val currentEntry = uiState.value.activeEntries.firstOrNull { it.catalog.tmdbId == state.tmdbId }
+        val wasWatched = currentEntry?.isWatched == true
+        val priorMap = mapOf(state.tmdbId to currentEntry?.watchState)
+        val handoff = if (!wasWatched && state.isWatched) resolveHandoffTarget(currentEntry) else null
+
         viewModelScope.launch {
             repository.saveUserWatchState(state)
+            if (handoff != null && currentEntry != null) {
+                latestUndoMutation.value = UndoWatchMutation(
+                    actionId = System.currentTimeMillis(),
+                    message = "Completed \"${currentEntry.catalog.title}\" • Handoff -> ${handoff.catalog.title}!",
+                    priorStates = priorMap,
+                    handoffTargetTmdbId = handoff.catalog.tmdbId,
+                    handoffTargetTitle = handoff.catalog.title
+                )
+            }
         }
     }
 

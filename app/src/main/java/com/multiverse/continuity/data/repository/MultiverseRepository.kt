@@ -121,7 +121,7 @@ class MultiverseRepository(
                         runtimeMinutes = dto.runtime?.takeIf { it > 0 }
                             ?: offlineMeta.runtimeMinutes
                             ?: perEpDefaultRuntime,
-                        overview = dto.overview
+                        overview = dto.overview.ifBlank { offlineMeta.synopsis }
                     )
                 }
                 episodeDetailDao?.upsertAll(entities)
@@ -133,23 +133,27 @@ class MultiverseRepository(
         val fallbackRuntime = (entry.runtimeMinutes / entry.totalEpisodes.coerceAtLeast(1)).coerceAtLeast(20)
 
         bounds.map { epNum ->
-            cachedByNum[epNum] ?: run {
+            val fromCache = cachedByNum[epNum]
+            if (fromCache != null && fromCache.overview.isNotBlank()) {
+                fromCache
+            } else {
                 val offlineMeta = OfflineEpisodeCatalog.resolveEpisode(
                     seriesId = seriesId,
                     seasonNum = seasonNum,
                     epNum = epNum,
                     landmarkFallback = landmarkEpisodeTitle(seriesId, seasonNum, epNum)
                 )
-                com.multiverse.continuity.data.local.entity.EpisodeDetailEntity(
-                    episodeKey = "tv:$seriesId:s$seasonNum:e$epNum",
-                    seriesTmdbId = seriesId,
-                    seasonNumber = seasonNum,
-                    episodeNumber = epNum,
-                    title = offlineMeta.title,
-                    airDate = entry.releaseDate,
-                    runtimeMinutes = offlineMeta.runtimeMinutes ?: fallbackRuntime,
-                    overview = ""
-                )
+                fromCache?.copy(overview = offlineMeta.synopsis)
+                    ?: com.multiverse.continuity.data.local.entity.EpisodeDetailEntity(
+                        episodeKey = "tv:$seriesId:s$seasonNum:e$epNum",
+                        seriesTmdbId = seriesId,
+                        seasonNumber = seasonNum,
+                        episodeNumber = epNum,
+                        title = offlineMeta.title,
+                        airDate = entry.releaseDate,
+                        runtimeMinutes = offlineMeta.runtimeMinutes ?: fallbackRuntime,
+                        overview = offlineMeta.synopsis
+                    )
             }
         }
     }
