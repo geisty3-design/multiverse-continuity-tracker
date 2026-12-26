@@ -377,4 +377,177 @@ class LoreAndPosterTest {
         assertEquals("movie:617126", report.upNextTogetherQueue.first().catalog.tmdbId)
         assertEquals(2, report.partnerCatchUpForDoomsday.size)
     }
+
+    @Test
+    fun `TrialOfTheWatcherCatalog references valid seed tmdbIds and strictly blocks unwatched spoilers`() {
+        val seedFile = listOf(
+            File("src/main/assets/multiverse_seed.json"),
+            File("app/src/main/assets/multiverse_seed.json")
+        ).first { it.exists() }
+        val root = Json.parseToJsonElement(seedFile.readText()).jsonObject
+        val seedIds = root.getValue("items").jsonArray
+            .map { it.jsonObject.getValue("tmdbId").jsonPrimitive.content }
+            .toSet()
+
+        val allQuestions = com.multiverse.continuity.domain.lore.TrialOfTheWatcherCatalog.QUESTIONS
+        assertTrue("Expected at least 25 quiz questions", allQuestions.size >= 25)
+        for (q in allQuestions) {
+            assertEquals("Each quiz question must have 4 options", 4, q.options.size)
+            assertTrue("correctIndex must be in 0..3", q.correctIndex in 0..3)
+            for (reqId in q.requiredWatchedTmdbIds) {
+                assertTrue("Quiz ${q.id} references unknown tmdbId $reqId", reqId in seedIds)
+            }
+        }
+
+        // Unwatched user gets ONLY warmup spoiler-free questions
+        val zeroWatchedPool = com.multiverse.continuity.domain.lore.TrialOfTheWatcherCatalog
+            .eligibleQuestions(emptySet())
+        assertTrue(zeroWatchedPool.isNotEmpty())
+        assertTrue(zeroWatchedPool.all { it.requiredWatchedTmdbIds.isEmpty() })
+
+        // Watching Iron Man unlocks Iron Man without leaking Loki S2 or Thunderbolts*
+        val ironManOnlyPool = com.multiverse.continuity.domain.lore.TrialOfTheWatcherCatalog
+            .eligibleQuestions(setOf("movie:1726"))
+        assertTrue(ironManOnlyPool.any { it.id == "q_iron_man_1" })
+        assertFalse(ironManOnlyPool.any { it.id == "q_loki_s2_yggdrasil" })
+        assertFalse(ironManOnlyPool.any { it.id == "q_thunderbolts" })
+    }
+
+    @Test
+    fun `Letterboxd CSV importer scales ratings, logs diary rewatches, and preserves existing notes`() {
+        fun cat(id: String, title: String, releaseDate: String) = MediaCatalogEntity(
+            tmdbId = id,
+            mediaType = MediaType.MOVIE,
+            title = title,
+            posterUrl = null,
+            releaseDate = releaseDate,
+            productionStudio = "Marvel Studios",
+            earthId = EarthId.EARTH_616,
+            inUniverseYearStart = 2008,
+            chronologicalSortKey = 10.0,
+            narrativeMultiverseSortKey = 10.0,
+            placementSource = PlacementSource.CURATED,
+            placementReasoning = "Test"
+        )
+
+        val catalog = listOf(
+            cat("movie:1726", "Iron Man", "2008-05-02"),
+            cat("movie:986056", "Thunderbolts*", "2025-05-02")
+        )
+        val existing = mapOf(
+            "movie:1726" to UserWatchStateEntity(
+                tmdbId = "movie:1726",
+                isWatched = true,
+                watchedDate = "2020-01-01",
+                continuityNotes = "Keep my personal note!"
+            )
+        )
+
+        val letterboxdDiaryCsv = """
+            Date,Name,Year,Letterboxd URI,Rating,Rewatch,Tags,Watched Date
+            2026-12-10,Iron Man,2008,https://boxd.it/1,4.5,Yes,,2026-12-10
+            2026-12-15,"Thunderbolts*",2025,https://boxd.it/2,4.0,No,,2026-12-15
+            2026-12-22,"Thunderbolts*",2025,https://boxd.it/3,4.0,Yes,,2026-12-22
+            2026-12-24,The Batman,2022,https://boxd.it/4,5.0,No,,2026-12-24
+        """.trimIndent()
+
+        val (updates, report) = com.multiverse.continuity.data.repository.WatchStateBackupManager
+            .parseExternalWatchHistoryCsv(letterboxdDiaryCsv, catalog, existing)
+
+        assertEquals("Letterboxd CSV", report.sourceFormatDetected)
+        assertEquals(2, report.matchedMarvelCount)
+
+        val ironManState = updates.first { it.tmdbId == "movie:1726" }
+        assertEquals("Keep my personal note!", ironManState.continuityNotes)
+        assertEquals(4.5f, ironManState.personalRating ?: 0f, 0.01f) // native 4.5 / 5.0 ★
+
+        val thunderboltsState = updates.first { it.tmdbId == "movie:986056" }
+        assertEquals(4.0f, thunderboltsState.personalRating ?: 0f, 0.01f) // native 4.0 / 5.0 ★
+        assertEquals(1, thunderboltsState.rewatchCount)
+        assertTrue("2026-12-22" in thunderboltsState.rewatchHistoryDates)
+    }
+
+    @Test
+    fun `BingePaceCalculator and MultiverseTier compute premiere pace, ICS events, and S-to-D tiers`() {
+        assertEquals(
+            com.multiverse.continuity.ui.stats.MultiverseTier.S,
+            ProgressPosterGenerator.tierForRating(4.8f)
+        )
+        assertEquals(
+            com.multiverse.continuity.ui.stats.MultiverseTier.A,
+            ProgressPosterGenerator.tierForRating(4.0f)
+        )
+        assertEquals(
+            com.multiverse.continuity.ui.stats.MultiverseTier.B,
+            ProgressPosterGenerator.tierForRating(3.5f)
+        )
+        assertEquals(
+            com.multiverse.continuity.ui.stats.MultiverseTier.C,
+            ProgressPosterGenerator.tierForRating(3.0f)
+        )
+        assertEquals(
+            com.multiverse.continuity.ui.stats.MultiverseTier.D,
+            ProgressPosterGenerator.tierForRating(2.0f)
+        )
+
+        val sampleUnwatched = listOf(
+            TimelineEntryRelation(
+                catalog = MediaCatalogEntity(
+                    tmdbId = "movie:617126",
+                    mediaType = MediaType.MOVIE,
+                    title = "The Fantastic Four: First Steps",
+                    posterUrl = null,
+                    releaseDate = "2025-07-25",
+                    productionStudio = "Marvel Studios",
+                    earthId = EarthId.ALTERNATE,
+                    inUniverseYearStart = 1964,
+                    chronologicalSortKey = 50.0,
+                    narrativeMultiverseSortKey = 50.0,
+                    placementSource = PlacementSource.CURATED,
+                    placementReasoning = "Earth-828",
+                    runtimeMinutes = 130
+                ),
+                watchState = null
+            ),
+            TimelineEntryRelation(
+                catalog = MediaCatalogEntity(
+                    tmdbId = "movie:969681",
+                    mediaType = MediaType.MOVIE,
+                    title = "Spider-Man: Brand New Day",
+                    posterUrl = null,
+                    releaseDate = "2026-07-31",
+                    productionStudio = "Marvel Studios",
+                    earthId = EarthId.EARTH_616,
+                    inUniverseYearStart = 2027,
+                    chronologicalSortKey = 60.0,
+                    narrativeMultiverseSortKey = 60.0,
+                    placementSource = PlacementSource.CURATED,
+                    placementReasoning = "Street-level NYC",
+                    runtimeMinutes = 135
+                ),
+                watchState = null
+            )
+        )
+
+        val today = java.time.LocalDate.of(2026, 12, 25)
+        val pace = com.multiverse.continuity.domain.continuity.BingePaceCalculator.computeDeadlinePace(
+            remainingMinutes = 265,
+            unwatchedChecklist = sampleUnwatched,
+            targetReleaseDateIso = "2027-12-17",
+            today = today
+        )
+        assertTrue(pace.usingPremiereReleaseDate)
+        assertEquals(2, pace.weeklyMarvelNightsNeeded)
+        assertTrue(pace.requiredHoursPerWeek > 0f)
+
+        val ics = com.multiverse.continuity.domain.continuity.BingePaceCalculator.buildWeeklyMarvelNightIcs(
+            targetTitle = "Avengers: Secret Wars",
+            unwatchedChecklist = sampleUnwatched,
+            preferredDayOfWeek = java.time.DayOfWeek.FRIDAY,
+            today = today
+        )
+        assertTrue(ics.contains("BEGIN:VCALENDAR"))
+        assertTrue(ics.contains("Marvel Continuity Night #1"))
+        assertTrue(ics.contains("Marvel Continuity Night #2"))
+    }
 }

@@ -24,18 +24,101 @@ private data class GeminiWatcherJsonDto(
     val continuityBriefing: String
 )
 
+@Serializable
+private data class GeminiQuizJsonDto(
+    val question: String,
+    val options: List<String>,
+    val correctIndex: Int,
+    val explanation: String,
+    val sourceTitle: String
+)
+
 /**
- * "Ask The Watcher" Spoiler-Safe AI Continuity Assistant:
+ * "Ask The Watcher" Spoiler-Safe AI Continuity Assistant & Trial of The Watcher Quiz Generator:
  * Uses `gemini-helium` over `POST /v1/interactions` grounded strictly in the user's Room
  * watched vs. unwatched state so it never spoils unwatched projects (unless spoilerShield is
- * explicitly disabled), with a deterministic offline continuity recap engine when offline or
- * when no Gemini API key is configured.
+ * explicitly disabled), with deterministic offline fallbacks when offline or without an API key.
  */
 class WatcherContinuityEngine(
     private val geminiApi: GeminiInteractionsApiService,
     private val apiKeyProvider: suspend () -> String?,
     private val json: Json = Json { ignoreUnknownKeys = true }
 ) {
+    suspend fun generateSpoilerSafeQuizQuestion(
+        activeEntries: List<TimelineEntryRelation>
+    ): WatcherQuizQuestion? {
+        val watched = activeEntries.filter { it.isWatched }
+        if (watched.isEmpty()) return null
+        val apiKey = apiKeyProvider()?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val unwatched = activeEntries.filter { !it.isWatched }
+
+        return runCatching {
+            val sampledWatched = watched.shuffled().take(18)
+                .joinToString("; ") { "${it.catalog.title} (${it.catalog.earthId.canonicalName})" }
+            val unwatchedShield = unwatched.take(50).joinToString(", ") { it.catalog.title }
+
+            val prompt = buildString {
+                appendLine("You are Uatu The Watcher hosting 'Trial of The Watcher', a Marvel Multiverse continuity quiz.")
+                appendLine("Generate ONE engaging 4-option multiple-choice continuity question based ONLY on events from the user's WATCHED Marvel titles below.")
+                appendLine("CRITICAL SPOILER RULE: NEVER reference or spoil anything from UNWATCHED titles ($unwatchedShield).")
+                appendLine("WATCHED TITLES: $sampledWatched")
+                appendLine("Return exactly 4 options and correctIndex in 0..3.")
+            }
+
+            val schema = buildJsonObject {
+                put("type", "object")
+                put(
+                    "properties",
+                    buildJsonObject {
+                        put("question", buildJsonObject { put("type", "string") })
+                        put(
+                            "options",
+                            buildJsonObject {
+                                put("type", "array")
+                                put("items", buildJsonObject { put("type", "string") })
+                            }
+                        )
+                        put("correctIndex", buildJsonObject { put("type", "integer") })
+                        put("explanation", buildJsonObject { put("type", "string") })
+                        put("sourceTitle", buildJsonObject { put("type", "string") })
+                    }
+                )
+                put(
+                    "required",
+                    buildJsonArray {
+                        add(JsonPrimitive("question"))
+                        add(JsonPrimitive("options"))
+                        add(JsonPrimitive("correctIndex"))
+                        add(JsonPrimitive("explanation"))
+                        add(JsonPrimitive("sourceTitle"))
+                    }
+                )
+            }
+
+            val resp = geminiApi.createInteraction(
+                apiKey = apiKey,
+                body = CreateInteractionRequestDto(
+                    model = CreateInteractionRequestDto.DEFAULT_GEMINI_MODEL,
+                    input = prompt,
+                    store = false,
+                    responseFormat = TextJsonSchemaResponseFormatDto(schema = schema)
+                )
+            )
+            val raw = resp.extractOutputText() ?: return@runCatching null
+            val dto = json.decodeFromString<GeminiQuizJsonDto>(raw)
+            if (dto.options.size < 4 || dto.correctIndex !in 0..3) return@runCatching null
+            WatcherQuizQuestion(
+                id = "ai_${System.currentTimeMillis()}",
+                question = dto.question,
+                options = dto.options.take(4),
+                correctIndex = dto.correctIndex,
+                explanation = dto.explanation,
+                requiredWatchedTmdbIds = emptyList(),
+                eraOrSourceBadge = "✨ Watcher AI • ${dto.sourceTitle}",
+                isAiGenerated = true
+            )
+        }.getOrNull()
+    }
     suspend fun askTheWatcher(
         userQuestion: String,
         activeEntries: List<TimelineEntryRelation>,

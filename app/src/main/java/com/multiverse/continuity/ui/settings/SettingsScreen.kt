@@ -113,6 +113,12 @@ fun SettingsScreen(
         if (uri != null) viewModel.comparePartnerWatchLog(uri)
     }
 
+    val csvImportSafLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) viewModel.importExternalWatchCsv(uri)
+    }
+
     LaunchedEffect(state.feedbackMessage) {
         val msg = state.feedbackMessage
         if (!msg.isNullOrBlank()) {
@@ -567,6 +573,66 @@ fun SettingsScreen(
                             Icon(Icons.Default.FileDownload, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Import JSON")
+                        }
+                    }
+                }
+            }
+
+            // Letterboxd / Trakt / IMDb CSV Importer & Spreadsheet / Markdown Exporter
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Letterboxd / Trakt CSV & Report Export",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Import watched Marvel films, ratings (Letterboxd 0.5–5★ native; Trakt/IMDb 1–10 scaled automatically to 5★), and diary rewatch dates without overwriting your existing notes, or export your full log as CSV or Markdown.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    FilledTonalButton(
+                        onClick = {
+                            csvImportSafLauncher.launch(
+                                arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*")
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.FileDownload, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Import Letterboxd / Trakt / IMDb CSV")
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { viewModel.shareCsvWatchReport() },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.FileUpload, contentDescription = null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Export CSV")
+                        }
+                        OutlinedButton(
+                            onClick = { viewModel.shareMarkdownWatchReport() },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.FileUpload, contentDescription = null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Export Markdown")
                         }
                     }
                 }

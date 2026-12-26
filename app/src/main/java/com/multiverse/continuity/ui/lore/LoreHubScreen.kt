@@ -59,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,6 +67,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,7 +78,9 @@ import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
 import com.multiverse.continuity.domain.lore.CodexCategory
 import com.multiverse.continuity.domain.lore.CodexEntry
 import com.multiverse.continuity.domain.lore.MultiverseCodexCatalog
+import com.multiverse.continuity.domain.lore.TrialOfTheWatcherCatalog
 import com.multiverse.continuity.domain.lore.WatcherContinuityEngine
+import com.multiverse.continuity.domain.lore.WatcherQuizQuestion
 import com.multiverse.continuity.domain.lore.WatcherReply
 import com.multiverse.continuity.ui.theme.badgeColor
 import kotlinx.coroutines.launch
@@ -183,6 +187,7 @@ private fun WatcherAiSection(
     watcherEngine: WatcherContinuityEngine
 ) {
     val scope = rememberCoroutineScope()
+    var showQuizMode by rememberSaveable { mutableStateOf(false) }
     var questionDraft by rememberSaveable { mutableStateOf("") }
     var enforceSpoilerShield by rememberSaveable { mutableStateOf(true) }
     var isAsking by remember { mutableStateOf(false) }
@@ -210,167 +215,491 @@ private fun WatcherAiSection(
         modifier = Modifier.fillMaxSize()
     ) {
         item {
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
-                ),
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Ask The Watcher (Continuity Q&A)",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Grounded in your ${activeEntries.count { it.isWatched }} watched Room entries (works with Gemini or offline archive)",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+                FilterChip(
+                    selected = !showQuizMode,
+                    onClick = { showQuizMode = false },
+                    label = { Text("Ask The Watcher (Q&A)") },
+                    modifier = Modifier.weight(1f)
+                )
+                FilterChip(
+                    selected = showQuizMode,
+                    onClick = { showQuizMode = true },
+                    label = { Text("Trial of The Watcher (Quiz)") },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+        if (showQuizMode) {
+            item {
+                TrialOfTheWatcherQuizCard(
+                    activeEntries = activeEntries,
+                    watcherEngine = watcherEngine
+                )
+            }
+        } else {
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Default.Shield,
+                                imageVector = Icons.Default.AutoAwesome,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.tertiary,
-                                modifier = Modifier.size(18.dp)
+                                tint = MaterialTheme.colorScheme.primary
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Spoiler Shield (protect unwatched titles)",
-                                style = MaterialTheme.typography.labelLarge
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Ask The Watcher (Continuity Q&A)",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Grounded in your ${activeEntries.count { it.isWatched }} watched Room entries (works with Gemini or offline archive)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Shield,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Spoiler Shield (protect unwatched titles)",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                            Switch(
+                                checked = enforceSpoilerShield,
+                                onCheckedChange = { enforceSpoilerShield = it }
                             )
                         }
-                        Switch(
-                            checked = enforceSpoilerShield,
-                            onCheckedChange = { enforceSpoilerShield = it }
-                        )
-                    }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = questionDraft,
-                            onValueChange = { questionDraft = it },
-                            placeholder = { Text("Ask about any character, artifact, or nexus event...") },
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(
-                            onClick = { submitPrompt(questionDraft) },
-                            enabled = !isAsking && questionDraft.isNotBlank()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            if (isAsking) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    strokeWidth = 2.dp
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Default.Send,
-                                    contentDescription = "Ask The Watcher",
-                                    tint = MaterialTheme.colorScheme.primary
+                            OutlinedTextField(
+                                value = questionDraft,
+                                onValueChange = { questionDraft = it },
+                                placeholder = { Text("Ask about any character, artifact, or nexus event...") },
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = { submitPrompt(questionDraft) },
+                                enabled = !isAsking && questionDraft.isNotBlank()
+                            ) {
+                                if (isAsking) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.Send,
+                                        contentDescription = "Ask The Watcher",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = "One-Tap Continuity Prompts:",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            SUGGESTED_WATCHER_PROMPTS.forEach { prompt ->
+                                AssistChip(
+                                    onClick = { submitPrompt(prompt) },
+                                    label = {
+                                        Text(
+                                            text = prompt,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 )
                             }
                         }
                     }
+                }
+            }
 
-                    Text(
-                        text = "One-Tap Continuity Prompts:",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+            items(
+                items = history,
+                key = { (q, r) -> "${q}_${r.title}_${history.indexOf(q to r)}" }
+            ) { (question, reply) ->
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        SUGGESTED_WATCHER_PROMPTS.forEach { prompt ->
-                            AssistChip(
-                                onClick = { submitPrompt(prompt) },
-                                label = {
-                                    Text(
-                                        text = prompt,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                        Text(
+                            text = "You asked: \"$question\"",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = reply.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = if (reply.isPoweredByGemini) "Gemini AI" else "Offline Archive",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = reply.answerMarkdown,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrialOfTheWatcherQuizCard(
+    activeEntries: List<TimelineEntryRelation>,
+    watcherEngine: WatcherContinuityEngine
+) {
+    val scope = rememberCoroutineScope()
+    val watchedIds = remember(activeEntries) {
+        activeEntries.filter { it.isWatched }.map { it.catalog.tmdbId }.toSet()
+    }
+    val eligiblePool = remember(watchedIds) {
+        TrialOfTheWatcherCatalog.eligibleQuestions(watchedIds)
+    }
+
+    var questionCursor by rememberSaveable { mutableIntStateOf(0) }
+    var selectedOptionIdx by rememberSaveable { mutableIntStateOf(-1) }
+    var correctTotal by rememberSaveable { mutableIntStateOf(0) }
+    var answeredTotal by rememberSaveable { mutableIntStateOf(0) }
+    var currentStreak by rememberSaveable { mutableIntStateOf(0) }
+    var bestStreak by rememberSaveable { mutableIntStateOf(0) }
+    var customAiQuestion by remember { mutableStateOf<WatcherQuizQuestion?>(null) }
+    var isSummoningAi by remember { mutableStateOf(false) }
+    var aiStatusNote by remember { mutableStateOf<String?>(null) }
+
+    val activeQuestion = customAiQuestion
+        ?: eligiblePool.getOrElse(questionCursor % eligiblePool.size.coerceAtLeast(1)) {
+            TrialOfTheWatcherCatalog.QUESTIONS.first()
+        }
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    Icon(
+                        imageVector = Icons.Default.Shield,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.tertiary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = "Trial of The Watcher",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "100% Spoiler-Safe • ${eligiblePool.size} unlocked from ${watchedIds.size} watched blocks",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        Text(
+                            text = "$correctTotal / $answeredTotal",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text("Score", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        Text(
+                            text = "$currentStreak",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFFBBF24)
+                        )
+                        Text("Streak", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        Text(
+                            text = "$bestStreak",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
+                        Text("Best Streak", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+
+            HorizontalDivider()
+
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.primaryContainer
+            ) {
+                Text(
+                    text = activeQuestion.eraOrSourceBadge,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
+
+            Text(
+                text = activeQuestion.question,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            activeQuestion.options.forEachIndexed { idx, optText ->
+                val isAnswered = selectedOptionIdx >= 0
+                val isCorrectChoice = idx == activeQuestion.correctIndex
+                val isSelectedChoice = idx == selectedOptionIdx
+
+                val bgColor = when {
+                    !isAnswered -> MaterialTheme.colorScheme.surfaceContainerHigh
+                    isCorrectChoice -> Color(0xFF14532D)
+                    isSelectedChoice -> Color(0xFF7F1D1D)
+                    else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f)
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = bgColor,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !isAnswered) {
+                            selectedOptionIdx = idx
+                            answeredTotal++
+                            if (idx == activeQuestion.correctIndex) {
+                                correctTotal++
+                                currentStreak++
+                                if (currentStreak > bestStreak) bestStreak = currentStreak
+                            } else {
+                                currentStreak = 0
+                            }
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${'A' + idx}. $optText",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (isAnswered && isCorrectChoice) FontWeight.Bold else FontWeight.Normal,
+                            color = if (isAnswered && (isCorrectChoice || isSelectedChoice)) {
+                                Color.White
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (isAnswered && isCorrectChoice) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = Color(0xFF4ADE80),
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
                 }
             }
-        }
 
-        items(
-            items = history,
-            key = { (q, r) -> "${q}_${r.title}_${history.indexOf(q to r)}" }
-        ) { (question, reply) ->
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+            if (selectedOptionIdx >= 0) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = "You asked: \"$question\"",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = reply.title,
-                            style = MaterialTheme.typography.titleSmall,
+                            text = if (selectedOptionIdx == activeQuestion.correctIndex) {
+                                "✓ Worthy of The Watcher!"
+                            } else {
+                                "Nexus Branch Diverged"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.weight(1f)
+                            color = if (selectedOptionIdx == activeQuestion.correctIndex) {
+                                Color(0xFF4ADE80)
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            }
                         )
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            shape = RoundedCornerShape(6.dp)
-                        ) {
-                            Text(
-                                text = if (reply.isPoweredByGemini) "Gemini AI" else "Offline Archive",
-                                style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
+                        Text(
+                            text = activeQuestion.explanation,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
-                    Text(
-                        text = reply.answerMarkdown,
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                }
+            }
+
+            aiStatusNote?.let { note ->
+                Text(
+                    text = note,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = {
+                        customAiQuestion = null
+                        aiStatusNote = null
+                        selectedOptionIdx = -1
+                        questionCursor++
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Next Question →")
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        if (isSummoningAi) return@OutlinedButton
+                        scope.launch {
+                            isSummoningAi = true
+                            aiStatusNote = null
+                            val generated = watcherEngine.generateSpoilerSafeQuizQuestion(activeEntries)
+                            if (generated != null) {
+                                selectedOptionIdx = -1
+                                customAiQuestion = generated
+                            } else {
+                                customAiQuestion = null
+                                selectedOptionIdx = -1
+                                questionCursor++
+                                aiStatusNote = if (watchedIds.isEmpty()) {
+                                    "Mark at least 1 title watched to summon custom AI continuity questions."
+                                } else {
+                                    "Offline Archive Question served (add a Gemini API key in Settings for infinite AI questions)."
+                                }
+                            }
+                            isSummoningAi = false
+                        }
+                    },
+                    enabled = !isSummoningAi,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    if (isSummoningAi) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Summoning...")
+                    } else {
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("AI Question")
+                    }
                 }
             }
         }

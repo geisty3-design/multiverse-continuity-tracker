@@ -480,6 +480,20 @@ private fun MultiverseAppShell(
                             onToggleExpandedLegacyLayer = { enabled ->
                                 timelineViewModel.setIncludeExpandedLegacyLayer(enabled)
                                 MultiverseUpNextWidgetProvider.refreshAllWidgets(appContext)
+                            },
+                            onQuickRateEntry = { entry, newRating ->
+                                val base = entry.watchState ?: com.multiverse.continuity.data.local.entity.UserWatchStateEntity(
+                                    tmdbId = entry.catalog.tmdbId,
+                                    isWatched = true,
+                                    watchedDate = java.time.LocalDate.now().toString(),
+                                    watchedEpisodesCount = entry.totalEpisodes.coerceAtLeast(1)
+                                )
+                                timelineViewModel.saveWatchLog(
+                                    base.copy(
+                                        isWatched = true,
+                                        personalRating = newRating
+                                    )
+                                )
                             }
                         )
                     }

@@ -1,5 +1,8 @@
 package com.multiverse.continuity.ui.prep
 
+import android.content.Context
+import android.content.Intent
+import android.provider.CalendarContract
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -19,18 +22,26 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddCircleOutline
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.PlaylistAddCheck
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -38,19 +49,43 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
+import com.multiverse.continuity.domain.continuity.BingePaceCalculator
 import com.multiverse.continuity.domain.continuity.ContinuityGraphAnalyzer
 import com.multiverse.continuity.ui.theme.badgeColor
+import java.io.File
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.temporal.TemporalAdjusters
 import kotlin.math.roundToInt
+
+private val MARVEL_NIGHT_DAYS = listOf(
+    DayOfWeek.FRIDAY to "Fri",
+    DayOfWeek.SATURDAY to "Sat",
+    DayOfWeek.SUNDAY to "Sun",
+    DayOfWeek.WEDNESDAY to "Wed",
+    DayOfWeek.THURSDAY to "Thu"
+)
+
+private val FALLBACK_HORIZONS = listOf(
+    30L to "30 Days",
+    60L to "60 Days",
+    90L to "90 Days",
+    180L to "6 Months"
+)
 
 @Composable
 fun PrepPlannerScreen(
@@ -60,6 +95,7 @@ fun PrepPlannerScreen(
     onToggleWatched: (String, Boolean) -> Unit,
     onIncrementEpisode: (String) -> Unit
 ) {
+    val context = LocalContext.current
     val eligibleTargets = remember(activeEntries) {
         activeEntries.filter { it.catalog.prerequisiteTmdbIds.isNotEmpty() }
             .sortedByDescending { it.effectiveNarrativeSortKey }
@@ -85,6 +121,13 @@ fun PrepPlannerScreen(
     var unwatchedOnly by rememberSaveable { mutableStateOf(true) }
     var hoursPerDay by rememberSaveable { mutableFloatStateOf(2.5f) }
     var targetDropdownExpanded by remember { mutableStateOf(false) }
+    var expandSchedulerCard by rememberSaveable { mutableStateOf(true) }
+    var selectedNightDayName by rememberSaveable { mutableStateOf(DayOfWeek.FRIDAY.name) }
+    var fallbackHorizonDays by rememberSaveable { mutableLongStateOf(60L) }
+
+    val preferredDay = remember(selectedNightDayName) {
+        runCatching { DayOfWeek.valueOf(selectedNightDayName) }.getOrDefault(DayOfWeek.FRIDAY)
+    }
 
     val prepPlan = remember(
         activeEntries,
@@ -167,7 +210,7 @@ fun PrepPlannerScreen(
                             .firstOrNull { it.catalog.tmdbId == selectedTargetId }
                             ?.catalog?.title ?: "Select Target Project"
 
-                        androidx.compose.material3.OutlinedButton(
+                        OutlinedButton(
                             onClick = { targetDropdownExpanded = true },
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -220,6 +263,18 @@ fun PrepPlannerScreen(
         }
 
         prepPlan?.let { plan ->
+            val unwatchedItems = remember(plan) {
+                plan.orderedChecklist.filter { !it.isWatched }
+            }
+            val deadlinePace = remember(plan, fallbackHorizonDays) {
+                BingePaceCalculator.computeDeadlinePace(
+                    remainingMinutes = plan.remainingRuntimeMinutes,
+                    unwatchedChecklist = unwatchedItems,
+                    targetReleaseDateIso = plan.targetEntry.catalog.releaseDate,
+                    fallbackHorizonDays = fallbackHorizonDays
+                )
+            }
+
             item {
                 Card(
                     shape = RoundedCornerShape(16.dp),
@@ -288,7 +343,7 @@ fun PrepPlannerScreen(
                                 val releaseNote = if (margin >= 0) {
                                     "On pace to finish $margin days before premiere (${plan.targetEntry.catalog.releaseDate})!"
                                 } else {
-                                    "Premiere was ${plan.targetEntry.catalog.releaseDate} (${-margin} days past target pace)."
+                                    "Premiere date: ${plan.targetEntry.catalog.releaseDate} • Pick a custom binge horizon below."
                                 }
                                 Text(
                                     text = releaseNote,
@@ -303,11 +358,31 @@ fun PrepPlannerScreen(
                         }
 
                         Column {
-                            Text(
-                                text = "Daily Marathon Pace: ${"%.1f".format(hoursPerDay)} hrs/day",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Daily Marathon Pace: ${"%.1f".format(hoursPerDay)} hrs/day",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (deadlinePace.requiredMinutesPerDay > 0) {
+                                    AssistChip(
+                                        onClick = {
+                                            val exactHrs = (deadlinePace.requiredMinutesPerDay / 60f).coerceIn(0.5f, 8.0f)
+                                            hoursPerDay = ((exactHrs * 2f).roundToInt() / 2f).coerceIn(0.5f, 8.0f)
+                                        },
+                                        label = {
+                                            Text(
+                                                text = "Match Deadline Pace",
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
+                                    )
+                                }
+                            }
                             Slider(
                                 value = hoursPerDay,
                                 onValueChange = { raw ->
@@ -316,6 +391,213 @@ fun PrepPlannerScreen(
                                 valueRange = 0.5f..8.0f,
                                 steps = 14
                             )
+                        }
+                    }
+                }
+            }
+
+            // Collapsible Premiere Deadline Binge Pace Calculator & Weekly Marvel Night Calendar Scheduler
+            if (unwatchedItems.isNotEmpty()) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { expandSchedulerCard = !expandSchedulerCard },
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CalendarMonth,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.secondary
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column {
+                                        Text(
+                                            text = "Binge Pace & Weekly Marvel Night Scheduler",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = if (deadlinePace.usingPremiereReleaseDate) {
+                                                "Target Eve: ${deadlinePace.deadlineDate} (${deadlinePace.daysUntilDeadline}d left)"
+                                            } else {
+                                                "Custom Goal: ${deadlinePace.deadlineDate} (${deadlinePace.daysUntilDeadline}d window)"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Icon(
+                                    imageVector = if (expandSchedulerCard) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = if (expandSchedulerCard) "Collapse" else "Expand"
+                                )
+                            }
+
+                            if (expandSchedulerCard) {
+                                if (!deadlinePace.usingPremiereReleaseDate) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        FALLBACK_HORIZONS.forEach { (days, label) ->
+                                            FilterChip(
+                                                selected = fallbackHorizonDays == days,
+                                                onClick = { fallbackHorizonDays = days },
+                                                label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Column(modifier = Modifier.padding(10.dp)) {
+                                            Text(
+                                                text = "${"%.1f".format(deadlinePace.requiredHoursPerWeek)}h/wk",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Text(
+                                                text = "Weekly Pace",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Column(modifier = Modifier.padding(10.dp)) {
+                                            Text(
+                                                text = "${deadlinePace.requiredMinutesPerDay}m/day",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.tertiary
+                                            )
+                                            Text(
+                                                text = "Daily Pace",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Column(modifier = Modifier.padding(10.dp)) {
+                                            Text(
+                                                text = "${deadlinePace.weeklyMarvelNightsNeeded} nights",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.secondary
+                                            )
+                                            Text(
+                                                text = "~2.5h Sessions",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+
+                                HorizontalDivider()
+
+                                Text(
+                                    text = "Preferred Weekly Marvel Night (7:30 PM):",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    MARVEL_NIGHT_DAYS.forEach { (dow, shortLabel) ->
+                                        FilterChip(
+                                            selected = preferredDay == dow,
+                                            onClick = { selectedNightDayName = dow.name },
+                                            label = { Text(shortLabel) }
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = {
+                                            launchWeeklyMarvelNightGoogleCalendar(
+                                                context = context,
+                                                targetTitle = plan.targetEntry.catalog.title,
+                                                unwatchedChecklist = unwatchedItems,
+                                                preferredDay = preferredDay,
+                                                nightsCount = deadlinePace.weeklyMarvelNightsNeeded.coerceIn(1, 26)
+                                            )
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.CalendarMonth,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Google Calendar", maxLines = 1)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            shareWeeklyMarvelNightIcs(
+                                                context = context,
+                                                targetTitle = plan.targetEntry.catalog.title,
+                                                unwatchedChecklist = unwatchedItems,
+                                                preferredDay = preferredDay
+                                            )
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.IosShare,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Schedule .ics", maxLines = 1)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -471,5 +753,73 @@ private fun PrepChecklistItemCard(
                 )
             }
         }
+    }
+}
+
+private fun launchWeeklyMarvelNightGoogleCalendar(
+    context: Context,
+    targetTitle: String,
+    unwatchedChecklist: List<TimelineEntryRelation>,
+    preferredDay: DayOfWeek,
+    nightsCount: Int
+) {
+    runCatching {
+        val nextNightDate = LocalDate.now().with(TemporalAdjusters.nextOrSame(preferredDay))
+        val zone = ZoneId.systemDefault()
+        val startMillis = nextNightDate.atTime(19, 30).atZone(zone).toInstant().toEpochMilli()
+        val endMillis = nextNightDate.atTime(22, 0).atZone(zone).toInstant().toEpochMilli()
+
+        val upNextPreview = unwatchedChecklist.take(8).joinToString("\n") { item ->
+            val ep = item.catalog.episodeRangeLabel.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+            "• ${item.catalog.title}$ep (${item.catalog.earthId.canonicalName})"
+        }
+        val byDayCode = preferredDay.name.take(2)
+        val intent = Intent(Intent.ACTION_INSERT).apply {
+            data = CalendarContract.Events.CONTENT_URI
+            putExtra(CalendarContract.Events.TITLE, "Marvel Continuity Night — Road to $targetTitle")
+            putExtra(
+                CalendarContract.Events.DESCRIPTION,
+                "Weekly Marvel Continuity Rewatch Queue:\n$upNextPreview"
+            )
+            putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, startMillis)
+            putExtra(CalendarContract.EXTRA_EVENT_END_TIME, endMillis)
+            putExtra(CalendarContract.Events.RRULE, "FREQ=WEEKLY;BYDAY=$byDayCode;COUNT=$nightsCount")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }
+}
+
+private fun shareWeeklyMarvelNightIcs(
+    context: Context,
+    targetTitle: String,
+    unwatchedChecklist: List<TimelineEntryRelation>,
+    preferredDay: DayOfWeek
+) {
+    runCatching {
+        val icsBody = BingePaceCalculator.buildWeeklyMarvelNightIcs(
+            targetTitle = targetTitle,
+            unwatchedChecklist = unwatchedChecklist,
+            preferredDayOfWeek = preferredDay
+        )
+        val dir = File(context.cacheDir, "cloud_vault").apply { mkdirs() }
+        val file = File(dir, "marvel_continuity_nights.ics")
+        file.writeText(icsBody, Charsets.UTF_8)
+
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file
+        )
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/calendar"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "Marvel Continuity Weekly Schedule ($targetTitle)")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(
+            Intent.createChooser(shareIntent, "Export Weekly Marvel Night Schedule (.ics)")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
     }
 }

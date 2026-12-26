@@ -336,6 +336,40 @@ class SettingsViewModel(
         coWatchReport.value = null
     }
 
+    fun importExternalWatchCsv(sourceUri: Uri) {
+        viewModelScope.launch {
+            val outcome = backupManager.importExternalCsvFromUri(sourceUri)
+            feedbackMessage.value = outcome.fold(
+                onSuccess = { r ->
+                    "Imported ${r.matchedMarvelCount} Marvel titles (${r.ratingsAppliedCount} ratings) from ${r.sourceFormatDetected}."
+                },
+                onFailure = { err ->
+                    "CSV import failed: ${err.localizedMessage}"
+                }
+            )
+        }
+    }
+
+    fun shareCsvWatchReport() {
+        viewModelScope.launch {
+            val outcome = backupManager.shareFormattedWatchReport(asMarkdown = false)
+            feedbackMessage.value = outcome.fold(
+                onSuccess = { watched -> "Prepared CSV spreadsheet ($watched watched blocks) for Sheets / Drive." },
+                onFailure = { err -> "CSV export failed: ${err.localizedMessage}" }
+            )
+        }
+    }
+
+    fun shareMarkdownWatchReport() {
+        viewModelScope.launch {
+            val outcome = backupManager.shareFormattedWatchReport(asMarkdown = true)
+            feedbackMessage.value = outcome.fold(
+                onSuccess = { watched -> "Prepared Markdown continuity & rankings report ($watched watched blocks)." },
+                onFailure = { err -> "Markdown export failed: ${err.localizedMessage}" }
+            )
+        }
+    }
+
     fun clearFeedback() {
         feedbackMessage.value = null
     }

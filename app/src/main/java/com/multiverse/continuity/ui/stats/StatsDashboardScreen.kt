@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -66,7 +67,8 @@ import kotlin.math.roundToInt
 
 private enum class StatsSubView(val label: String) {
     ANALYTICS("Analytics"),
-    DIARY("Watch Diary")
+    RANKINGS("Rankings"),
+    DIARY("Diary")
 }
 
 private data class DiarySessionItem(
@@ -94,7 +96,8 @@ private data class BreakdownRow(
 fun StatsDashboardScreen(
     activeEntries: List<TimelineEntryRelation>,
     includeExpandedLegacyLayer: Boolean,
-    onToggleExpandedLegacyLayer: (Boolean) -> Unit
+    onToggleExpandedLegacyLayer: (Boolean) -> Unit,
+    onQuickRateEntry: ((TimelineEntryRelation, Float) -> Unit)? = null
 ) {
     var activeSubView by rememberSaveable { mutableStateOf(StatsSubView.ANALYTICS) }
     var expandOrganizations by rememberSaveable { mutableStateOf(true) }
@@ -103,7 +106,9 @@ fun StatsDashboardScreen(
     var expandFormats by rememberSaveable { mutableStateOf(false) }
     var expandAchievements by rememberSaveable { mutableStateOf(false) }
     var expandUndatedDiary by rememberSaveable { mutableStateOf(false) }
+    var expandUnratedQuickTier by rememberSaveable { mutableStateOf(true) }
     val expandedDiaryMonths = remember { mutableStateMapOf<String, Boolean>() }
+    val expandedTiers = remember { mutableStateMapOf<String, Boolean>() }
 
     val totalCount = activeEntries.size
     val watchedCount = remember(activeEntries) { activeEntries.count { it.isWatched } }
@@ -291,10 +296,10 @@ fun StatsDashboardScreen(
                         ),
                         icon = {
                             Icon(
-                                imageVector = if (sub == StatsSubView.ANALYTICS) {
-                                    Icons.Default.Insights
-                                } else {
-                                    Icons.Default.CalendarMonth
+                                imageVector = when (sub) {
+                                    StatsSubView.ANALYTICS -> Icons.Default.Insights
+                                    StatsSubView.RANKINGS -> Icons.Default.Star
+                                    StatsSubView.DIARY -> Icons.Default.CalendarMonth
                                 },
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
@@ -654,6 +659,355 @@ fun StatsDashboardScreen(
                 }
             }
         }
+        } else if (activeSubView == StatsSubView.RANKINGS) {
+            val ratedLeaderboard = activeEntries
+                .filter { it.watchState?.personalRating != null }
+                .sortedWith(
+                    compareByDescending<TimelineEntryRelation> { it.watchState?.personalRating ?: 0f }
+                        .thenBy { it.effectiveNarrativeSortKey }
+                )
+            val unratedWatched = activeEntries
+                .filter { it.isWatched && it.watchState?.personalRating == null }
+                .sortedBy { it.effectiveNarrativeSortKey }
+
+            val rankById = ratedLeaderboard
+                .mapIndexed { idx, rel -> rel.catalog.tmdbId to (idx + 1) }
+                .toMap()
+
+            item {
+                val context = LocalContext.current
+                val scope = rememberCoroutineScope()
+                val topPick = ratedLeaderboard.firstOrNull()
+
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Star,
+                                    contentDescription = null,
+                                    tint = Color(0xFFFBBF24)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "S–D Multiverse Tier List & Rankings",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    scope.launch {
+                                        ProgressPosterGenerator.renderAndShareTierListPoster(
+                                            context = context,
+                                            activeEntries = activeEntries
+                                        )
+                                    }
+                                }
+                            ) {
+                                Text("Share Tier Poster")
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Text(
+                                        text = "${ratedLeaderboard.size}",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = "Ranked Titles",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Text(
+                                        text = avgRating?.let { "${"%.2f".format(it)}★" } ?: "—",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFFFBBF24)
+                                    )
+                                    Text(
+                                        text = "Average Score",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+
+                        topPick?.let { crown ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Text(
+                                        text = "#1 MULTIVERSE PICK",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                    Text(
+                                        text = "${crown.catalog.title} • ${"%.1f".format(crown.watchState?.personalRating ?: 0f)}★ (${crown.catalog.earthId.canonicalName})",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            MultiverseTier.entries.forEach { tier ->
+                item(key = "tier_card_${tier.code}") {
+                    val tierItems = ratedLeaderboard.filter {
+                        ProgressPosterGenerator.tierForRating(it.watchState?.personalRating ?: 0f) == tier
+                    }
+                    val defaultOpen = tierItems.isNotEmpty() && (tier == MultiverseTier.S || tier == MultiverseTier.A || tier == MultiverseTier.B)
+                    val isOpen = expandedTiers[tier.code] ?: defaultOpen
+                    val tierAccent = when (tier) {
+                        MultiverseTier.S -> Color(0xFFFBBF24)
+                        MultiverseTier.A -> Color(0xFFEF4444)
+                        MultiverseTier.B -> Color(0xFF38BDF8)
+                        MultiverseTier.C -> Color(0xFFF59E0B)
+                        MultiverseTier.D -> Color(0xFFA855F7)
+                    }
+
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { expandedTiers[tier.code] = !isOpen }
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = tierAccent,
+                                        modifier = Modifier.size(40.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = tier.code,
+                                                style = MaterialTheme.typography.titleLarge,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = Color(0xFF111827)
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column {
+                                        Text(
+                                            text = "${tier.code} Tier • ${tierItems.size} title${if (tierItems.size == 1) "" else "s"}",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = tier.subtitle,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Icon(
+                                    imageVector = if (isOpen) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = if (isOpen) "Collapse" else "Expand"
+                                )
+                            }
+
+                            if (isOpen) {
+                                HorizontalDivider()
+                                if (tierItems.isEmpty()) {
+                                    Text(
+                                        text = "No titles in ${tier.code} Tier yet.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                } else {
+                                    tierItems.forEach { entry ->
+                                        val rankNum = rankById[entry.catalog.tmdbId] ?: 0
+                                        val epSuffix = entry.catalog.episodeRangeLabel
+                                            .takeIf { it.isNotBlank() }
+                                            ?.let { " ($it)" }
+                                            .orEmpty()
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "#$rankNum ${entry.catalog.title}$epSuffix",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "${entry.catalog.earthId.canonicalName} • ${entry.catalog.inUniverseYearStart}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = "${"%.1f".format(entry.watchState?.personalRating ?: 0f)}★",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = tierAccent
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (unratedWatched.isNotEmpty() && onQuickRateEntry != null) {
+                item(key = "quick_tier_unrated") {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { expandUnratedQuickTier = !expandUnratedQuickTier },
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "1-Tap Quick-Tier (${unratedWatched.size} Unrated Watched)",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "Tap S / A / B / C / D to drop watched projects straight into your Tier List",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Icon(
+                                    imageVector = if (expandUnratedQuickTier) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = null
+                                )
+                            }
+
+                            if (expandUnratedQuickTier) {
+                                HorizontalDivider()
+                                unratedWatched.take(20).forEach { entry ->
+                                    val epSuffix = entry.catalog.episodeRangeLabel
+                                        .takeIf { it.isNotBlank() }
+                                        ?.let { " ($it)" }
+                                        .orEmpty()
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "${entry.catalog.title}$epSuffix",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            MultiverseTier.entries.forEach { t ->
+                                                val chipColor = when (t) {
+                                                    MultiverseTier.S -> Color(0xFFFBBF24)
+                                                    MultiverseTier.A -> Color(0xFFEF4444)
+                                                    MultiverseTier.B -> Color(0xFF38BDF8)
+                                                    MultiverseTier.C -> Color(0xFFF59E0B)
+                                                    MultiverseTier.D -> Color(0xFFA855F7)
+                                                }
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = chipColor.copy(alpha = 0.22f),
+                                                    modifier = Modifier.clickable {
+                                                        onQuickRateEntry(entry, t.representativeRating)
+                                                    }
+                                                ) {
+                                                    Text(
+                                                        text = t.code,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        color = chipColor,
+                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         } else {
             // Chronological Watch Diary & Rewatch Summary Hero Card
             item {
