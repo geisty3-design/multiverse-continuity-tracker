@@ -25,11 +25,11 @@ enum class MultiverseTier(
     val minRatingInclusive: Float,
     val badgeRgb: Int
 ) {
-    S("S", "Multiverse Masterpiece (4.5–5.0★)", 5.0f, 4.5f, Color.rgb(251, 191, 36)),
-    A("A", "Sacred Timeline Essential (4.0–4.4★)", 4.0f, 4.0f, Color.rgb(239, 68, 68)),
-    B("B", "Solid Continuity Chapter (3.5–3.9★)", 3.5f, 3.5f, Color.rgb(56, 189, 248)),
-    C("C", "Variant Detour (2.5–3.4★)", 3.0f, 2.5f, Color.rgb(245, 158, 11)),
-    D("D", "Pruned to the Void (<2.5★)", 2.0f, 0.0f, Color.rgb(168, 85, 247))
+    S("S", "Multiverse Masterpiece (4.5–5.0★)", 5.0f, 4.5f, 0xFFFBBF24.toInt()),
+    A("A", "Sacred Timeline Essential (4.0–4.4★)", 4.0f, 4.0f, 0xFFEF4444.toInt()),
+    B("B", "Solid Continuity Chapter (3.5–3.9★)", 3.5f, 3.5f, 0xFF38BDF8.toInt()),
+    C("C", "Variant Detour (2.5–3.4★)", 3.0f, 2.5f, 0xFFF59E0B.toInt()),
+    D("D", "Pruned to the Void (<2.5★)", 2.0f, 0.0f, 0xFFA855F7.toInt())
 }
 
 /**
