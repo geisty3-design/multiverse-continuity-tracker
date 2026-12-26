@@ -9,6 +9,7 @@
     <application
         android:name=".MultiverseApplication"
         android:allowBackup="true"
+        android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -30,7 +31,7 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
-        <!-- Home-Screen Material You Up Next Widget -->
+        <!-- Home-Screen Material You Up Next Widget (4x2) -->
         <receiver
             android:name=".widget.MultiverseUpNextWidgetProvider"
             android:exported="true"
@@ -45,6 +46,20 @@
                 android:resource="@xml/multiverse_up_next_widget_info" />
         </receiver>
 
+        <!-- Compact 2x2 Home-Screen Premiere Countdown & Streak Widget -->
+        <receiver
+            android:name=".widget.MultiversePremiereMiniWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_premiere_mini_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.multiverse.continuity.ACTION_WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/multiverse_premiere_mini_widget_info" />
+        </receiver>
+
         <!-- Pixel Pull-Down Quick Settings Tile -->
         <service
             android:name=".tile.MultiverseUpNextTileService"
@@ -57,7 +72,7 @@
             </intent-filter>
         </service>
 
-        <!-- Receives 1-Tap Watch Log & Sync requests from paired Pixel Watch 4 -->
+        <!-- Receives 1-Tap Watch Log, Quick Star Rating & Sync requests from paired Pixel Watch 4 -->
         <service
             android:name=".wear.PhoneWearListenerService"
             android:exported="true">

@@ -17,6 +17,14 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
     name = "multiverse_tracker_settings"
 )
 
+enum class MultiverseThemePalette(val displayName: String) {
+    DYNAMIC("Dynamic Material You"),
+    EARTH_616_CRIMSON("Earth-616 Crimson & Gold"),
+    TVA_AMBER("TVA Sacred Amber"),
+    SPIDER_VERSE_NEON("Spider-Verse Glitch Neon"),
+    XMEN_97_RETRO("X-Men '97 Blue & Gold")
+}
+
 data class AppSettingsSnapshot(
     val tmdbReadAccessToken: String = "",
     val geminiApiKey: String = "",
@@ -26,8 +34,23 @@ data class AppSettingsSnapshot(
     val premiereAlertsEnabled: Boolean = true,
     val lastSyncEpochMs: Long? = null,
     val lastSyncSummary: String = "Bundled seed catalog ready",
-    val appliedSeedVersion: Int = 0
+    val appliedSeedVersion: Int = 0,
+    val expandedOrganizationsCsv: String = "",
+    val lastTimelineAnchorId: String = "",
+    val swipeActionsEnabled: Boolean = true,
+    val kidSafeFamilyMode: Boolean = false,
+    val activeViewerProfileId: String = "default",
+    val activeViewerProfileName: String = "Primary Canon",
+    val themePalette: MultiverseThemePalette = MultiverseThemePalette.DYNAMIC,
+    val pureAmoledBlack: Boolean = false,
+    val completedQuizIdsCsv: String = "",
+    val bestAllTimeQuizStreak: Int = 0,
+    val autoRollingBackupFolderUri: String = "",
+    val traktAccessToken: String = ""
 ) {
+    val completedQuizIds: Set<String>
+        get() = completedQuizIdsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+
     companion object {
         const val DEFAULT_GITHUB_REPO = "geisty3-design/multiverse-continuity-tracker"
     }
@@ -36,6 +59,10 @@ data class AppSettingsSnapshot(
 class AppSettingsDataStore(private val context: Context) {
 
     val settingsFlow: Flow<AppSettingsSnapshot> = context.dataStore.data.map { prefs ->
+        val rawPalette = prefs[KEY_THEME_PALETTE] ?: MultiverseThemePalette.DYNAMIC.name
+        val palette = runCatching { MultiverseThemePalette.valueOf(rawPalette) }
+            .getOrDefault(MultiverseThemePalette.DYNAMIC)
+
         AppSettingsSnapshot(
             tmdbReadAccessToken = prefs[KEY_TMDB_BEARER_TOKEN].orEmpty(),
             geminiApiKey = prefs[KEY_GEMINI_API_KEY].orEmpty(),
@@ -47,7 +74,19 @@ class AppSettingsDataStore(private val context: Context) {
             premiereAlertsEnabled = prefs[KEY_PREMIERE_ALERTS_ENABLED] ?: true,
             lastSyncEpochMs = prefs[KEY_LAST_SYNC_EPOCH_MS],
             lastSyncSummary = prefs[KEY_LAST_SYNC_SUMMARY] ?: "Bundled seed catalog ready",
-            appliedSeedVersion = prefs[KEY_APPLIED_SEED_VERSION] ?: 0
+            appliedSeedVersion = prefs[KEY_APPLIED_SEED_VERSION] ?: 0,
+            expandedOrganizationsCsv = prefs[KEY_EXPANDED_ORGS_CSV].orEmpty(),
+            lastTimelineAnchorId = prefs[KEY_LAST_TIMELINE_ANCHOR_ID].orEmpty(),
+            swipeActionsEnabled = prefs[KEY_SWIPE_ACTIONS_ENABLED] ?: true,
+            kidSafeFamilyMode = prefs[KEY_KID_SAFE_FAMILY_MODE] ?: false,
+            activeViewerProfileId = prefs[KEY_ACTIVE_PROFILE_ID]?.takeIf { it.isNotBlank() } ?: "default",
+            activeViewerProfileName = prefs[KEY_ACTIVE_PROFILE_NAME]?.takeIf { it.isNotBlank() } ?: "Primary Canon",
+            themePalette = palette,
+            pureAmoledBlack = prefs[KEY_PURE_AMOLED_BLACK] ?: false,
+            completedQuizIdsCsv = prefs[KEY_COMPLETED_QUIZ_IDS_CSV].orEmpty(),
+            bestAllTimeQuizStreak = prefs[KEY_BEST_QUIZ_STREAK] ?: 0,
+            autoRollingBackupFolderUri = prefs[KEY_AUTO_BACKUP_FOLDER_URI].orEmpty(),
+            traktAccessToken = prefs[KEY_TRAKT_ACCESS_TOKEN].orEmpty()
         )
     }
 
@@ -57,7 +96,8 @@ class AppSettingsDataStore(private val context: Context) {
         tmdbReadAccessToken: String,
         geminiApiKey: String,
         remoteManifestUrl: String,
-        githubUpdateRepo: String = AppSettingsSnapshot.DEFAULT_GITHUB_REPO
+        githubUpdateRepo: String = AppSettingsSnapshot.DEFAULT_GITHUB_REPO,
+        traktAccessToken: String? = null
     ) {
         context.dataStore.edit { prefs ->
             prefs[KEY_TMDB_BEARER_TOKEN] = tmdbReadAccessToken.trim()
@@ -65,6 +105,9 @@ class AppSettingsDataStore(private val context: Context) {
             prefs[KEY_REMOTE_MANIFEST_URL] = remoteManifestUrl.trim()
             prefs[KEY_GITHUB_UPDATE_REPO] = githubUpdateRepo.trim()
                 .ifBlank { AppSettingsSnapshot.DEFAULT_GITHUB_REPO }
+            if (traktAccessToken != null) {
+                prefs[KEY_TRAKT_ACCESS_TOKEN] = traktAccessToken.trim()
+            }
         }
     }
 
@@ -77,6 +120,74 @@ class AppSettingsDataStore(private val context: Context) {
     suspend fun setPremiereAlertsEnabled(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[KEY_PREMIERE_ALERTS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setExpandedOrganizationsCsv(csv: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_EXPANDED_ORGS_CSV] = csv
+        }
+    }
+
+    suspend fun setLastTimelineAnchorId(tmdbId: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_LAST_TIMELINE_ANCHOR_ID] = tmdbId
+        }
+    }
+
+    suspend fun setSwipeActionsEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_SWIPE_ACTIONS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setKidSafeFamilyMode(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_KID_SAFE_FAMILY_MODE] = enabled
+        }
+    }
+
+    suspend fun setActiveViewerProfile(profileId: String, displayName: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_ACTIVE_PROFILE_ID] = profileId
+            prefs[KEY_ACTIVE_PROFILE_NAME] = displayName
+        }
+    }
+
+    suspend fun setThemePreferences(palette: MultiverseThemePalette, pureAmoledBlack: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_THEME_PALETTE] = palette.name
+            prefs[KEY_PURE_AMOLED_BLACK] = pureAmoledBlack
+        }
+    }
+
+    suspend fun recordQuizProgress(questionId: String, currentStreak: Int) {
+        context.dataStore.edit { prefs ->
+            val currentIds = prefs[KEY_COMPLETED_QUIZ_IDS_CSV].orEmpty()
+                .split(",")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toMutableSet()
+            if (questionId.isNotBlank() && !questionId.startsWith("ai_")) {
+                currentIds += questionId
+                prefs[KEY_COMPLETED_QUIZ_IDS_CSV] = currentIds.joinToString(",")
+            }
+            val prevBest = prefs[KEY_BEST_QUIZ_STREAK] ?: 0
+            if (currentStreak > prevBest) {
+                prefs[KEY_BEST_QUIZ_STREAK] = currentStreak
+            }
+        }
+    }
+
+    suspend fun resetQuizBankHistory() {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_COMPLETED_QUIZ_IDS_CSV] = ""
+        }
+    }
+
+    suspend fun setAutoRollingBackupFolderUri(uriString: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_AUTO_BACKUP_FOLDER_URI] = uriString
         }
     }
 
@@ -103,5 +214,17 @@ class AppSettingsDataStore(private val context: Context) {
         private val KEY_LAST_SYNC_EPOCH_MS = longPreferencesKey("last_sync_epoch_ms")
         private val KEY_LAST_SYNC_SUMMARY = stringPreferencesKey("last_sync_summary")
         private val KEY_APPLIED_SEED_VERSION = intPreferencesKey("applied_seed_version")
+        private val KEY_EXPANDED_ORGS_CSV = stringPreferencesKey("expanded_orgs_csv")
+        private val KEY_LAST_TIMELINE_ANCHOR_ID = stringPreferencesKey("last_timeline_anchor_id")
+        private val KEY_SWIPE_ACTIONS_ENABLED = booleanPreferencesKey("swipe_actions_enabled")
+        private val KEY_KID_SAFE_FAMILY_MODE = booleanPreferencesKey("kid_safe_family_mode")
+        private val KEY_ACTIVE_PROFILE_ID = stringPreferencesKey("active_viewer_profile_id")
+        private val KEY_ACTIVE_PROFILE_NAME = stringPreferencesKey("active_viewer_profile_name")
+        private val KEY_THEME_PALETTE = stringPreferencesKey("multiverse_theme_palette")
+        private val KEY_PURE_AMOLED_BLACK = booleanPreferencesKey("pure_amoled_black")
+        private val KEY_COMPLETED_QUIZ_IDS_CSV = stringPreferencesKey("completed_quiz_ids_csv")
+        private val KEY_BEST_QUIZ_STREAK = intPreferencesKey("best_all_time_quiz_streak")
+        private val KEY_AUTO_BACKUP_FOLDER_URI = stringPreferencesKey("auto_backup_folder_uri")
+        private val KEY_TRAKT_ACCESS_TOKEN = stringPreferencesKey("trakt_access_token")
     }
 }

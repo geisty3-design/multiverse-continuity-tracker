@@ -91,6 +91,7 @@ class AppContainer(
         userWatchStateDao = database.userWatchStateDao(),
         customWatchlistDao = database.customWatchlistDao(),
         episodeDetailDao = database.episodeDetailDao(),
+        vaultAndLoreDao = database.vaultAndLoreDao(),
         seedCatalogLoader = seedCatalogLoader,
         settingsDataStore = settingsDataStore,
         tmdbApiService = tmdbApiService,
@@ -108,7 +109,9 @@ class AppContainer(
         context = context,
         mediaCatalogDao = database.mediaCatalogDao(),
         userWatchStateDao = database.userWatchStateDao(),
-        customWatchlistDao = database.customWatchlistDao()
+        customWatchlistDao = database.customWatchlistDao(),
+        vaultAndLoreDao = database.vaultAndLoreDao(),
+        settingsDataStore = settingsDataStore
     )
 }
 
@@ -127,5 +130,6 @@ class MultiverseApplication : Application() {
         }
         SyncScheduler.schedulePeriodicBackgroundSync(this)
         PremiereAlertWorker.scheduleDailyPremiereAlerts(this)
+        com.multiverse.continuity.sync.RollingBackupWorker.scheduleWeeklyRollingBackup(this)
     }
 }

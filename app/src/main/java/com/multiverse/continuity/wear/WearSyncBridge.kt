@@ -1,11 +1,24 @@
 package com.multiverse.continuity.wear
 
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
+import com.multiverse.continuity.MainActivity
 import com.multiverse.continuity.MultiverseApplication
+import com.multiverse.continuity.R
+import com.multiverse.continuity.data.local.entity.UserWatchStateEntity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -49,7 +62,11 @@ data class TheaterStingerSession(
 object WearSyncBridge {
     const val PATH_WATCH_SNAPSHOT = "/multiverse/watch_snapshot"
     const val PATH_ADVANCE_UP_NEXT = "/multiverse/advance_up_next"
+    const val PATH_RATE_TITLE = "/multiverse/rate_title"
     const val PATH_REQUEST_SYNC = "/multiverse/request_sync"
+
+    private const val THEATER_CHANNEL_ID = "multiverse_theater_mode"
+    private const val THEATER_NOTIFICATION_ID = 8804
 
     private val _theaterSession = MutableStateFlow<TheaterStingerSession?>(null)
     val theaterSessionFlow: StateFlow<TheaterStingerSession?> = _theaterSession.asStateFlow()
@@ -64,13 +81,15 @@ object WearSyncBridge {
     ) {
         val now = System.currentTimeMillis()
         val durationMs = runtimeMinutes.coerceAtLeast(15) * 60_000L
-        _theaterSession.value = TheaterStingerSession(
+        val session = TheaterStingerSession(
             tmdbId = tmdbId,
             title = title,
             startedAtEpochMs = now,
             endAtEpochMs = now + durationMs,
             postCreditsCount = postCreditsCount.coerceAtLeast(0)
         )
+        _theaterSession.value = session
+        postSilentTheaterOngoingNotification(context.applicationContext, session)
         scope.launch(Dispatchers.IO) {
             pushSnapshotToWatch(context.applicationContext)
         }
@@ -78,8 +97,61 @@ object WearSyncBridge {
 
     fun clearTheaterSession(context: Context, scope: CoroutineScope) {
         _theaterSession.value = null
+        cancelTheaterOngoingNotification(context.applicationContext)
         scope.launch(Dispatchers.IO) {
             pushSnapshotToWatch(context.applicationContext)
+        }
+    }
+
+    /**
+     * Wave 5 #5: Silent, low-importance Lock-Screen Ongoing Notification showing theatrical
+     * finish clock & spoiler-free post-credits stinger guidance.
+     */
+    private fun postSilentTheaterOngoingNotification(context: Context, session: TheaterStingerSession) {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                return
+            }
+            val nm = context.getSystemService(NotificationManager::class.java)
+            if (nm != null && nm.getNotificationChannel(THEATER_CHANNEL_ID) == null) {
+                nm.createNotificationChannel(
+                    NotificationChannel(
+                        THEATER_CHANNEL_ID,
+                        "In-Theater Stinger Companion",
+                        NotificationManager.IMPORTANCE_LOW
+                    ).apply {
+                        description = "Silent lock-screen stinger count and finish clock during movies"
+                        setShowBadge(false)
+                    }
+                )
+            }
+            val openAppIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val openPending = PendingIntent.getActivity(
+                context,
+                8805,
+                openAppIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val notification = NotificationCompat.Builder(context, THEATER_CHANNEL_ID)
+                .setSmallIcon(R.mipmap.ic_launcher_round)
+                .setContentTitle("${session.title} • Credits ~${session.formattedFinishClock()}")
+                .setContentText(session.spoilerFreeSeatGuidance)
+                .setOngoing(true)
+                .setSilent(true)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setContentIntent(openPending)
+                .build()
+            NotificationManagerCompat.from(context).notify(THEATER_NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun cancelTheaterOngoingNotification(context: Context) {
+        runCatching {
+            NotificationManagerCompat.from(context).cancel(THEATER_NOTIFICATION_ID)
         }
     }
 
@@ -151,7 +223,7 @@ object WearSyncBridge {
 }
 
 /**
- * Receives commands from the paired Pixel Watch 4 companion app (`✓ Watched` / `+1 Ep` or `Sync`).
+ * Receives commands from the paired Pixel Watch 4 companion app (`✓ Watched`, `+1 Ep`, `★ Rate`, or `Sync`).
  */
 class PhoneWearListenerService : WearableListenerService() {
 
@@ -176,6 +248,27 @@ class PhoneWearListenerService : WearableListenerService() {
                         }
                     }
                     WearSyncBridge.pushSnapshotToWatch(applicationContext)
+                }
+            }
+
+            WearSyncBridge.PATH_RATE_TITLE -> {
+                val body = String(event.data, Charsets.UTF_8)
+                scope.launch {
+                    val obj = runCatching { JSONObject(body) }.getOrNull()
+                    val tmdbId = obj?.optString("tmdbId").orEmpty()
+                    val rating = obj?.optDouble("rating", 4.5)?.toFloat()?.coerceIn(0.5f, 5.0f) ?: 4.5f
+                    if (tmdbId.isNotBlank()) {
+                        val existing = app.container.database.userWatchStateDao().getById(tmdbId)
+                        val updated = (existing ?: UserWatchStateEntity(
+                            tmdbId = tmdbId,
+                            isWatched = true,
+                            watchedDate = LocalDate.now().toString()
+                        )).copy(
+                            isWatched = true,
+                            personalRating = rating
+                        )
+                        app.container.repository.saveUserWatchState(updated)
+                    }
                 }
             }
 

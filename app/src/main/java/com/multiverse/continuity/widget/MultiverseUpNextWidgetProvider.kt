@@ -102,6 +102,11 @@ class MultiverseUpNextWidgetProvider : AppWidgetProvider() {
                 action = ACTION_REFRESH_WIDGETS
             }
             context.sendBroadcast(intent)
+
+            val miniIntent = Intent(context, MultiversePremiereMiniWidgetProvider::class.java).apply {
+                action = ACTION_REFRESH_WIDGETS
+            }
+            context.sendBroadcast(miniIntent)
         }
 
         private suspend fun renderWidgetsInternal(

@@ -1,6 +1,7 @@
 package com.multiverse.continuity.ui.theme
 
 import android.os.Build
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -8,6 +9,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import com.multiverse.continuity.data.preferences.MultiverseThemePalette
 
 private val FallbackMultiverseDarkScheme = darkColorScheme(
     primary = YggdrasilEmerald,
@@ -32,20 +34,134 @@ private val FallbackMultiverseDarkScheme = darkColorScheme(
     surfaceContainerHigh = CosmicSurfaceBright
 )
 
+private val Earth616CrimsonScheme = darkColorScheme(
+    primary = Color(0xFFF87171),
+    onPrimary = Color(0xFF450A0A),
+    primaryContainer = Color(0xFF7F1D1D),
+    onPrimaryContainer = Color(0xFFFECACA),
+    secondary = Color(0xFFFBBF24),
+    onSecondary = Color(0xFF3E2C00),
+    secondaryContainer = Color(0xFF543C00),
+    onSecondaryContainer = Color(0xFFFEF3C7),
+    tertiary = Color(0xFF38BDF8),
+    onTertiary = Color(0xFF002F47),
+    tertiaryContainer = Color(0xFF0C4A6E),
+    onTertiaryContainer = Color(0xFFBAE6FD),
+    background = Color(0xFF120B0E),
+    onBackground = Color(0xFFF3F4F6),
+    surface = Color(0xFF1A1014),
+    onSurface = Color(0xFFF9FAFB),
+    surfaceVariant = Color(0xFF27171D),
+    onSurfaceVariant = Color(0xFFE2E8F0),
+    surfaceContainer = Color(0xFF23141A),
+    surfaceContainerHigh = Color(0xFF311C24)
+)
+
+private val TvaAmberScheme = darkColorScheme(
+    primary = Color(0xFFFB923C),
+    onPrimary = Color(0xFF431407),
+    primaryContainer = Color(0xFF7C2D12),
+    onPrimaryContainer = Color(0xFFFFEDD5),
+    secondary = Color(0xFFFACC15),
+    onSecondary = Color(0xFF3F2E00),
+    secondaryContainer = Color(0xFF594100),
+    onSecondaryContainer = Color(0xFFFEF08A),
+    tertiary = Color(0xFF5EEAD4),
+    onTertiary = Color(0xFF003731),
+    tertiaryContainer = Color(0xFF115E59),
+    onTertiaryContainer = Color(0xFFCCFBF1),
+    background = Color(0xFF120E0A),
+    onBackground = Color(0xFFF5F5F4),
+    surface = Color(0xFF1C150F),
+    onSurface = Color(0xFFFAFAF9),
+    surfaceVariant = Color(0xFF291F16),
+    onSurfaceVariant = Color(0xFFD6D3D1),
+    surfaceContainer = Color(0xFF241B13),
+    surfaceContainerHigh = Color(0xFF33261B)
+)
+
+private val SpiderVerseNeonScheme = darkColorScheme(
+    primary = Color(0xFFF472B6),
+    onPrimary = Color(0xFF500724),
+    primaryContainer = Color(0xFF831843),
+    onPrimaryContainer = Color(0xFFFCE7F3),
+    secondary = Color(0xFF22D3EE),
+    onSecondary = Color(0xFF083344),
+    secondaryContainer = Color(0xFF155E75),
+    onSecondaryContainer = Color(0xFFCFFAFE),
+    tertiary = Color(0xFFA78BFA),
+    onTertiary = Color(0xFF2E1065),
+    tertiaryContainer = Color(0xFF4C1D95),
+    onTertiaryContainer = Color(0xFFEDE9FE),
+    background = Color(0xFF0B0914),
+    onBackground = Color(0xFFF8FAFC),
+    surface = Color(0xFF131022),
+    onSurface = Color(0xFFF8FAFC),
+    surfaceVariant = Color(0xFF1E1936),
+    onSurfaceVariant = Color(0xFFCBD5E1),
+    surfaceContainer = Color(0xFF1A1530),
+    surfaceContainerHigh = Color(0xFF261F46)
+)
+
+private val XMen97RetroScheme = darkColorScheme(
+    primary = Color(0xFFFACC15),
+    onPrimary = Color(0xFF3B2A00),
+    primaryContainer = Color(0xFF6B4E00),
+    onPrimaryContainer = Color(0xFFFEF08A),
+    secondary = Color(0xFF60A5FA),
+    onSecondary = Color(0xFF0B2545),
+    secondaryContainer = Color(0xFF1E3A8A),
+    onSecondaryContainer = Color(0xFFDBEAFE),
+    tertiary = Color(0xFFF87171),
+    onTertiary = Color(0xFF450A0A),
+    tertiaryContainer = Color(0xFF7F1D1D),
+    onTertiaryContainer = Color(0xFFFECACA),
+    background = Color(0xFF0A1020),
+    onBackground = Color(0xFFF1F5F9),
+    surface = Color(0xFF111A30),
+    onSurface = Color(0xFFF8FAFC),
+    surfaceVariant = Color(0xFF1A2747),
+    onSurfaceVariant = Color(0xFFCBD5E1),
+    surfaceContainer = Color(0xFF16223D),
+    surfaceContainerHigh = Color(0xFF203156)
+)
+
+private fun ColorScheme.withPureAmoledBlack(): ColorScheme = copy(
+    background = Color.Black,
+    surface = Color.Black,
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color(0xFF07090F),
+    surfaceContainer = Color(0xFF0C1018),
+    surfaceContainerHigh = Color(0xFF151B28),
+    surfaceVariant = Color(0xFF121722)
+)
+
 @Composable
 fun MultiverseContinuityTheme(
     dynamicColor: Boolean = true,
+    palette: MultiverseThemePalette = MultiverseThemePalette.DYNAMIC,
+    pureAmoledBlack: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
-    val colorScheme = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        dynamicDarkColorScheme(context)
-    } else {
-        FallbackMultiverseDarkScheme
+    val baseScheme = when (palette) {
+        MultiverseThemePalette.DYNAMIC -> {
+            if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                dynamicDarkColorScheme(context)
+            } else {
+                FallbackMultiverseDarkScheme
+            }
+        }
+        MultiverseThemePalette.EARTH_616_CRIMSON -> Earth616CrimsonScheme
+        MultiverseThemePalette.TVA_AMBER -> TvaAmberScheme
+        MultiverseThemePalette.SPIDER_VERSE_NEON -> SpiderVerseNeonScheme
+        MultiverseThemePalette.XMEN_97_RETRO -> XMen97RetroScheme
     }
 
+    val finalScheme = if (pureAmoledBlack) baseScheme.withPureAmoledBlack() else baseScheme
+
     MaterialTheme(
-        colorScheme = colorScheme,
+        colorScheme = finalScheme,
         typography = Typography(),
         content = content
     )

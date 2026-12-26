@@ -1,5 +1,7 @@
 package com.multiverse.continuity.domain.lore
 
+import com.multiverse.continuity.core.model.EarthId
+import com.multiverse.continuity.data.local.entity.CustomWatchlistEntity
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
 import com.multiverse.continuity.data.remote.gemini.CreateInteractionRequestDto
 import com.multiverse.continuity.data.remote.gemini.GeminiInteractionsApiService
@@ -10,12 +12,30 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+import java.util.UUID
 
 data class WatcherReply(
     val title: String,
     val answerMarkdown: String,
     val isPoweredByGemini: Boolean,
     val spoilerShieldActive: Boolean
+)
+
+enum class WatcherMoodVibe(val label: String, val keywords: List<String>) {
+    ANY("Any Vibe", emptyList()),
+    STREET_LEVEL("Street-Level & Noir", listOf("daredevil", "punisher", "jessica", "luke cage", "hawkeye", "echo", "spider-man", "hell's kitchen", "kingpin")),
+    SPY_TACTICAL("Spy & Tactical", listOf("winter soldier", "s.h.i.e.l.d.", "carter", "widow", "thunderbolts", "secret invasion", "falcon", "brave new world", "hydra")),
+    COSMIC("Cosmic & Space", listOf("guardians", "thor", "marvels", "captain marvel", "eternals", "fantastic four", "galactus", "nova", "thanos")),
+    MYSTIC_SUPERNATURAL("Mystic & Supernatural", listOf("strange", "wanda", "agatha", "darkhold", "werewolf", "blade", "ghost rider", "moon knight", "shang-chi")),
+    MULTIVERSE_MUTANTS("Multiverse & Mutants", listOf("loki", "what if", "x-men", "deadpool", "wolverine", "spider-verse", "doomsday", "secret wars", "tva", "incursion"))
+}
+
+data class TimeGapRefresherPrompt(
+    val upcomingEntry: TimelineEntryRelation,
+    val priorWatchedEntry: TimelineEntryRelation,
+    val daysSinceWatched: Long
 )
 
 @Serializable
@@ -34,16 +54,172 @@ private data class GeminiQuizJsonDto(
 )
 
 /**
- * "Ask The Watcher" Spoiler-Safe AI Continuity Assistant & Trial of The Watcher Quiz Generator:
- * Uses `gemini-helium` over `POST /v1/interactions` grounded strictly in the user's Room
- * watched vs. unwatched state so it never spoils unwatched projects (unless spoilerShield is
- * explicitly disabled), with deterministic offline fallbacks when offline or without an API key.
+ * "Ask The Watcher" Spoiler-Safe AI Continuity Assistant, Mood/Runtime Recommender,
+ * Natural-Language Watchlist Builder, Time-Gap Refresher & Trial of The Watcher Quiz Engine.
  */
 class WatcherContinuityEngine(
     private val geminiApi: GeminiInteractionsApiService,
     private val apiKeyProvider: suspend () -> String?,
     private val json: Json = Json { ignoreUnknownKeys = true }
 ) {
+    companion object {
+        /**
+         * Wave 7 #6: Unlockable Watcher Quiz Mastery Titles based on best streak & unique mastered questions.
+         */
+        fun computeQuizMasteryTitle(uniqueMasteredCount: Int, bestStreak: Int): String = when {
+            uniqueMasteredCount >= 20 || bestStreak >= 15 -> "Oathkeeper of Uatu • Fifth-Dimensional Archivist"
+            uniqueMasteredCount >= 12 || bestStreak >= 10 -> "Guardian of the Multiverse"
+            uniqueMasteredCount >= 6 || bestStreak >= 5 -> "TVA Senior Continuity Analyst"
+            uniqueMasteredCount >= 2 || bestStreak >= 2 -> "Kamar-Taj Lore Apprentice"
+            else -> "Sacred Timeline Initiate"
+        }
+
+        /**
+         * Wave 7 #3: Detects unwatched projects whose direct prerequisite was watched >180 days ago.
+         */
+        fun detectTimeGapRefreshers(
+            activeEntries: List<TimelineEntryRelation>,
+            today: LocalDate = LocalDate.now(),
+            minGapDays: Long = 180L
+        ): List<TimeGapRefresherPrompt> {
+            val byId = activeEntries.associateBy { it.catalog.tmdbId }
+            val prompts = mutableListOf<TimeGapRefresherPrompt>()
+
+            for (entry in activeEntries.sortedBy { it.effectiveNarrativeSortKey }) {
+                if (entry.isWatched) continue
+                for (prereqId in entry.catalog.prerequisiteTmdbIds) {
+                    val prereq = byId[prereqId] ?: continue
+                    if (!prereq.isWatched) continue
+                    val rawDate = prereq.watchState?.watchedDate?.takeIf { it.length >= 10 } ?: continue
+                    val parsed = runCatching { LocalDate.parse(rawDate.take(10)) }.getOrNull() ?: continue
+                    val daysElapsed = ChronoUnit.DAYS.between(parsed, today)
+                    if (daysElapsed >= minGapDays) {
+                        prompts += TimeGapRefresherPrompt(
+                            upcomingEntry = entry,
+                            priorWatchedEntry = prereq,
+                            daysSinceWatched = daysElapsed
+                        )
+                        break
+                    }
+                }
+                if (prompts.size >= 3) break
+            }
+            return prompts
+        }
+
+        /**
+         * Wave 7 #4: Mood & Available-Time Recommender ranking unwatched continuity blocks.
+         */
+        fun recommendByMoodAndRuntime(
+            mood: WatcherMoodVibe,
+            maxMinutesBudget: Int,
+            activeEntries: List<TimelineEntryRelation>
+        ): List<TimelineEntryRelation> {
+            val watchedIds = activeEntries.filter { it.isWatched }.map { it.catalog.tmdbId }.toSet()
+            val unwatched = activeEntries
+                .filter { !it.isWatched }
+                .sortedBy { it.effectiveNarrativeSortKey }
+
+            return unwatched.mapNotNull { entry ->
+                val sessionMinutes = if (entry.isTvMultiEpisode) {
+                    (entry.catalog.runtimeMinutes / entry.totalEpisodes.coerceAtLeast(1)).coerceIn(20, 60)
+                } else {
+                    entry.catalog.runtimeMinutes
+                }
+                if (maxMinutesBudget > 0 && sessionMinutes > maxMinutesBudget) {
+                    return@mapNotNull null
+                }
+
+                val haystack = (
+                    entry.catalog.title + " " +
+                        entry.catalog.sagaName + " " +
+                        entry.catalog.placementReasoning + " " +
+                        entry.catalog.productionStudio
+                    ).lowercase()
+
+                val matchesMood = when (mood) {
+                    WatcherMoodVibe.ANY -> true
+                    WatcherMoodVibe.MULTIVERSE_MUTANTS ->
+                        entry.catalog.earthId != EarthId.EARTH_616 || mood.keywords.any { haystack.contains(it) }
+                    else -> mood.keywords.any { haystack.contains(it) }
+                }
+                if (!matchesMood) return@mapNotNull null
+
+                val prereqsMet = entry.catalog.prerequisiteTmdbIds.all { it in watchedIds }
+                val score = (if (prereqsMet) 100 else 25) + (if (entry.effectiveWatchedEpisodes > 0) 50 else 0)
+                entry to score
+            }
+                .sortedWith(compareByDescending<Pair<TimelineEntryRelation, Int>> { it.second }.thenBy { it.first.effectiveNarrativeSortKey })
+                .take(6)
+                .map { it.first }
+        }
+
+        /**
+         * Wave 7 #5: Natural-Language Custom Watchlist Builder matching Codex arcs, keywords,
+         * Earth designations, and narrative placement reasoning.
+         */
+        fun buildWatchlistFromNaturalPrompt(
+            naturalPrompt: String,
+            activeEntries: List<TimelineEntryRelation>
+        ): CustomWatchlistEntity {
+            val clean = naturalPrompt.trim()
+            val qLower = clean.lowercase()
+            val byId = activeEntries.associateBy { it.catalog.tmdbId }
+            val collectedIds = linkedSetOf<String>()
+
+            // 1. Check matching Codex Entries first for curated precision
+            MultiverseCodexCatalog.CODEX_ENTRIES.forEach { codex ->
+                if (qLower.contains(codex.name.lowercase()) ||
+                    codex.searchKeywords.any { kw -> kw.length >= 4 && qLower.contains(kw) }
+                ) {
+                    codex.appearanceTmdbIds.filter { it in byId }.forEach { collectedIds += it }
+                }
+            }
+
+            // 2. Token search across catalog titles, Earths, studios & reasoning
+            val stopWords = setOf("every", "all", "the", "with", "about", "build", "make", "watchlist", "episodes", "movies", "arc", "and", "for", "from")
+            val tokens = qLower.split(Regex("""[^a-z0-9'-]+"""))
+                .filter { it.length >= 3 && it !in stopWords }
+
+            if (tokens.isNotEmpty()) {
+                activeEntries.sortedBy { it.effectiveNarrativeSortKey }.forEach { entry ->
+                    val hay = (
+                        entry.catalog.title + " " +
+                            entry.catalog.earthId.canonicalName + " " +
+                            entry.catalog.sagaName + " " +
+                            entry.catalog.placementReasoning + " " +
+                            entry.catalog.postCreditsHint
+                        ).lowercase()
+                    if (tokens.any { tok -> hay.contains(tok) }) {
+                        collectedIds += entry.catalog.tmdbId
+                    }
+                }
+            }
+
+            if (collectedIds.isEmpty()) {
+                // Fallback to Road to Doomsday core unwatched chain
+                MultiverseCodexCatalog.CURATED_THEMATIC_TRACKS.first().tmdbIds
+                    .filter { it in byId }
+                    .forEach { collectedIds += it }
+            }
+
+            val orderedIds = collectedIds
+                .mapNotNull { byId[it] }
+                .sortedBy { it.effectiveNarrativeSortKey }
+                .map { it.catalog.tmdbId }
+                .take(32)
+
+            val prettyTitle = clean.replaceFirstChar { it.uppercase() }.take(46)
+            return CustomWatchlistEntity(
+                listId = "watcher_${UUID.randomUUID()}",
+                name = "Watcher Arc: $prettyTitle",
+                description = "Assembled by The Watcher (${orderedIds.size} continuity blocks)",
+                tmdbIds = orderedIds,
+                createdAtEpochMs = System.currentTimeMillis()
+            )
+        }
+    }
+
     suspend fun generateSpoilerSafeQuizQuestion(
         activeEntries: List<TimelineEntryRelation>
     ): WatcherQuizQuestion? {
@@ -119,6 +295,7 @@ class WatcherContinuityEngine(
             )
         }.getOrNull()
     }
+
     suspend fun askTheWatcher(
         userQuestion: String,
         activeEntries: List<TimelineEntryRelation>,
@@ -303,7 +480,7 @@ class WatcherContinuityEngine(
                 }
             }
             appendLine()
-            appendLine("Tip: Ask about Loki, Doom, Wolverine, Daredevil, Spider-Man, the Darkhold, Infinity Stones, or Incursions — or enter a Gemini API key in Settings for open-ended spoiler-guarded lore Q&A!")
+            appendLine("Tip: Ask about any of the 76+ Codex entries (Loki, Doom, Sentry, Punisher, Moon Knight, Darkhold, Madripoor, Talokan) — or enter a Gemini API key in Settings for open-ended spoiler-guarded lore Q&A!")
         }
 
         return WatcherReply(

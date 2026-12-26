@@ -47,5 +47,11 @@ data class UserWatchStateEntity(
     @ColumnInfo(defaultValue = "0")
     val rewatchCount: Int = 0,
     @ColumnInfo(defaultValue = "'[]'")
-    val rewatchHistoryDates: List<String> = emptyList()
+    val rewatchHistoryDates: List<String> = emptyList(),
+    @ColumnInfo(defaultValue = "'[]'")
+    val starredEpisodeNumbers: List<Int> = emptyList(),
+    @ColumnInfo(defaultValue = "'{}'")
+    val episodeNotesJson: String = "{}",
+    @ColumnInfo(defaultValue = "'[]'")
+    val ownedFormats: List<String> = emptyList()
 )

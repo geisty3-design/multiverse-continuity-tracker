@@ -25,6 +25,12 @@ interface UserWatchStateDao {
     @Upsert
     suspend fun upsertAllWatchStates(states: List<UserWatchStateEntity>)
 
+    @Query("DELETE FROM user_watch_state WHERE tmdbId = :tmdbId")
+    suspend fun deleteById(tmdbId: String)
+
+    @Query("DELETE FROM user_watch_state")
+    suspend fun clearAllWatchStates()
+
     @Transaction
     suspend fun updateSortOverrideKey(tmdbId: String, overrideKey: Double?) {
         val current = getById(tmdbId)

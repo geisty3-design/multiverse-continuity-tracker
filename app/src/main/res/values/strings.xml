@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Multiverse Continuity Tracker</string>
-    <string name="widget_up_next_label">Multiverse Up Next</string>
+    <string name="widget_up_next_label">Multiverse Up Next (4x2)</string>
     <string name="widget_up_next_description">Shows your Multiverse completion percentage and Up Next project with one-tap Mark Watched or +1 Episode.</string>
+    <string name="widget_premiere_mini_label">Premiere &amp; Streak (2x2)</string>
+    <string name="widget_premiere_mini_description">Compact 2x2 square widget showing your Multiverse %, daily viewing streak, and live countdown to the next Marvel premiere.</string>
     <string name="qs_tile_up_next_label">Multiverse Up Next</string>
 
     <string name="shortcut_watcher_short">Watcher AI</string>

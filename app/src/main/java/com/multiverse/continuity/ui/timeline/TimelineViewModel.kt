@@ -3,6 +3,7 @@ package com.multiverse.continuity.ui.timeline
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.multiverse.continuity.core.model.ContentAdvisoryCatalog
 import com.multiverse.continuity.core.model.EarthId
 import com.multiverse.continuity.core.model.MarvelOrganization
 import com.multiverse.continuity.core.model.McuHistoricalEra
@@ -10,6 +11,8 @@ import com.multiverse.continuity.core.model.TimelineViewMode
 import com.multiverse.continuity.data.local.entity.CustomWatchlistEntity
 import com.multiverse.continuity.data.local.entity.EpisodeDetailEntity
 import com.multiverse.continuity.data.local.entity.MediaCatalogEntity
+import com.multiverse.continuity.data.local.entity.SavedWatcherThreadEntity
+import com.multiverse.continuity.data.local.entity.SyncChangelogEntity
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
 import com.multiverse.continuity.data.local.entity.UserWatchStateEntity
 import com.multiverse.continuity.data.preferences.AppSettingsDataStore
@@ -24,7 +27,9 @@ import kotlinx.coroutines.launch
 enum class QuickFilterMode(val label: String) {
     ALL("All"),
     UNWATCHED("Unwatched"),
+    IN_PROGRESS("In Progress"),
     EPISODE_SPLITS("Episode Splits"),
+    OWNED_MEDIA("Owned Disc/4K"),
     AUTO_PLACED("New / Auto"),
     PINNED("Pinned")
 }
@@ -35,6 +40,14 @@ data class OrganizationProgressSummary(
     val totalCount: Int
 )
 
+data class UndoWatchMutation(
+    val actionId: Long,
+    val message: String,
+    val priorStates: Map<String, UserWatchStateEntity?>,
+    val handoffTargetTmdbId: String? = null,
+    val handoffTargetTitle: String? = null
+)
+
 data class TimelineUiState(
     val viewMode: TimelineViewMode = TimelineViewMode.NARRATIVE_MULTIVERSE,
     val filterMode: QuickFilterMode = QuickFilterMode.ALL,
@@ -43,13 +56,20 @@ data class TimelineUiState(
     val selectedEra: McuHistoricalEra? = null,
     val searchQuery: String = "",
     val includeExpandedLegacyLayer: Boolean = true,
+    val kidSafeFamilyMode: Boolean = false,
+    val swipeActionsEnabled: Boolean = true,
+    val activeProfileName: String = "Primary Canon",
+    val savedExpandedOrgsCsv: String = "",
     val isRefreshing: Boolean = false,
     val statusBannerMessage: String? = null,
+    val latestUndoMutation: UndoWatchMutation? = null,
     val activeEntries: List<TimelineEntryRelation> = emptyList(),
+    val currentlyWatchingEntries: List<TimelineEntryRelation> = emptyList(),
     val orderedEntries: List<TimelineEntryRelation> = emptyList(),
     val groupedByOrganization: Map<MarvelOrganization, List<TimelineEntryRelation>> = emptyMap(),
     val organizationSummaries: List<OrganizationProgressSummary> = emptyList(),
     val groupedByEarth: Map<EarthId, List<TimelineEntryRelation>> = emptyMap(),
+    val upNextEntry: TimelineEntryRelation? = null,
     val upNextOrganization: MarvelOrganization = MarvelOrganization.MARVEL_STUDIOS,
     val totalCatalogCount: Int = 0,
     val watchedCount: Int = 0,
@@ -77,6 +97,7 @@ class TimelineViewModel(
     private val searchQuery = MutableStateFlow("")
     private val isRefreshing = MutableStateFlow(false)
     private val statusBanner = MutableStateFlow<String?>(null)
+    private val latestUndoMutation = MutableStateFlow<UndoWatchMutation?>(null)
 
     private data class FilterControls(
         val filter: QuickFilterMode,
@@ -85,25 +106,27 @@ class TimelineViewModel(
         val eraFilter: McuHistoricalEra?,
         val query: String,
         val refreshing: Boolean,
-        val banner: String?
+        val banner: String?,
+        val undo: UndoWatchMutation?
     )
 
     private val controlsFlow = combine(
         combine(selectedFilterMode, sectionedByOrganization, selectedOrganization, selectedEra) { f, s, o, e ->
             listOf(f, s, o, e)
         },
-        combine(searchQuery, isRefreshing, statusBanner) { q, r, b ->
-            Triple(q, r, b)
+        combine(searchQuery, isRefreshing, statusBanner, latestUndoMutation) { q, r, b, u ->
+            listOf(q, r, b, u)
         }
-    ) { left, (q, r, b) ->
+    ) { left, right ->
         FilterControls(
             filter = left[0] as QuickFilterMode,
             sectioned = left[1] as Boolean,
             orgFilter = left[2] as MarvelOrganization?,
             eraFilter = left[3] as McuHistoricalEra?,
-            query = q,
-            refreshing = r,
-            banner = b
+            query = right[0] as String,
+            refreshing = right[1] as Boolean,
+            banner = right[2] as String?,
+            undo = right[3] as UndoWatchMutation?
         )
     }
 
@@ -113,10 +136,10 @@ class TimelineViewModel(
         selectedViewMode,
         controlsFlow
     ) { allDbEntries, settings, mode, ctrl ->
-        val layerFiltered = if (settings.includeExpandedLegacyLayer) {
-            allDbEntries
-        } else {
-            allDbEntries.filter { !it.catalog.isExpandedLegacyLayer }
+        val layerFiltered = allDbEntries.filter { entry ->
+            val layerOk = settings.includeExpandedLegacyLayer || !entry.catalog.isExpandedLegacyLayer
+            val familyOk = !settings.kidSafeFamilyMode || !ContentAdvisoryCatalog.isMatureRestricted(entry.catalog)
+            layerOk && familyOk
         }
 
         val orgSummaries = MarvelOrganization.entries
@@ -134,10 +157,14 @@ class TimelineViewModel(
             }
 
         val narrativeSortedAll = sortEntriesForMode(layerFiltered, TimelineViewMode.NARRATIVE_MULTIVERSE)
-        val upNextOrg = narrativeSortedAll
-            .firstOrNull { !it.isWatched }
+        val upNextItem = narrativeSortedAll.firstOrNull { !it.isWatched }
+        val upNextOrg = upNextItem
             ?.let { MarvelOrganization.fromCatalog(it.catalog) }
             ?: MarvelOrganization.MARVEL_STUDIOS
+
+        val currentlyWatching = narrativeSortedAll.filter {
+            it.isTvMultiEpisode && !it.isWatched && it.effectiveWatchedEpisodes > 0
+        }
 
         val filtered = layerFiltered.filter { entry ->
             val entryOrg = MarvelOrganization.fromCatalog(entry.catalog)
@@ -146,9 +173,12 @@ class TimelineViewModel(
             val matchesFilter = when (ctrl.filter) {
                 QuickFilterMode.ALL -> true
                 QuickFilterMode.UNWATCHED -> !entry.isWatched
+                QuickFilterMode.IN_PROGRESS -> !entry.isWatched && entry.effectiveWatchedEpisodes > 0
                 QuickFilterMode.EPISODE_SPLITS ->
                     entry.catalog.episodeRangeLabel.isNotBlank() ||
                         entry.catalog.crossoverHandoffNote.isNotBlank()
+                QuickFilterMode.OWNED_MEDIA ->
+                    entry.watchState?.ownedFormats?.isNotEmpty() == true
                 QuickFilterMode.AUTO_PLACED -> entry.showNewAutoPlacedBadge || entry.catalog.placementSource.isAutoPlaced
                 QuickFilterMode.PINNED -> entry.isUserPinned
             }
@@ -164,6 +194,7 @@ class TimelineViewModel(
                     entry.catalog.productionStudio.contains(q, ignoreCase = true) ||
                     entryOrg.displayName.contains(q, ignoreCase = true) ||
                     entry.watchState?.continuityNotes?.contains(q, ignoreCase = true) == true ||
+                    entry.watchState?.ownedFormats?.any { it.contains(q, ignoreCase = true) } == true ||
                     entry.watchState?.watchedWithTags?.any { it.contains(q, ignoreCase = true) } == true
             }
             matchesOrg && matchesEra && matchesFilter && matchesSearch
@@ -189,13 +220,20 @@ class TimelineViewModel(
             selectedEra = ctrl.eraFilter,
             searchQuery = ctrl.query,
             includeExpandedLegacyLayer = settings.includeExpandedLegacyLayer,
+            kidSafeFamilyMode = settings.kidSafeFamilyMode,
+            swipeActionsEnabled = settings.swipeActionsEnabled,
+            activeProfileName = settings.activeViewerProfileName,
+            savedExpandedOrgsCsv = settings.expandedOrganizationsCsv,
             isRefreshing = ctrl.refreshing,
             statusBannerMessage = ctrl.banner,
+            latestUndoMutation = ctrl.undo,
             activeEntries = layerFiltered,
+            currentlyWatchingEntries = currentlyWatching,
             orderedEntries = ordered,
             groupedByOrganization = groupedByOrg,
             organizationSummaries = orgSummaries,
             groupedByEarth = groupedEarth,
+            upNextEntry = upNextItem,
             upNextOrganization = upNextOrg,
             totalCatalogCount = layerFiltered.size,
             watchedCount = layerFiltered.count { it.isWatched },
@@ -206,6 +244,27 @@ class TimelineViewModel(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = TimelineUiState()
     )
+
+    val customWatchlists: StateFlow<List<CustomWatchlistEntity>> =
+        repository.customWatchlistsFlow.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
+
+    val savedWatcherThreads: StateFlow<List<SavedWatcherThreadEntity>> =
+        repository.savedWatcherThreadsFlow.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
+
+    val syncChangelogs: StateFlow<List<SyncChangelogEntity>> =
+        repository.syncChangelogFlow.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
 
     fun setViewMode(mode: TimelineViewMode) {
         selectedViewMode.value = mode
@@ -220,19 +279,11 @@ class TimelineViewModel(
     }
 
     fun setSelectedOrganization(organization: MarvelOrganization?) {
-        selectedOrganization.value = if (selectedOrganization.value == organization) {
-            null
-        } else {
-            organization
-        }
+        selectedOrganization.value = if (selectedOrganization.value == organization) null else organization
     }
 
     fun setSelectedEra(era: McuHistoricalEra?) {
-        selectedEra.value = if (selectedEra.value == era) {
-            null
-        } else {
-            era
-        }
+        selectedEra.value = if (selectedEra.value == era) null else era
     }
 
     fun setSearchQuery(query: String) {
@@ -245,8 +296,33 @@ class TimelineViewModel(
         }
     }
 
+    fun setKidSafeFamilyMode(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setKidSafeFamilyMode(enabled)
+        }
+    }
+
+    fun persistExpandedOrganizations(orgs: Set<MarvelOrganization>) {
+        viewModelScope.launch {
+            settingsDataStore.setExpandedOrganizationsCsv(orgs.joinToString(",") { it.name })
+        }
+    }
+
     fun dismissBanner() {
         statusBanner.value = null
+    }
+
+    fun clearUndoNotification() {
+        latestUndoMutation.value = null
+    }
+
+    fun undoLastWatchMutation() {
+        val undo = latestUndoMutation.value ?: return
+        latestUndoMutation.value = null
+        viewModelScope.launch {
+            repository.restoreWatchStateSnapshots(undo.priorStates)
+            statusBanner.value = "Undid: ${undo.message}"
+        }
     }
 
     fun pullToRefresh() {
@@ -262,21 +338,109 @@ class TimelineViewModel(
         }
     }
 
+    private fun resolveHandoffTarget(completedEntry: TimelineEntryRelation?): TimelineEntryRelation? {
+        if (completedEntry == null || completedEntry.catalog.crossoverHandoffNote.isBlank()) return null
+        val sorted = sortEntriesForMode(uiState.value.activeEntries, TimelineViewMode.NARRATIVE_MULTIVERSE)
+        val idx = sorted.indexOfFirst { it.catalog.tmdbId == completedEntry.catalog.tmdbId }
+        return if (idx >= 0) sorted.getOrNull(idx + 1)?.takeIf { !it.isWatched } else null
+    }
+
     fun toggleWatched(tmdbId: String, watched: Boolean) {
+        val currentEntry = uiState.value.activeEntries.firstOrNull { it.catalog.tmdbId == tmdbId }
+        val priorMap = mapOf(tmdbId to currentEntry?.watchState)
+        val title = currentEntry?.catalog?.title ?: tmdbId
+        val handoff = if (watched) resolveHandoffTarget(currentEntry) else null
+
         viewModelScope.launch {
             repository.toggleWatched(tmdbId, watched)
+            val handoffMsg = handoff?.let { " • Switch next to ${it.catalog.title}!" }.orEmpty()
+            latestUndoMutation.value = UndoWatchMutation(
+                actionId = System.currentTimeMillis(),
+                message = (if (watched) "Marked \"$title\" watched" else "Marked \"$title\" unwatched") + handoffMsg,
+                priorStates = priorMap,
+                handoffTargetTmdbId = handoff?.catalog?.tmdbId,
+                handoffTargetTitle = handoff?.catalog?.title
+            )
         }
     }
 
     fun incrementEpisode(tmdbId: String) {
+        val currentEntry = uiState.value.activeEntries.firstOrNull { it.catalog.tmdbId == tmdbId }
+        val priorMap = mapOf(tmdbId to currentEntry?.watchState)
+        val title = currentEntry?.catalog?.title ?: tmdbId
+        val nextEp = (currentEntry?.effectiveWatchedEpisodes ?: 0) + 1
+        val totalEps = currentEntry?.totalEpisodes ?: 1
+        val willCompleteBlock = nextEp >= totalEps
+        val handoff = if (willCompleteBlock) resolveHandoffTarget(currentEntry) else null
+
         viewModelScope.launch {
             repository.incrementWatchedEpisode(tmdbId)
+            val handoffMsg = handoff?.let { " • Handoff -> ${it.catalog.title}!" }.orEmpty()
+            latestUndoMutation.value = UndoWatchMutation(
+                actionId = System.currentTimeMillis(),
+                message = "Logged Ep ${nextEp.coerceAtMost(totalEps)}/$totalEps of \"$title\"$handoffMsg",
+                priorStates = priorMap,
+                handoffTargetTmdbId = handoff?.catalog?.tmdbId,
+                handoffTargetTitle = handoff?.catalog?.title
+            )
         }
+    }
+
+    fun batchMarkEntriesWatched(tmdbIds: List<String>, label: String) {
+        if (tmdbIds.isEmpty()) return
+        viewModelScope.launch {
+            val priorMap = repository.batchMarkWatched(tmdbIds, watched = true)
+            latestUndoMutation.value = UndoWatchMutation(
+                actionId = System.currentTimeMillis(),
+                message = "Batch-marked ${tmdbIds.size} blocks watched in $label",
+                priorStates = priorMap
+            )
+        }
+    }
+
+    fun markEverythingBeforeWatched(anchorTmdbId: String) {
+        val ordered = sortEntriesForMode(uiState.value.activeEntries, TimelineViewMode.NARRATIVE_MULTIVERSE)
+        val anchorIdx = ordered.indexOfFirst { it.catalog.tmdbId == anchorTmdbId }
+        if (anchorIdx <= 0) return
+        val priorUnwatchedIds = ordered.subList(0, anchorIdx)
+            .filter { !it.isWatched }
+            .map { it.catalog.tmdbId }
+        if (priorUnwatchedIds.isEmpty()) {
+            statusBanner.value = "Every earlier continuity block is already marked watched!"
+            return
+        }
+        val anchorTitle = ordered[anchorIdx].catalog.title
+        batchMarkEntriesWatched(priorUnwatchedIds, "Prior to $anchorTitle")
     }
 
     fun saveWatchLog(state: UserWatchStateEntity) {
         viewModelScope.launch {
             repository.saveUserWatchState(state)
+        }
+    }
+
+    fun createCustomCatalogEntry(entry: MediaCatalogEntity) {
+        viewModelScope.launch {
+            repository.insertCustomUserEntry(entry)
+            statusBanner.value = "Added custom continuity entry \"${entry.title}\"."
+        }
+    }
+
+    fun saveWatcherThread(thread: SavedWatcherThreadEntity) {
+        viewModelScope.launch {
+            repository.saveWatcherThread(thread)
+        }
+    }
+
+    fun deleteWatcherThread(threadId: String) {
+        viewModelScope.launch {
+            repository.deleteWatcherThread(threadId)
+        }
+    }
+
+    fun recordQuizProgress(questionId: String, streak: Int) {
+        viewModelScope.launch {
+            settingsDataStore.recordQuizProgress(questionId, streak)
         }
     }
 
@@ -286,13 +450,6 @@ class TimelineViewModel(
             statusBanner.value = "Timeline placement confirmed."
         }
     }
-
-    val customWatchlists: StateFlow<List<CustomWatchlistEntity>> =
-        repository.customWatchlistsFlow.stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = emptyList()
-        )
 
     fun saveCustomWatchlist(watchlist: CustomWatchlistEntity) {
         viewModelScope.launch {

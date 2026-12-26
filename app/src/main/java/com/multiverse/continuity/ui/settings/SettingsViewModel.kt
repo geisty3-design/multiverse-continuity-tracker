@@ -1,15 +1,20 @@
 package com.multiverse.continuity.ui.settings
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.multiverse.continuity.BuildConfig
+import com.multiverse.continuity.data.local.entity.ViewerProfileEntity
 import com.multiverse.continuity.data.preferences.AppSettingsDataStore
 import com.multiverse.continuity.data.preferences.AppSettingsSnapshot
+import com.multiverse.continuity.data.preferences.MultiverseThemePalette
+import com.multiverse.continuity.data.repository.BackupRestoreMode
 import com.multiverse.continuity.data.repository.CoWatchComparisonReport
 import com.multiverse.continuity.data.repository.MultiverseRepository
+import com.multiverse.continuity.data.repository.RestoreDiffPreview
 import com.multiverse.continuity.data.repository.WatchStateBackupManager
 import com.multiverse.continuity.sync.SyncScheduler
 import com.multiverse.continuity.update.AppUpdater
@@ -34,10 +39,13 @@ data class AppUpdateUiState(
 
 data class SettingsUiState(
     val savedSettings: AppSettingsSnapshot = AppSettingsSnapshot(),
+    val viewerProfiles: List<ViewerProfileEntity> = emptyList(),
     val isSyncRunning: Boolean = false,
     val feedbackMessage: String? = null,
     val appUpdate: AppUpdateUiState = AppUpdateUiState(),
-    val coWatchReport: CoWatchComparisonReport? = null
+    val coWatchReport: CoWatchComparisonReport? = null,
+    val myCoWatchPairingCode: String? = null,
+    val pendingRestoreDiff: RestoreDiffPreview? = null
 )
 
 class SettingsViewModel(
@@ -51,20 +59,39 @@ class SettingsViewModel(
     private val feedbackMessage = MutableStateFlow<String?>(null)
     private val appUpdateState = MutableStateFlow(AppUpdateUiState())
     private val coWatchReport = MutableStateFlow<CoWatchComparisonReport?>(null)
+    private val myCoWatchPairingCode = MutableStateFlow<String?>(null)
+    private val pendingRestoreDiff = MutableStateFlow<RestoreDiffPreview?>(null)
+
+    private data class TransientAux(
+        val coWatch: CoWatchComparisonReport?,
+        val pairingCode: String?,
+        val restoreDiff: RestoreDiffPreview?
+    )
+
+    private val auxFlow = combine(
+        coWatchReport,
+        myCoWatchPairingCode,
+        pendingRestoreDiff
+    ) { report, code, diff ->
+        TransientAux(report, code, diff)
+    }
 
     val uiState: StateFlow<SettingsUiState> = combine(
-        settingsDataStore.settingsFlow,
+        combine(settingsDataStore.settingsFlow, repository.viewerProfilesFlow) { s, p -> s to p },
         isSyncRunning,
         feedbackMessage,
         appUpdateState,
-        coWatchReport
-    ) { settings, syncing, message, updateState, report ->
+        auxFlow
+    ) { (settings, profiles), syncing, message, updateState, aux ->
         SettingsUiState(
             savedSettings = settings,
+            viewerProfiles = profiles,
             isSyncRunning = syncing,
             feedbackMessage = message,
             appUpdate = updateState,
-            coWatchReport = report
+            coWatchReport = aux.coWatch,
+            myCoWatchPairingCode = aux.pairingCode,
+            pendingRestoreDiff = aux.restoreDiff
         )
     }.stateIn(
         scope = viewModelScope,
@@ -83,16 +110,148 @@ class SettingsViewModel(
         tmdbToken: String,
         geminiKey: String,
         manifestUrl: String,
-        githubRepo: String
+        githubRepo: String,
+        traktToken: String = ""
     ) {
         viewModelScope.launch {
             settingsDataStore.updateCredentials(
                 tmdbReadAccessToken = tmdbToken,
                 geminiApiKey = geminiKey,
                 remoteManifestUrl = manifestUrl,
-                githubUpdateRepo = githubRepo
+                githubUpdateRepo = githubRepo,
+                traktAccessToken = traktToken
             )
             feedbackMessage.value = "Settings saved."
+        }
+    }
+
+    fun setThemePreferences(palette: MultiverseThemePalette, pureAmoledBlack: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setThemePreferences(palette, pureAmoledBlack)
+        }
+    }
+
+    fun setSwipeActionsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setSwipeActionsEnabled(enabled)
+        }
+    }
+
+    fun setKidSafeFamilyMode(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setKidSafeFamilyMode(enabled)
+        }
+    }
+
+    fun switchOrCreateProfile(profileId: String, displayName: String, badge: String = "616") {
+        viewModelScope.launch {
+            val res = backupManager.switchOrCreateViewerProfile(profileId, displayName, badge)
+            feedbackMessage.value = res.fold(
+                onSuccess = { watchedCount -> "Active profile: $displayName ($watchedCount watched blocks)." },
+                onFailure = { err -> "Profile switch failed: ${err.localizedMessage}" }
+            )
+        }
+    }
+
+    fun deleteProfile(profileId: String) {
+        viewModelScope.launch {
+            val res = backupManager.deleteViewerProfile(profileId)
+            feedbackMessage.value = res.fold(
+                onSuccess = { "Removed viewer profile." },
+                onFailure = { err -> err.localizedMessage ?: "Cannot delete active profile." }
+            )
+        }
+    }
+
+    fun bindRollingBackupFolder(treeUri: Uri) {
+        viewModelScope.launch {
+            runCatching {
+                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                appContext.contentResolver.takePersistableUriPermission(treeUri, flags)
+            }
+            settingsDataStore.setAutoRollingBackupFolderUri(treeUri.toString())
+            val snap = backupManager.writeRollingBackupSnapshot()
+            feedbackMessage.value = snap.getOrDefault("Bound auto-backup folder and saved initial snapshot.")
+        }
+    }
+
+    fun runRollingBackupNow() {
+        viewModelScope.launch {
+            val res = backupManager.writeRollingBackupSnapshot()
+            feedbackMessage.value = res.fold(
+                onSuccess = { it },
+                onFailure = { err -> "Rolling snapshot failed: ${err.localizedMessage}" }
+            )
+        }
+    }
+
+    fun syncToTraktNow(traktTokenDraft: String) {
+        viewModelScope.launch {
+            if (traktTokenDraft.isNotBlank()) {
+                val cur = settingsDataStore.getSnapshot()
+                settingsDataStore.updateCredentials(
+                    tmdbReadAccessToken = cur.tmdbReadAccessToken,
+                    geminiApiKey = cur.geminiApiKey,
+                    remoteManifestUrl = cur.remoteManifestUrl,
+                    githubUpdateRepo = cur.githubUpdateRepo,
+                    traktAccessToken = traktTokenDraft
+                )
+            }
+            val res = backupManager.syncWatchedHistoryToTrakt(traktTokenDraft)
+            feedbackMessage.value = res.fold(
+                onSuccess = { count -> "Synced $count watched Marvel films to Trakt.tv!" },
+                onFailure = { err -> "Trakt sync error: ${err.localizedMessage}" }
+            )
+        }
+    }
+
+    fun generateMyCoWatchCode() {
+        viewModelScope.launch {
+            myCoWatchPairingCode.value = backupManager.buildMyCoWatchPairingCode()
+        }
+    }
+
+    fun comparePartnerPairingCode(code: String) {
+        viewModelScope.launch {
+            val res = backupManager.compareCoWatcherFromCode(code)
+            res.fold(
+                onSuccess = { report ->
+                    coWatchReport.value = report
+                    feedbackMessage.value =
+                        "Instant Co-Watch Match: ${report.compatibilityPercent}% overlap (${report.bothWatchedCount} watched together)!"
+                },
+                onFailure = { err ->
+                    feedbackMessage.value = "Invalid Co-Watch code: ${err.localizedMessage}"
+                }
+            )
+        }
+    }
+
+    fun previewRestoreWatchLogs(sourceUri: Uri) {
+        viewModelScope.launch {
+            val res = backupManager.previewImportDiffFromUri(sourceUri)
+            res.fold(
+                onSuccess = { preview -> pendingRestoreDiff.value = preview },
+                onFailure = { err -> feedbackMessage.value = "Could not preview backup: ${err.localizedMessage}" }
+            )
+        }
+    }
+
+    fun cancelPendingRestore() {
+        pendingRestoreDiff.value = null
+    }
+
+    fun confirmRestoreWatchLogs(mode: BackupRestoreMode) {
+        val diff = pendingRestoreDiff.value ?: return
+        pendingRestoreDiff.value = null
+        viewModelScope.launch {
+            val outcome = backupManager.importFromUri(Uri.parse(diff.sourceUriString), mode)
+            feedbackMessage.value = outcome.fold(
+                onSuccess = { count ->
+                    "Restored $count entries via ${mode.displayName}."
+                },
+                onFailure = { err -> "Restore failed: ${err.localizedMessage}" }
+            )
         }
     }
 
@@ -297,13 +456,7 @@ class SettingsViewModel(
     }
 
     fun importWatchLogs(sourceUri: Uri) {
-        viewModelScope.launch {
-            val outcome = backupManager.importFromUri(sourceUri)
-            feedbackMessage.value = outcome.fold(
-                onSuccess = { count -> "Imported $count personal watch-log entries from JSON." },
-                onFailure = { err -> "Import failed: ${err.localizedMessage}" }
-            )
-        }
+        previewRestoreWatchLogs(sourceUri)
     }
 
     fun shareCloudVaultBackup() {

@@ -11,19 +11,26 @@ import com.multiverse.continuity.data.local.dao.CustomWatchlistDao
 import com.multiverse.continuity.data.local.dao.EpisodeDetailDao
 import com.multiverse.continuity.data.local.dao.MediaCatalogDao
 import com.multiverse.continuity.data.local.dao.UserWatchStateDao
+import com.multiverse.continuity.data.local.dao.VaultAndLoreDao
 import com.multiverse.continuity.data.local.entity.CustomWatchlistEntity
 import com.multiverse.continuity.data.local.entity.EpisodeDetailEntity
 import com.multiverse.continuity.data.local.entity.MediaCatalogEntity
+import com.multiverse.continuity.data.local.entity.SavedWatcherThreadEntity
+import com.multiverse.continuity.data.local.entity.SyncChangelogEntity
 import com.multiverse.continuity.data.local.entity.UserWatchStateEntity
+import com.multiverse.continuity.data.local.entity.ViewerProfileEntity
 
 @Database(
     entities = [
         MediaCatalogEntity::class,
         UserWatchStateEntity::class,
         CustomWatchlistEntity::class,
-        EpisodeDetailEntity::class
+        EpisodeDetailEntity::class,
+        ViewerProfileEntity::class,
+        SavedWatcherThreadEntity::class,
+        SyncChangelogEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 @TypeConverters(RoomConverters::class)
@@ -33,6 +40,7 @@ abstract class MultiverseDatabase : RoomDatabase() {
     abstract fun userWatchStateDao(): UserWatchStateDao
     abstract fun customWatchlistDao(): CustomWatchlistDao
     abstract fun episodeDetailDao(): EpisodeDetailDao
+    abstract fun vaultAndLoreDao(): VaultAndLoreDao
 
     companion object {
         private const val DATABASE_NAME = "multiverse_continuity.db"
@@ -104,6 +112,56 @@ abstract class MultiverseDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE media_catalog ADD COLUMN contentRating TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE media_catalog ADD COLUMN isCustomUserEntry INTEGER NOT NULL DEFAULT 0")
+
+                db.execSQL("ALTER TABLE user_watch_state ADD COLUMN starredEpisodeNumbers TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE user_watch_state ADD COLUMN episodeNotesJson TEXT NOT NULL DEFAULT '{}'")
+                db.execSQL("ALTER TABLE user_watch_state ADD COLUMN ownedFormats TEXT NOT NULL DEFAULT '[]'")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `viewer_profiles` (
+                        `profileId` TEXT NOT NULL,
+                        `displayName` TEXT NOT NULL,
+                        `avatarBadge` TEXT NOT NULL,
+                        `watchStatesJson` TEXT NOT NULL,
+                        `updatedAtEpochMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`profileId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `saved_watcher_threads` (
+                        `threadId` TEXT NOT NULL,
+                        `question` TEXT NOT NULL,
+                        `headline` TEXT NOT NULL,
+                        `answerMarkdown` TEXT NOT NULL,
+                        `isPoweredByGemini` INTEGER NOT NULL,
+                        `createdAtEpochMs` INTEGER NOT NULL,
+                        `isPinned` INTEGER NOT NULL,
+                        PRIMARY KEY(`threadId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `sync_changelog` (
+                        `logId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `timestampEpochMs` INTEGER NOT NULL,
+                        `changeType` TEXT NOT NULL,
+                        `tmdbId` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `detailMessage` TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: MultiverseDatabase? = null
 
@@ -114,7 +172,13 @@ abstract class MultiverseDatabase : RoomDatabase() {
                     MultiverseDatabase::class.java,
                     DATABASE_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6
+                    )
                     .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = false)
                     .build()
                     .also { INSTANCE = it }

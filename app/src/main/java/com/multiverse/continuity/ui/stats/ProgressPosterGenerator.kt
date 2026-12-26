@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.time.LocalDate
 import kotlin.math.roundToInt
 
 enum class MultiverseTier(
@@ -33,8 +34,11 @@ enum class MultiverseTier(
 }
 
 /**
- * Renders 1080x1350 Marvel-crimson & cosmic-gold PNG summary and S-to-D Tier List posters of the
- * user's Multiverse Continuity stats and personal rankings, and opens Android's native Share Sheet.
+ * Renders shareable PNG visuals:
+ * 1) 1080x1350 Progress Summary Poster
+ * 2) 1080x1350 S–D Multiverse Tier List Poster
+ * 3) 1080x1920 Annual "Marvel Wrapped" Vertical Story Poster (Wave 8 #6)
+ * 4) 1080x640 Group-Chat "Spoiler-Boundary Status Card" (Wave 8 #7)
  */
 object ProgressPosterGenerator {
 
@@ -51,6 +55,279 @@ object ProgressPosterGenerator {
         completionPct >= 30 -> "Veteran Agent of S.H.I.E.L.D."
         completionPct >= 10 -> "Hell's Kitchen Vigilante"
         else -> "Sacred Timeline Initiate"
+    }
+
+    private suspend fun shareBitmapPng(
+        context: Context,
+        bmp: Bitmap,
+        fileName: String,
+        shareText: String,
+        chooserTitle: String
+    ) {
+        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val posterFile = File(dir, fileName)
+        FileOutputStream(posterFile).use { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            posterFile
+        )
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "image/png"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_TEXT, shareText)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        withContext(Dispatchers.Main) {
+            context.startActivity(
+                Intent.createChooser(shareIntent, chooserTitle)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
+
+    /**
+     * Wave 8 #6: Annual "Marvel Wrapped" 1080x1920 Vertical Story Poster.
+     */
+    suspend fun renderAndShareMarvelWrappedStory(
+        context: Context,
+        activeEntries: List<TimelineEntryRelation>,
+        yearFilter: Int = LocalDate.now().year
+    ) = withContext(Dispatchers.IO) {
+        val width = 1080
+        val height = 1920
+        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, width.toFloat(), height.toFloat(),
+                intArrayOf(
+                    Color.rgb(45, 10, 28),
+                    Color.rgb(16, 20, 42),
+                    Color.rgb(6, 9, 18)
+                ),
+                floatArrayOf(0f, 0.52f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
+
+        val yearPrefix = yearFilter.toString()
+        val yearEntries = activeEntries.filter { e ->
+            e.watchState?.watchedDate?.startsWith(yearPrefix) == true ||
+                e.watchState?.rewatchHistoryDates?.any { it.startsWith(yearPrefix) } == true
+        }.ifEmpty { activeEntries.filter { it.isWatched } }
+
+        val totalHours = yearEntries.sumOf { it.watchedRuntimeMinutes } / 60
+        val rewatches = yearEntries.sumOf { it.watchState?.rewatchCount ?: 0 }
+        val topEarth = yearEntries.groupBy { it.catalog.earthId }
+            .maxByOrNull { it.value.size }?.key?.canonicalName ?: "Earth-616"
+        val topPick = yearEntries
+            .filter { it.watchState?.personalRating != null }
+            .maxByOrNull { it.watchState?.personalRating ?: 0f }
+        val topCreator = MultiverseAnalyticsCalculator.computeCreatorAffinity(activeEntries)
+            .firstOrNull { it.watchedCount > 0 }
+
+        val busiestMonth = yearEntries
+            .mapNotNull { it.watchState?.watchedDate?.take(7) }
+            .groupingBy { it }
+            .eachCount()
+            .maxByOrNull { it.value }?.key ?: yearPrefix
+
+        val plaquePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(190, 24, 45) }
+        val goldStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 4f
+            color = Color.rgb(251, 191, 36)
+        }
+        canvas.drawRoundRect(RectF(68f, 84f, 1012f, 300f), 32f, 32f, plaquePaint)
+        canvas.drawRoundRect(RectF(68f, 84f, 1012f, 300f), 32f, 32f, goldStroke)
+
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 54f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val goldSubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(254, 240, 138)
+            textSize = 32f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        canvas.drawText("MARVEL MULTIVERSE WRAPPED", 104f, 174f, titlePaint)
+        canvas.drawText("$yearFilter YEAR IN CONTINUITY", 104f, 242f, goldSubPaint)
+
+        val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(20, 27, 46) }
+        val bigValuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(94, 234, 212)
+            textSize = 74f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(148, 163, 184)
+            textSize = 26f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 36f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+
+        // Big Hero Stat Tiles
+        canvas.drawRoundRect(RectF(68f, 344f, 520f, 590f), 28f, 28f, cardPaint)
+        canvas.drawText("HOURS LOGGED", 104f, 408f, labelPaint)
+        canvas.drawText("${totalHours}h", 104f, 514f, bigValuePaint)
+
+        canvas.drawRoundRect(RectF(560f, 344f, 1012f, 590f), 28f, 28f, cardPaint)
+        canvas.drawText("PROJECTS WATCHED", 596f, 408f, labelPaint)
+        canvas.drawText("${yearEntries.size}", 596f, 514f, bigValuePaint)
+
+        // Top Earth & Busiest Month
+        canvas.drawRoundRect(RectF(68f, 628f, 1012f, 860f), 28f, 28f, cardPaint)
+        canvas.drawText("HOME REALITY & PEAK MARATHON MONTH", 104f, 690f, labelPaint)
+        canvas.drawText("Top Reality: $topEarth", 104f, 756f, bodyPaint)
+        canvas.drawText("Busiest Month: $busiestMonth  •  ↻ $rewatches Rewatches", 104f, 816f, goldSubPaint)
+
+        // #1 Crowned Project
+        canvas.drawRoundRect(RectF(68f, 898f, 1012f, 1140f), 28f, 28f, cardPaint)
+        canvas.drawText("#1 RATED MULTIVERSE CHAPTER", 104f, 960f, labelPaint)
+        if (topPick != null) {
+            canvas.drawText(topPick.catalog.title.take(36), 104f, 1030f, bodyPaint)
+            canvas.drawText(
+                "${"%.1f".format(topPick.watchState?.personalRating ?: 5.0f)} / 5.0 ★  •  ${topPick.catalog.earthId.canonicalName}",
+                104f,
+                1092f,
+                goldSubPaint
+            )
+        } else {
+            canvas.drawText("Rate titles to crown your #1 pick!", 104f, 1036f, bodyPaint)
+        }
+
+        // Top Director / Showrunner Affinity
+        canvas.drawRoundRect(RectF(68f, 1178f, 1012f, 1420f), 28f, 28f, cardPaint)
+        canvas.drawText("TOP CREATOR AFFINITY", 104f, 1240f, labelPaint)
+        if (topCreator != null) {
+            canvas.drawText(topCreator.creatorName, 104f, 1308f, bodyPaint)
+            val ratingTag = topCreator.averageRating?.let { "${"%.2f".format(it)}★ avg • " }.orEmpty()
+            canvas.drawText("${ratingTag}${topCreator.watchedCount}/${topCreator.totalCount} chapters watched", 104f, 1370f, goldSubPaint)
+        } else {
+            canvas.drawText("Marvel Studios & Multiverse Architects", 104f, 1312f, bodyPaint)
+        }
+
+        // Overall Multiverse Rank Footer
+        val allWatched = activeEntries.count { it.isWatched }
+        val allPct = ((allWatched * 100f) / activeEntries.size.coerceAtLeast(1)).roundToInt()
+        val rank = computeContinuityRank(allPct)
+        canvas.drawRoundRect(RectF(68f, 1460f, 1012f, 1810f), 28f, 28f, cardPaint)
+        canvas.drawText("OVERALL MULTIVERSE CONTINUITY RANK", 104f, 1530f, labelPaint)
+        canvas.drawText(rank, 104f, 1605f, bodyPaint)
+        canvas.drawText("$allPct% Complete ($allWatched / ${activeEntries.size} Continuity Blocks)", 104f, 1672f, goldSubPaint)
+        canvas.drawText("MULTIVERSE CONTINUITY TRACKER • ANDROID & PIXEL WATCH 4", 104f, 1756f, labelPaint)
+
+        shareBitmapPng(
+            context = context,
+            bmp = bmp,
+            fileName = "multiverse_wrapped_$yearFilter.png",
+            shareText = "My $yearFilter Marvel Multiverse Wrapped: ${yearEntries.size} chapters (${totalHours}h) • Rank: $rank",
+            chooserTitle = "Share Marvel Multiverse Wrapped Story"
+        )
+    }
+
+    /**
+     * Wave 8 #7: Compact 1080x640 Spoiler-Boundary Status Card for Group Chats.
+     */
+    suspend fun renderAndShareSpoilerBoundaryCard(
+        context: Context,
+        activeEntries: List<TimelineEntryRelation>
+    ) = withContext(Dispatchers.IO) {
+        val width = 1080
+        val height = 640
+        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+
+        val sorted = activeEntries.sortedBy { it.effectiveNarrativeSortKey }
+        val watched = sorted.filter { it.isWatched }
+        val latestWatched = watched.lastOrNull()
+        val upNext = sorted.firstOrNull { !it.isWatched }
+        val pct = ((watched.size * 100f) / sorted.size.coerceAtLeast(1)).roundToInt()
+
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, width.toFloat(), height.toFloat(),
+                intArrayOf(Color.rgb(18, 24, 42), Color.rgb(9, 12, 22)),
+                null,
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
+
+        val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 5f
+            color = Color.rgb(251, 191, 36)
+        }
+        canvas.drawRoundRect(RectF(28f, 28f, width - 28f, height - 28f), 28f, 28f, border)
+
+        val header = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(251, 191, 36)
+            textSize = 34f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val title = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 42f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val safePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(74, 222, 128)
+            textSize = 26f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val warnPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(248, 113, 113)
+            textSize = 26f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val sub = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(148, 163, 184)
+            textSize = 24f
+        }
+
+        canvas.drawText("🛡️ MARVEL MULTIVERSE SPOILER BOUNDARY • $pct% (${watched.size}/${sorted.size})", 68f, 96f, header)
+
+        canvas.drawText("✓ SAFE TO DISCUSS THROUGH:", 68f, 188f, safePaint)
+        canvas.drawText(
+            latestWatched?.let { "${it.catalog.title} (${it.catalog.earthId.canonicalName})" }
+                ?: "Starting Fresh — No Spoilers Please!",
+            68f,
+            244f,
+            title
+        )
+
+        canvas.drawText("🚫 PLEASE NO SPOILERS STARTING AT:", 68f, 356f, warnPaint)
+        canvas.drawText(
+            upNext?.let { "${it.catalog.title} (${it.catalog.earthId.canonicalName})" }
+                ?: "100% Caught Up — Open Spoiler Zone!",
+            68f,
+            412f,
+            title
+        )
+
+        val recentTail = watched.takeLast(3).joinToString("  •  ") { it.catalog.title.take(24) }
+        if (recentTail.isNotBlank()) {
+            canvas.drawText("Recently Watched: $recentTail", 68f, 540f, sub)
+        }
+
+        shareBitmapPng(
+            context = context,
+            bmp = bmp,
+            fileName = "multiverse_spoiler_boundary.png",
+            shareText = "My Marvel Spoiler Boundary ($pct%): Please no spoilers past ${upNext?.catalog?.title ?: "Secret Wars"}!",
+            chooserTitle = "Share Group-Chat Spoiler Boundary Card"
+        )
     }
 
     suspend fun renderAndShareTierListPoster(
@@ -160,7 +437,6 @@ object ProgressPosterGenerator {
             topY += rowHeight + 18f
         }
 
-        // Bottom Spotlight Plaque: #1 Ranked Marvel Project
         canvas.drawRoundRect(RectF(64f, 1176f, 1016f, 1296f), 24f, 24f, rowCardPaint)
         val crown = ratedEntries.firstOrNull()
         canvas.drawText(
@@ -174,32 +450,13 @@ object ProgressPosterGenerator {
             subHeaderPaint
         )
 
-        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-        val posterFile = File(dir, "multiverse_tier_list_poster.png")
-        FileOutputStream(posterFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
-
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            posterFile
+        shareBitmapPng(
+            context = context,
+            bmp = bmp,
+            fileName = "multiverse_tier_list_poster.png",
+            shareText = "My Marvel Multiverse S–D Tier List (${ratedEntries.size} projects ranked)",
+            chooserTitle = "Share Multiverse Tier List Poster"
         )
-        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "image/png"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(
-                Intent.EXTRA_TEXT,
-                "My Marvel Multiverse S–D Tier List (${ratedEntries.size} projects ranked)"
-            )
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        withContext(Dispatchers.Main) {
-            context.startActivity(
-                Intent.createChooser(shareIntent, "Share Multiverse Tier List Poster")
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-        }
     }
 
     suspend fun renderAndSharePoster(
@@ -220,7 +477,6 @@ object ProgressPosterGenerator {
         }
         val rankTitle = computeContinuityRank(pct)
 
-        // 1. Cosmic Obsidian-Crimson Background Gradient
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
                 0f, 0f, width.toFloat(), height.toFloat(),
@@ -235,10 +491,7 @@ object ProgressPosterGenerator {
         }
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
 
-        // 2. Marvel-Red Header Plaque
-        val plaquePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(226, 54, 54)
-        }
+        val plaquePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(226, 54, 54) }
         canvas.drawRoundRect(RectF(64f, 64f, 1016f, 235f), 28f, 28f, plaquePaint)
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -261,10 +514,7 @@ object ProgressPosterGenerator {
         }
         canvas.drawText("RANK: ${rankTitle.uppercase()}", 104f, 195f, rankPaint)
 
-        // 3. Radial Ring & Key Metrics Card
-        val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(23, 30, 49)
-        }
+        val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(23, 30, 49) }
         canvas.drawRoundRect(RectF(64f, 275f, 1016f, 560f), 28f, 28f, cardPaint)
 
         val ringTrack = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -303,7 +553,6 @@ object ProgressPosterGenerator {
         canvas.drawText("$hoursWatched Hours Across the Multiverse", 356f, 425f, subStatPaint)
         canvas.drawText("$episodesWatched TV Episodes Logged", 356f, 480f, subStatPaint)
 
-        // 4. Saga Breakdown Bars
         canvas.drawRoundRect(RectF(64f, 595f, 1016f, 1045f), 28f, 28f, cardPaint)
         canvas.drawText("SAGA COMPLETION", 104f, 655f, statPaint)
 
@@ -339,7 +588,6 @@ object ProgressPosterGenerator {
             barY += 56f
         }
 
-        // 5. Top-Rated Favorites or Up Next Footer
         canvas.drawRoundRect(RectF(64f, 1080f, 1016f, 1286f), 28f, 28f, cardPaint)
         val topRated = activeEntries
             .filter { it.watchState?.personalRating != null }
@@ -369,28 +617,12 @@ object ProgressPosterGenerator {
             )
         }
 
-        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-        val posterFile = File(dir, "multiverse_continuity_poster.png")
-        FileOutputStream(posterFile).use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
-
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            posterFile
+        shareBitmapPng(
+            context = context,
+            bmp = bmp,
+            fileName = "multiverse_continuity_poster.png",
+            shareText = "My Marvel Multiverse Continuity Rank: $rankTitle ($watched/${activeEntries.size} watched)",
+            chooserTitle = "Share Multiverse Progress Poster"
         )
-        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "image/png"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_TEXT, "My Marvel Multiverse Continuity Rank: $rankTitle ($watched/${activeEntries.size} watched)")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        withContext(Dispatchers.Main) {
-            context.startActivity(
-                Intent.createChooser(shareIntent, "Share Multiverse Progress Poster")
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-        }
     }
 }

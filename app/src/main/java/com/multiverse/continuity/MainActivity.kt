@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.InstallMobile
@@ -35,6 +37,8 @@ import androidx.compose.material.icons.filled.ViewTimeline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,11 +48,16 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -63,6 +72,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,7 +82,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.multiverse.continuity.core.model.ContentAdvisoryCatalog
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
+import com.multiverse.continuity.ui.components.MultiversePosterThumbnail
 import com.multiverse.continuity.ui.graph.MultiverseGraphScreen
 import com.multiverse.continuity.ui.lore.LoreHubScreen
 import com.multiverse.continuity.ui.prep.PrepPlannerScreen
@@ -109,7 +121,15 @@ class MainActivity : ComponentActivity() {
         val appContainer = (application as MultiverseApplication).container
 
         setContent {
-            MultiverseContinuityTheme(dynamicColor = true) {
+            val liveSettings by appContainer.settingsDataStore.settingsFlow
+                .collectAsStateWithLifecycle(
+                    initialValue = com.multiverse.continuity.data.preferences.AppSettingsSnapshot()
+                )
+            MultiverseContinuityTheme(
+                dynamicColor = true,
+                palette = liveSettings.themePalette,
+                pureAmoledBlack = liveSettings.pureAmoledBlack
+            ) {
                 MultiverseAppShell(
                     container = appContainer,
                     shortcutTab = requestedShortcutTab,
@@ -134,6 +154,7 @@ private fun MultiverseAppShell(
 ) {
     val appContext = LocalContext.current.applicationContext
     val lifecycleOwner = LocalLifecycleOwner.current
+    val isExpandedWindow = LocalConfiguration.current.screenWidthDp >= 720
 
     val timelineViewModel: TimelineViewModel = viewModel(
         factory = TimelineViewModel.Factory(
@@ -153,8 +174,11 @@ private fun MultiverseAppShell(
     val state by timelineViewModel.uiState.collectAsStateWithLifecycle()
     val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
     val customWatchlists by timelineViewModel.customWatchlists.collectAsStateWithLifecycle()
+    val savedWatcherThreads by timelineViewModel.savedWatcherThreads.collectAsStateWithLifecycle()
+    val syncChangelogs by timelineViewModel.syncChangelogs.collectAsStateWithLifecycle()
     val theaterSession by WearSyncBridge.theaterSessionFlow.collectAsStateWithLifecycle()
     val coroutineScope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
 
     var currentTab by rememberSaveable { mutableStateOf(MainTab.TIMELINE) }
     var showSettingsScreen by rememberSaveable { mutableStateOf(false) }
@@ -162,6 +186,27 @@ private fun MultiverseAppShell(
     var showOtaUpdateDialog by rememberSaveable { mutableStateOf(false) }
     var prepTargetOverrideId by rememberSaveable { mutableStateOf<String?>(null) }
     var activeWatchLogEntry by remember { mutableStateOf<TimelineEntryRelation?>(null) }
+    var activeHandoffTarget by remember { mutableStateOf<TimelineEntryRelation?>(null) }
+
+    // Wave 1 #3 & Wave 2 #5: 5-Second Undo Snackbar + Interactive Crossover Handoff Detector
+    LaunchedEffect(state.latestUndoMutation?.actionId) {
+        val undo = state.latestUndoMutation ?: return@LaunchedEffect
+        activeHandoffTarget = undo.handoffTargetTmdbId?.let { targetId ->
+            state.activeEntries.firstOrNull { it.catalog.tmdbId == targetId }
+        }
+        val result = snackbarHostState.showSnackbar(
+            message = undo.message,
+            actionLabel = "Undo",
+            withDismissAction = true,
+            duration = SnackbarDuration.Short
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            activeHandoffTarget = null
+            timelineViewModel.undoLastWatchMutation()
+        } else {
+            timelineViewModel.clearUndoNotification()
+        }
+    }
 
     // Automatically check GitHub Releases whenever app returns to foreground
     DisposableEffect(lifecycleOwner, settingsState.savedSettings.githubUpdateRepo) {
@@ -197,6 +242,7 @@ private fun MultiverseAppShell(
         )
     } else {
         Scaffold(
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             topBar = {
                 TopAppBar(
                     title = {
@@ -207,12 +253,14 @@ private fun MultiverseAppShell(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "${state.watchedCount} / ${state.totalCatalogCount} watched" +
+                                text = "${state.watchedCount} / ${state.totalCatalogCount} watched • ${state.activeProfileName}" +
                                     if (state.unconfirmedAutoPlacedCount > 0) {
-                                        " • ${state.unconfirmedAutoPlacedCount} new auto-placed"
+                                        " • ${state.unconfirmedAutoPlacedCount} new"
                                     } else "",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     },
@@ -357,6 +405,64 @@ private fun MultiverseAppShell(
                     }
                 }
 
+                // Wave 2 #5: Interactive Crossover Handoff Banner on Split Episode Completion
+                activeHandoffTarget?.let { handoffTarget ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CompareArrows,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    Text(
+                                        text = "Crossover Handoff Unlocked!",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                    Text(
+                                        text = "Switch next to ${handoffTarget.catalog.title}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
+                            }
+                            Row {
+                                TextButton(
+                                    onClick = {
+                                        activeWatchLogEntry = handoffTarget
+                                        activeHandoffTarget = null
+                                    }
+                                ) {
+                                    Text("Open Next →", fontWeight = FontWeight.Bold)
+                                }
+                                TextButton(onClick = { activeHandoffTarget = null }) {
+                                    Text("Dismiss")
+                                }
+                            }
+                        }
+                    }
+                }
+
                 theaterSession?.let { session ->
                     Surface(
                         shape = RoundedCornerShape(12.dp),
@@ -421,27 +527,66 @@ private fun MultiverseAppShell(
 
                 Box(modifier = Modifier.fillMaxSize()) {
                     when (currentTab) {
-                        MainTab.TIMELINE -> TimelineScreen(
-                            state = state,
-                            showSearchBar = showSearchBar,
-                            onSelectViewMode = timelineViewModel::setViewMode,
-                            onSelectFilterMode = timelineViewModel::setFilterMode,
-                            onToggleSectionedByOrganization = timelineViewModel::setSectionedByOrganization,
-                            onSelectOrganization = timelineViewModel::setSelectedOrganization,
-                            onSelectEra = timelineViewModel::setSelectedEra,
-                            onSearchQueryChange = timelineViewModel::setSearchQuery,
-                            onToggleExpandedLegacyLayer = { enabled ->
-                                timelineViewModel.setIncludeExpandedLegacyLayer(enabled)
-                                MultiverseUpNextWidgetProvider.refreshAllWidgets(appContext)
-                            },
-                            onPullToRefresh = timelineViewModel::pullToRefresh,
-                            onDismissBanner = timelineViewModel::dismissBanner,
-                            onOpenWatchLog = { activeWatchLogEntry = it },
-                            onToggleWatched = timelineViewModel::toggleWatched,
-                            onIncrementEpisode = timelineViewModel::incrementEpisode,
-                            onConfirmAutoPlacement = timelineViewModel::confirmAutoPlacement,
-                            onCommitReorder = timelineViewModel::commitReorder
-                        )
+                        MainTab.TIMELINE -> {
+                            val timelineComposable: @Composable () -> Unit = {
+                                TimelineScreen(
+                                    state = state,
+                                    showSearchBar = showSearchBar,
+                                    onSelectViewMode = timelineViewModel::setViewMode,
+                                    onSelectFilterMode = timelineViewModel::setFilterMode,
+                                    onToggleSectionedByOrganization = timelineViewModel::setSectionedByOrganization,
+                                    onSelectOrganization = timelineViewModel::setSelectedOrganization,
+                                    onSelectEra = timelineViewModel::setSelectedEra,
+                                    onSearchQueryChange = timelineViewModel::setSearchQuery,
+                                    onToggleExpandedLegacyLayer = { enabled ->
+                                        timelineViewModel.setIncludeExpandedLegacyLayer(enabled)
+                                        MultiverseUpNextWidgetProvider.refreshAllWidgets(appContext)
+                                    },
+                                    onToggleKidSafeFamilyMode = timelineViewModel::setKidSafeFamilyMode,
+                                    onPersistExpandedOrganizations = timelineViewModel::persistExpandedOrganizations,
+                                    onBatchMarkWatched = timelineViewModel::batchMarkEntriesWatched,
+                                    onCreateCustomEntry = timelineViewModel::createCustomCatalogEntry,
+                                    onPullToRefresh = timelineViewModel::pullToRefresh,
+                                    onDismissBanner = timelineViewModel::dismissBanner,
+                                    onOpenWatchLog = { activeWatchLogEntry = it },
+                                    onToggleWatched = timelineViewModel::toggleWatched,
+                                    onIncrementEpisode = timelineViewModel::incrementEpisode,
+                                    onConfirmAutoPlacement = timelineViewModel::confirmAutoPlacement,
+                                    onCommitReorder = timelineViewModel::commitReorder
+                                )
+                            }
+
+                            // Wave 5 #7: Adaptive Two-Pane Layout for Foldables (Pixel Fold) & Tablets
+                            if (isExpandedWindow) {
+                                Row(modifier = Modifier.fillMaxSize()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(0.58f)
+                                            .fillMaxHeight()
+                                    ) {
+                                        timelineComposable()
+                                    }
+                                    VerticalDivider()
+                                    TabletContinuityInspectorPane(
+                                        inspectedEntry = activeWatchLogEntry ?: state.upNextEntry,
+                                        activeEntries = state.activeEntries,
+                                        onOpenFullWatchSheet = { activeWatchLogEntry = it },
+                                        onToggleWatched = { entry ->
+                                            timelineViewModel.toggleWatched(entry.catalog.tmdbId, !entry.isWatched)
+                                        },
+                                        onJumpToPrep = { targetId ->
+                                            prepTargetOverrideId = targetId
+                                            currentTab = MainTab.PREP
+                                        },
+                                        modifier = Modifier
+                                            .weight(0.42f)
+                                            .fillMaxHeight()
+                                    )
+                                }
+                            } else {
+                                timelineComposable()
+                            }
+                        }
 
                         MainTab.PREP -> PrepPlannerScreen(
                             activeEntries = state.activeEntries,
@@ -464,10 +609,16 @@ private fun MultiverseAppShell(
                             activeEntries = state.activeEntries,
                             customWatchlists = customWatchlists,
                             watcherEngine = container.watcherEngine,
+                            savedWatcherThreads = savedWatcherThreads,
+                            completedQuizIds = settingsState.savedSettings.completedQuizIds,
+                            bestAllTimeQuizStreak = settingsState.savedSettings.bestAllTimeQuizStreak,
                             onOpenWatchLog = { activeWatchLogEntry = it },
                             onToggleWatched = timelineViewModel::toggleWatched,
                             onSaveCustomWatchlist = timelineViewModel::saveCustomWatchlist,
                             onDeleteCustomWatchlist = timelineViewModel::deleteCustomWatchlist,
+                            onSaveWatcherThread = timelineViewModel::saveWatcherThread,
+                            onDeleteWatcherThread = timelineViewModel::deleteWatcherThread,
+                            onRecordQuizProgress = timelineViewModel::recordQuizProgress,
                             onJumpToPrepPlanner = { targetId ->
                                 prepTargetOverrideId = targetId
                                 currentTab = MainTab.PREP
@@ -477,6 +628,7 @@ private fun MultiverseAppShell(
                         MainTab.STATS -> StatsDashboardScreen(
                             activeEntries = state.activeEntries,
                             includeExpandedLegacyLayer = state.includeExpandedLegacyLayer,
+                            syncChangelogs = syncChangelogs,
                             onToggleExpandedLegacyLayer = { enabled ->
                                 timelineViewModel.setIncludeExpandedLegacyLayer(enabled)
                                 MultiverseUpNextWidgetProvider.refreshAllWidgets(appContext)
@@ -604,9 +756,13 @@ private fun MultiverseAppShell(
 
         WatchLogBottomSheet(
             entry = liveEntry,
+            activeEntries = state.activeEntries,
+            watcherEngine = container.watcherEngine,
             onDismiss = { activeWatchLogEntry = null },
             onSave = timelineViewModel::saveWatchLog,
             onResetPin = timelineViewModel::resetCustomPin,
+            onSelectAnotherEntry = { activeWatchLogEntry = it },
+            onMarkEverythingPriorWatched = timelineViewModel::markEverythingBeforeWatched,
             onJumpToPrepPlanner = { targetId ->
                 prepTargetOverrideId = targetId
                 currentTab = MainTab.PREP
@@ -614,5 +770,117 @@ private fun MultiverseAppShell(
             loadStreamingProviders = timelineViewModel::loadStreamingProviders,
             loadBlockEpisodes = timelineViewModel::loadBlockEpisodes
         )
+    }
+}
+
+@Composable
+private fun TabletContinuityInspectorPane(
+    inspectedEntry: TimelineEntryRelation?,
+    activeEntries: List<TimelineEntryRelation>,
+    onOpenFullWatchSheet: (TimelineEntryRelation) -> Unit,
+    onToggleWatched: (TimelineEntryRelation) -> Unit,
+    onJumpToPrep: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = "Continuity Inspector",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary
+        )
+        if (inspectedEntry == null) {
+            Text(
+                text = "All active Marvel Multiverse entries are watched!",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            val unlocks = remember(inspectedEntry.catalog.tmdbId, activeEntries) {
+                activeEntries.filter { inspectedEntry.catalog.tmdbId in it.catalog.prerequisiteTmdbIds }
+            }
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        MultiversePosterThumbnail(
+                            catalog = inspectedEntry.catalog,
+                            modifier = Modifier
+                                .width(72.dp)
+                                .height(106.dp)
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = inspectedEntry.catalog.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "${inspectedEntry.catalog.earthId.canonicalName} • Year ${inspectedEntry.catalog.inUniverseYearStart}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "${inspectedEntry.catalog.sagaName} • ${inspectedEntry.catalog.runtimeMinutes}m • ${ContentAdvisoryCatalog.ratingFor(inspectedEntry.catalog)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Text(
+                        text = inspectedEntry.catalog.placementReasoning,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        text = "Comics: ${ContentAdvisoryCatalog.comicSourceInspiration(inspectedEntry.catalog)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                    if (unlocks.isNotEmpty()) {
+                        Text(
+                            text = "Unlocks Next: ${unlocks.joinToString(", ") { it.catalog.title }}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { onToggleWatched(inspectedEntry) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (inspectedEntry.isWatched) "Unmark" else "Mark Watched")
+                        }
+                        OutlinedButton(
+                            onClick = { onOpenFullWatchSheet(inspectedEntry) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Edit Watch Log")
+                        }
+                    }
+                    if (inspectedEntry.catalog.prerequisiteTmdbIds.isNotEmpty()) {
+                        TextButton(
+                            onClick = { onJumpToPrep(inspectedEntry.catalog.tmdbId) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Open Prerequisite Prep Checklist →")
+                        }
+                    }
+                }
+            }
+        }
     }
 }

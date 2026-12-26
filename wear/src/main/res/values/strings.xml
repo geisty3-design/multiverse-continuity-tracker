@@ -4,4 +4,6 @@
     <string name="complication_label">Multiverse Continuity</string>
     <string name="tile_label">Multiverse Up Next</string>
     <string name="tile_description">Swipeable Multiverse progress, Up Next episode block, and In-Theater Stinger alert</string>
+    <string name="premiere_tile_label">Marvel Premiere Radar</string>
+    <string name="premiere_tile_description">Live countdown to upcoming Marvel Studios and Multiverse premieres</string>
 </resources>

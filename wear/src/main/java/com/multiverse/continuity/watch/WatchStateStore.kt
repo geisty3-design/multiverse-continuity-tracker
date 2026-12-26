@@ -1,7 +1,13 @@
 package com.multiverse.continuity.watch
 
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.os.VibrationEffect
+import android.os.Vibrator
 import androidx.wear.tiles.TileService
 import androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester
 import com.google.android.gms.wearable.DataEvent
@@ -66,6 +72,7 @@ data class WatchMultiverseSnapshot(
 object WatchStateStore {
     const val PATH_WATCH_SNAPSHOT = "/multiverse/watch_snapshot"
     const val PATH_ADVANCE_UP_NEXT = "/multiverse/advance_up_next"
+    const val PATH_RATE_TITLE = "/multiverse/rate_title"
     const val PATH_REQUEST_SYNC = "/multiverse/request_sync"
 
     private const val PREFS_NAME = "multiverse_watch_store"
@@ -100,8 +107,35 @@ object WatchStateStore {
             .apply()
         _snapshot.value = parsed
         loaded = true
+        scheduleOrCancelTheaterHaptic(context.applicationContext, parsed)
         refreshComplications(context)
         refreshTiles(context)
+    }
+
+    /**
+     * Wave 5 #1: Schedules a silent dark-theater wrist haptic alert 2 minutes before credits roll.
+     * Vibrates 1 distinct pulse per post-credits stinger (or a gentle short tap if 0 stingers).
+     */
+    private fun scheduleOrCancelTheaterHaptic(context: Context, snap: WatchMultiverseSnapshot) {
+        runCatching {
+            val alarmMgr = context.getSystemService(AlarmManager::class.java) ?: return
+            val intent = Intent(context, WatchTheaterHapticReceiver::class.java).apply {
+                putExtra("stingers", snap.theaterStingers)
+                putExtra("title", snap.theaterTitle)
+            }
+            val pending = PendingIntent.getBroadcast(
+                context,
+                7701,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val triggerAtMs = snap.theaterEndMs - 120_000L
+            if (snap.theaterTitle.isNotBlank() && triggerAtMs > System.currentTimeMillis()) {
+                alarmMgr.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pending)
+            } else if (snap.theaterTitle.isBlank()) {
+                alarmMgr.cancel(pending)
+            }
+        }
     }
 
     fun refreshComplications(context: Context) {
@@ -115,15 +149,15 @@ object WatchStateStore {
 
     fun refreshTiles(context: Context) {
         runCatching {
-            TileService.getUpdater(context.applicationContext)
-                .requestUpdate(MultiverseWatchTileService::class.java)
+            val updater = TileService.getUpdater(context.applicationContext)
+            updater.requestUpdate(MultiverseWatchTileService::class.java)
+            updater.requestUpdate(MultiversePremiereTileService::class.java)
         }
     }
 
     suspend fun requestPhoneSync(context: Context): Boolean {
         return runCatching {
             val appCtx = context.applicationContext
-            // Also check latest cached DataItem on the Wearable Data Layer first
             val dataItems = Wearable.getDataClient(appCtx).getDataItems().await()
             try {
                 for (item in dataItems) {
@@ -154,7 +188,6 @@ object WatchStateStore {
         if (current.upNextId.isBlank()) return requestPhoneSync(context)
 
         val stepEpisode = current.canAdvanceEpisode
-        // Optimistic local state update so watch UI, tile & complication feel instant
         val optimistic = if (stepEpisode) {
             current.copy(
                 upNextWatchedEps = current.upNextWatchedEps + 1,
@@ -183,6 +216,28 @@ object WatchStateStore {
             val msgClient = Wearable.getMessageClient(appCtx)
             for (node in nodes) {
                 msgClient.sendMessage(node.id, PATH_ADVANCE_UP_NEXT, payload).await()
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Wave 5 #3: Sends a 1-tap wrist personal star rating (`0.5..5.0★`) back to Room on the paired phone.
+     */
+    suspend fun sendQuickRatingToPhone(context: Context, tmdbId: String, ratingFiveStar: Float): Boolean {
+        if (tmdbId.isBlank()) return false
+        val payload = JSONObject().apply {
+            put("tmdbId", tmdbId)
+            put("rating", ratingFiveStar.toDouble())
+        }.toString().toByteArray(Charsets.UTF_8)
+
+        return runCatching {
+            val appCtx = context.applicationContext
+            val nodes = Wearable.getNodeClient(appCtx).connectedNodes.await()
+            if (nodes.isEmpty()) return@runCatching false
+            val msgClient = Wearable.getMessageClient(appCtx)
+            for (node in nodes) {
+                msgClient.sendMessage(node.id, PATH_RATE_TITLE, payload).await()
             }
             true
         }.getOrDefault(false)
@@ -238,9 +293,6 @@ object WatchStateStore {
     }
 }
 
-/**
- * Background listener on Pixel Watch 4 receiving live continuity snapshots pushed from the paired phone.
- */
 class WatchWearListenerService : WearableListenerService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -259,6 +311,29 @@ class WatchWearListenerService : WearableListenerService() {
             payloads.forEach { json ->
                 WatchStateStore.applyIncomingJson(appCtx, json)
             }
+        }
+    }
+}
+
+/**
+ * Fires a silent wrist haptic pulse 2 minutes before theatrical credits roll:
+ * - 0 stingers: 1 gentle 80ms tap
+ * - 1 stinger: 1 distinct 280ms pulse
+ * - 2+ stingers: N distinct 260ms pulses separated by 220ms pauses
+ */
+class WatchTheaterHapticReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        runCatching {
+            val stingers = intent.getIntExtra("stingers", 0).coerceIn(0, 5)
+            val vibrator = context.getSystemService(Vibrator::class.java) ?: return
+            val timings = if (stingers <= 0) {
+                longArrayOf(0L, 80L)
+            } else {
+                LongArray(stingers * 2) { idx ->
+                    if (idx == 0) 0L else if (idx % 2 == 1) 260L else 220L
+                }
+            }
+            vibrator.vibrate(VibrationEffect.createWaveform(timings, -1))
         }
     }
 }

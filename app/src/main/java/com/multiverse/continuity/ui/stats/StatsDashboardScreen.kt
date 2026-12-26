@@ -2,6 +2,7 @@ package com.multiverse.continuity.ui.stats
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,15 +16,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoGraph
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.MovieCreation
 import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -32,6 +41,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -48,20 +58,31 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.multiverse.continuity.core.model.EarthId
 import com.multiverse.continuity.core.model.MarvelOrganization
 import com.multiverse.continuity.core.model.MediaType
+import com.multiverse.continuity.data.local.entity.SyncChangelogEntity
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
+import com.multiverse.continuity.ui.theme.SacredAmber
+import com.multiverse.continuity.ui.theme.YggdrasilEmerald
 import com.multiverse.continuity.ui.theme.badgeColor
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.YearMonth
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
@@ -96,6 +117,7 @@ private data class BreakdownRow(
 fun StatsDashboardScreen(
     activeEntries: List<TimelineEntryRelation>,
     includeExpandedLegacyLayer: Boolean,
+    syncChangelogs: List<SyncChangelogEntity> = emptyList(),
     onToggleExpandedLegacyLayer: (Boolean) -> Unit,
     onQuickRateEntry: ((TimelineEntryRelation, Float) -> Unit)? = null
 ) {
@@ -104,7 +126,10 @@ fun StatsDashboardScreen(
     var expandSagas by rememberSaveable { mutableStateOf(false) }
     var expandEarths by rememberSaveable { mutableStateOf(false) }
     var expandFormats by rememberSaveable { mutableStateOf(false) }
+    var expandTagLeaderboards by rememberSaveable { mutableStateOf(false) }
     var expandAchievements by rememberSaveable { mutableStateOf(false) }
+    var expandCreators by rememberSaveable { mutableStateOf(true) }
+    var expandSyncChangelog by rememberSaveable { mutableStateOf(false) }
     var expandUndatedDiary by rememberSaveable { mutableStateOf(false) }
     var expandUnratedQuickTier by rememberSaveable { mutableStateOf(true) }
     val expandedDiaryMonths = remember { mutableStateMapOf<String, Boolean>() }
@@ -113,6 +138,7 @@ fun StatsDashboardScreen(
     val totalCount = activeEntries.size
     val watchedCount = remember(activeEntries) { activeEntries.count { it.isWatched } }
     val completionFraction = if (totalCount == 0) 0f else watchedCount.toFloat() / totalCount.toFloat()
+    val pctInt = (completionFraction * 100f).roundToInt()
 
     val watchedMinutes = remember(activeEntries) { activeEntries.sumOf { it.watchedRuntimeMinutes } }
     val totalMinutes = remember(activeEntries) {
@@ -136,6 +162,12 @@ fun StatsDashboardScreen(
     val titlesWithStingers = remember(activeEntries) {
         activeEntries.count { it.catalog.postCreditsCount > 0 }
     }
+    val watchedWithUnverifiedStingers = remember(activeEntries) {
+        activeEntries.count {
+            it.isWatched && it.catalog.postCreditsCount > 0 &&
+                it.watchState?.midCreditsWatched != true
+        }
+    }
 
     val avgRating = remember(activeEntries) {
         val ratings = activeEntries.mapNotNull { it.watchState?.personalRating }
@@ -151,6 +183,26 @@ fun StatsDashboardScreen(
             .filter { (it.watchState?.rewatchCount ?: 0) > 0 }
             .sortedByDescending { it.watchState?.rewatchCount ?: 0 }
             .take(5)
+    }
+
+    // Wave 8 & Wave 9 Analytics Computations
+    val velocityReport = remember(activeEntries) {
+        MultiverseAnalyticsCalculator.computeVelocityForecast(activeEntries)
+    }
+    val creatorAffinities = remember(activeEntries) {
+        MultiverseAnalyticsCalculator.computeCreatorAffinity(activeEntries)
+    }
+    val tagLeaderboards = remember(activeEntries) {
+        MultiverseAnalyticsCalculator.computeWatchTagLeaderboards(activeEntries)
+    }
+    val sagaSparkline = remember(activeEntries) {
+        MultiverseAnalyticsCalculator.computeSagaRatingSparkline(activeEntries)
+    }
+    val dailyHeatmap = remember(activeEntries) {
+        MultiverseAnalyticsCalculator.computeDailyHeatmapCounts(activeEntries)
+    }
+    val tieredAchievements = remember(activeEntries) {
+        MultiverseAnalyticsCalculator.computeTieredAchievements(activeEntries)
     }
 
     val diarySessionsByMonth = remember(activeEntries) {
@@ -313,352 +365,498 @@ fun StatsDashboardScreen(
         }
 
         if (activeSubView == StatsSubView.ANALYTICS) {
-        // Hero Radial Completion Ring & Totals
-        item {
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+            // 1. Hero Radial Completion Ring, Rank & Shareable Posters (Progress, Wrapped Story & Spoiler-Boundary)
+            item {
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    ),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Insights,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Multiverse Continuity Analytics",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(18.dp)
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Box(
-                            modifier = Modifier.size(106.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            val ringBg = MaterialTheme.colorScheme.surfaceContainerHigh
-                            val ringFg = MaterialTheme.colorScheme.primary
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                drawArc(
-                                    color = ringBg,
-                                    startAngle = -90f,
-                                    sweepAngle = 360f,
-                                    useCenter = false,
-                                    style = Stroke(width = 24f, cap = StrokeCap.Round)
-                                )
-                                drawArc(
-                                    color = ringFg,
-                                    startAngle = -90f,
-                                    sweepAngle = 360f * completionFraction.coerceIn(0f, 1f),
-                                    useCenter = false,
-                                    style = Stroke(width = 24f, cap = StrokeCap.Round)
-                                )
-                            }
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = "${(completionFraction * 100f).roundToInt()}%",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "$watchedCount/$totalCount",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = "Hours Watched: ${watchedMinutes / 60}h / ${totalMinutes / 60}h",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "TV Episodes: $totalTvEpisodesWatched / $totalTvEpisodesAll eps",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.secondary
-                            )
-                            Text(
-                                text = "Credits Stingers Checked: $stingersChecked / $titlesWithStingers",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.tertiary
-                            )
-                            Text(
-                                text = if (avgRating != null) {
-                                    "Average Personal Rating: ${"%.2f".format(avgRating)} ★"
-                                } else {
-                                    "Average Personal Rating: None logged yet"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    val context = LocalContext.current
-                    val scope = rememberCoroutineScope()
-                    val pctInt = (completionFraction * 100f).roundToInt()
-                    val rankTitle = ProgressPosterGenerator.computeContinuityRank(pctInt)
-
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Continuity Rank",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                                Text(
-                                    text = rankTitle,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            }
-                            Button(
-                                onClick = {
-                                    scope.launch {
-                                        ProgressPosterGenerator.renderAndSharePoster(context, activeEntries)
-                                    }
-                                }
-                            ) {
-                                Text("Share Poster")
-                            }
-                        }
-                    }
-
-                    HorizontalDivider()
-
-                    // Toggleable Complete Legacy & Sony Universe Layer
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Default.Layers,
+                                imageVector = Icons.Default.Insights,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary
+                                tint = MaterialTheme.colorScheme.primary
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Column {
+                            Text(
+                                text = "Multiverse Continuity Analytics",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(18.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(106.dp)
+                                    .semantics {
+                                        contentDescription = "Multiverse completion ring: $pctInt percent complete, $watchedCount of $totalCount blocks watched"
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                val ringBg = MaterialTheme.colorScheme.surfaceContainerHigh
+                                val ringFg = MaterialTheme.colorScheme.primary
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    drawArc(
+                                        color = ringBg,
+                                        startAngle = -90f,
+                                        sweepAngle = 360f,
+                                        useCenter = false,
+                                        style = Stroke(width = 24f, cap = StrokeCap.Round)
+                                    )
+                                    drawArc(
+                                        color = ringFg,
+                                        startAngle = -90f,
+                                        sweepAngle = 360f * completionFraction.coerceIn(0f, 1f),
+                                        useCenter = false,
+                                        style = Stroke(width = 24f, cap = StrokeCap.Round)
+                                    )
+                                }
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = "$pctInt%",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "$watchedCount/$totalCount",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 Text(
-                                    text = "Complete Legacy & Sony Universe Layer",
-                                    style = MaterialTheme.typography.labelLarge,
+                                    text = "Hours Watched: ${watchedMinutes / 60}h / ${totalMinutes / 60}h",
+                                    style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "Includes Venom trilogy, Morbius/Kraven, Ghost Rider, 2003 Hulk, Spectacular Spider-Man & EMH (+19 titles)",
+                                    text = "TV Episodes: $totalTvEpisodesWatched / $totalTvEpisodesAll eps",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                                Text(
+                                    text = "Credits Stingers Checked: $stingersChecked / $titlesWithStingers",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.tertiary
+                                )
+                                Text(
+                                    text = if (avgRating != null) {
+                                        "Average Personal Rating: ${"%.2f".format(avgRating)} ★"
+                                    } else {
+                                        "Average Personal Rating: None logged yet"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Switch(
-                            checked = includeExpandedLegacyLayer,
-                            onCheckedChange = onToggleExpandedLegacyLayer
-                        )
-                    }
-                }
-            }
-        }
 
-        // Dedicated Collapsible Progress by Organization / Studio Division
-        item {
-            BreakdownCardSection(
-                sectionTitle = "Progress by Organization",
-                sectionSubtitle = "${organizationRows.size} Marvel studio & television divisions",
-                rows = organizationRows,
-                isExpanded = expandOrganizations,
-                onToggleExpanded = { expandOrganizations = !expandOrganizations }
-            )
-        }
+                        val context = LocalContext.current
+                        val scope = rememberCoroutineScope()
+                        val rankTitle = ProgressPosterGenerator.computeContinuityRank(pctInt)
 
-        item {
-            BreakdownCardSection(
-                sectionTitle = "Progress by Saga",
-                sectionSubtitle = "${sagaRows.size} narrative eras",
-                rows = sagaRows,
-                isExpanded = expandSagas,
-                onToggleExpanded = { expandSagas = !expandSagas }
-            )
-        }
-
-        item {
-            BreakdownCardSection(
-                sectionTitle = "Progress by Multiverse Earth",
-                sectionSubtitle = "${earthRows.size} designated realities",
-                rows = earthRows,
-                isExpanded = expandEarths,
-                onToggleExpanded = { expandEarths = !expandEarths }
-            )
-        }
-
-        item {
-            BreakdownCardSection(
-                sectionTitle = "Progress by Media Format",
-                sectionSubtitle = "Films, Series, Special Presentations & One-Shots",
-                rows = formatRows,
-                isExpanded = expandFormats,
-                onToggleExpanded = { expandFormats = !expandFormats }
-            )
-        }
-
-        // Unlockable Multiverse Continuity Milestones & Achievements (Collapsible)
-        item {
-            val achievements = listOf(
-                Triple(
-                    "Infinity Saga Veteran",
-                    "Complete all Earth-616 Infinity Saga films & shorts",
-                    activeEntries.filter { it.catalog.sagaName == "Infinity Saga" }
-                        .let { it.isNotEmpty() && it.all { e -> e.isWatched } }
-                ),
-                Triple(
-                    "Defender of Hell's Kitchen",
-                    "Watch 5+ seasons across Daredevil, Punisher, Defenders & Born Again",
-                    activeEntries.count {
-                        (it.catalog.sagaName == "Defenders Saga" || it.catalog.title.contains("Born Again")) && it.isWatched
-                    } >= 5
-                ),
-                Triple(
-                    "Level 7 Agent of S.H.I.E.L.D.",
-                    "Complete Agent Carter & Agents of S.H.I.E.L.D. chapters",
-                    activeEntries.count {
-                        (it.catalog.title.contains("Agent Carter") || it.catalog.title.contains("S.H.I.E.L.D.")) && it.isWatched
-                    } >= 5
-                ),
-                Triple(
-                    "Earth-10005 Anchor Being",
-                    "Watch 8+ Fox X-Men, Wolverine & Deadpool entries",
-                    activeEntries.count { it.catalog.earthId == EarthId.EARTH_10005 && it.isWatched } >= 8
-                ),
-                Triple(
-                    "Post-Credits Archivist",
-                    "Check off 15+ mid/post-credits stinger scenes",
-                    stingersChecked >= 15
-                ),
-                Triple(
-                    "Doomsday Ready",
-                    "Complete every direct prerequisite for Avengers: Doomsday",
-                    activeEntries.firstOrNull { it.catalog.tmdbId == "movie:1003596" }
-                        ?.catalog?.prerequisiteTmdbIds
-                        ?.let { reqs ->
-                            val map = activeEntries.associateBy { it.catalog.tmdbId }
-                            reqs.isNotEmpty() && reqs.all { map[it]?.isWatched == true }
-                        } == true
-                )
-            )
-            val unlockedCount = achievements.count { it.third }
-
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { expandAchievements = !expandAchievements }
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Achievement Milestones",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "$unlockedCount of ${achievements.size} continuity badges unlocked",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Icon(
-                            imageVector = if (expandAchievements) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                            contentDescription = if (expandAchievements) "Collapse" else "Expand"
-                        )
-                    }
-
-                    if (expandAchievements) {
-                        HorizontalDivider()
-                        achievements.forEach { (badgeName, desc, unlocked) ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = if (unlocked) "★ $badgeName" else "☆ $badgeName",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (unlocked) {
-                                            MaterialTheme.colorScheme.tertiary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Continuity Rank",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                        Text(
+                                            text = rankTitle,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = {
+                                            scope.launch {
+                                                ProgressPosterGenerator.renderAndSharePoster(context, activeEntries)
+                                            }
                                         }
+                                    ) {
+                                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Progress Poster")
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            scope.launch {
+                                                ProgressPosterGenerator.renderAndShareMarvelWrappedStory(context, activeEntries)
+                                            }
+                                        }
+                                    ) {
+                                        Text("Marvel Wrapped Story")
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            scope.launch {
+                                                ProgressPosterGenerator.renderAndShareSpoilerBoundaryCard(context, activeEntries)
+                                            }
+                                        }
+                                    ) {
+                                        Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Spoiler Boundary")
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalDivider()
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Layers,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    Text(
+                                        text = "Complete Legacy & Sony Universe Layer",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
-                                        text = desc,
+                                        text = "Includes Venom trilogy, Morbius/Kraven, Ghost Rider, 2003 Hulk, Spectacular Spider-Man & EMH",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                Text(
-                                    text = if (unlocked) "UNLOCKED" else "LOCKED",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (unlocked) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    fontWeight = FontWeight.Bold
-                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Switch(
+                                checked = includeExpandedLegacyLayer,
+                                onCheckedChange = onToggleExpandedLegacyLayer
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 2. Wave 9 #1: 30-Day Viewing Velocity & Projected 100% Completion Forecast
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.AutoGraph,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.tertiary
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "30-Day Viewing Velocity & Completion Forecast",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Text(
+                                        text = "${velocityReport.blocksLast30Days} blocks",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text("Last 30 Days", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Text(
+                                        text = "${"%.1f".format(velocityReport.weeklyHoursPace)} h/wk",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                    Text("Recent Pace", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Text(
+                                        text = "${velocityReport.remainingMinutes / 60}h left",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.tertiary
+                                    )
+                                    Text("Remaining", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                        Text(
+                            text = when {
+                                velocityReport.remainingMinutes <= 0 ->
+                                    "🎉 100% Caught Up! Every active Marvel Multiverse entry is complete."
+                                velocityReport.projectedCompletionDate != null ->
+                                    "Projected 100% Completion Date at current pace: ${velocityReport.projectedCompletionDate} (~${velocityReport.estimatedDaysRemaining} days)"
+                                else ->
+                                    "Mark titles watched with today's date to unlock your live 100% completion forecast."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            item {
+                BreakdownCardSection(
+                    sectionTitle = "Progress by Organization",
+                    sectionSubtitle = "${organizationRows.size} Marvel studio & television divisions",
+                    rows = organizationRows,
+                    isExpanded = expandOrganizations,
+                    onToggleExpanded = { expandOrganizations = !expandOrganizations }
+                )
+            }
+
+            item {
+                BreakdownCardSection(
+                    sectionTitle = "Progress by Saga",
+                    sectionSubtitle = "${sagaRows.size} narrative eras",
+                    rows = sagaRows,
+                    isExpanded = expandSagas,
+                    onToggleExpanded = { expandSagas = !expandSagas }
+                )
+            }
+
+            item {
+                BreakdownCardSection(
+                    sectionTitle = "Progress by Multiverse Earth",
+                    sectionSubtitle = "${earthRows.size} designated realities",
+                    rows = earthRows,
+                    isExpanded = expandEarths,
+                    onToggleExpanded = { expandEarths = !expandEarths }
+                )
+            }
+
+            item {
+                BreakdownCardSection(
+                    sectionTitle = "Progress by Media Format",
+                    sectionSubtitle = "Films, Series, Special Presentations & One-Shots",
+                    rows = formatRows,
+                    isExpanded = expandFormats,
+                    onToggleExpanded = { expandFormats = !expandFormats }
+                )
+            }
+
+            // Wave 8 #5: Co-Watcher & Context Tag Leaderboards
+            if (tagLeaderboards.isNotEmpty()) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { expandTagLeaderboards = !expandTagLeaderboards }
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    Icon(Icons.Default.Group, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column {
+                                        Text("Co-Watcher & Viewing Context Leaderboards", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Text("${tagLeaderboards.size} active tags (IMAX, Family, Friends, etc.)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                Icon(if (expandTagLeaderboards) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null)
+                            }
+                            if (expandTagLeaderboards) {
+                                HorizontalDivider()
+                                tagLeaderboards.forEach { row ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "🏷️ ${row.tag}",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = "${row.sessionCount} titles • ${row.hoursShared}h" +
+                                                (row.averageRating?.let { " • ${"%.1f".format(it)}★" } ?: ""),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
-        }
+
+            // Wave 9 #5: Expanded 25-Medal Tiered Achievement Vault (Bronze / Silver / Gold)
+            item {
+                val earnedAnyTier = tieredAchievements.count { it.tier != MedalTier.NONE }
+                val goldCount = tieredAchievements.count { it.tier == MedalTier.GOLD }
+
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { expandAchievements = !expandAchievements }
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "25-Medal Tiered Achievement Vault",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "$earnedAnyTier / ${tieredAchievements.size} medals earned ($goldCount Gold ★)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(
+                                imageVector = if (expandAchievements) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = if (expandAchievements) "Collapse" else "Expand"
+                            )
+                        }
+
+                        if (expandAchievements) {
+                            HorizontalDivider()
+                            tieredAchievements.forEach { ach ->
+                                val medalColor = Color(ach.tier.badgeHexRgb)
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "${if (ach.tier == MedalTier.NONE) "☆" else "★"} ${ach.title}",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (ach.tier == MedalTier.NONE) MaterialTheme.colorScheme.onSurfaceVariant else medalColor
+                                            )
+                                            Text(
+                                                text = "${ach.description} (${ach.currentValue}/${ach.nextTarget})",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = medalColor.copy(alpha = 0.2f)
+                                        ) {
+                                            Text(
+                                                text = ach.tier.label.uppercase(),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = medalColor,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
+                                    LinearProgressIndicator(
+                                        progress = { ach.progressFraction },
+                                        color = medalColor,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(4.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         } else if (activeSubView == StatsSubView.RANKINGS) {
             val ratedLeaderboard = activeEntries
                 .filter { it.watchState?.personalRating != null }
@@ -787,6 +985,117 @@ fun StatsDashboardScreen(
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Wave 9 #3: Saga & Era Rating Sparkline Chart
+            if (sagaSparkline.size >= 2) {
+                item(key = "saga_rating_sparkline") {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "Saga Average Rating Sparkline",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Canvas(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(86.dp)
+                                    .semantics {
+                                        contentDescription = "Saga average rating sparkline across ${sagaSparkline.size} Marvel eras"
+                                    }
+                            ) {
+                                val stepX = size.width / (sagaSparkline.size - 1).coerceAtLeast(1)
+                                val path = Path()
+                                val pts = sagaSparkline.mapIndexed { idx, pt ->
+                                    val x = idx * stepX
+                                    val normY = ((pt.averageRating - 1f) / 4f).coerceIn(0f, 1f)
+                                    val y = size.height - 14f - (normY * (size.height - 28f))
+                                    Offset(x, y)
+                                }
+                                pts.forEachIndexed { idx, p ->
+                                    if (idx == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
+                                }
+                                drawPath(path = path, color = YggdrasilEmerald, style = Stroke(width = 5f, cap = StrokeCap.Round))
+                                pts.forEach { p ->
+                                    drawCircle(color = SacredAmber, radius = 7f, center = p)
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                sagaSparkline.forEach { pt ->
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(pt.shortLabel, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                        Text("${"%.1f".format(pt.averageRating)}★", style = MaterialTheme.typography.labelSmall, color = SacredAmber)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Wave 9 #2: Director & Showrunner Affinity Rankings
+            item(key = "creator_affinity_card") {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { expandCreators = !expandCreators }
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Default.MovieCreation, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    Text("Director & Showrunner Affinity", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Text("Ranked by your personal ★ scores & watched chapters", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            Icon(if (expandCreators) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null)
+                        }
+                        if (expandCreators) {
+                            HorizontalDivider()
+                            creatorAffinities.take(8).forEachIndexed { idx, row ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("#${idx + 1} ${row.creatorName}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                                        Text(row.roleSubtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = (row.averageRating?.let { "${"%.2f".format(it)}★ • " } ?: "") + "${row.watchedCount}/${row.totalCount}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.tertiary
                                     )
                                 }
                             }
@@ -1009,7 +1318,7 @@ fun StatsDashboardScreen(
                 }
             }
         } else {
-            // Chronological Watch Diary & Rewatch Summary Hero Card
+            // Chronological Watch Diary, 12-Week Activity Heatmap & TMDB Sync Changelog
             item {
                 val totalDatedSessions = diarySessionsByMonth.sumOf { it.value.size }
                 Card(
@@ -1031,7 +1340,7 @@ fun StatsDashboardScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Chronological Watch Diary & Rewatches",
+                                text = "Chronological Watch Diary & Heatmap",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -1086,15 +1395,54 @@ fun StatsDashboardScreen(
                             ) {
                                 Column(modifier = Modifier.padding(10.dp)) {
                                     Text(
-                                        text = "${diarySessionsByMonth.size}",
+                                        text = "$watchedWithUnverifiedStingers",
                                         style = MaterialTheme.typography.titleLarge,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.secondary
                                     )
                                     Text(
-                                        text = "Active Months",
+                                        text = "Unchecked Stingers",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+
+                        // Wave 9 #6: 12-Week Viewing Activity Heatmap Canvas
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "Trailing 12-Week Viewing Activity Heatmap",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Canvas(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(78.dp)
+                                    .semantics {
+                                        contentDescription = "12-week Marvel viewing activity heatmap"
+                                    }
+                            ) {
+                                val cols = 12
+                                val rows = 7
+                                val gap = 4f
+                                val cellW = (size.width - gap * (cols - 1)) / cols
+                                val cellH = (size.height - gap * (rows - 1)) / rows
+                                dailyHeatmap.forEachIndexed { i, (_, count) ->
+                                    val c = i / rows
+                                    val r = i % rows
+                                    val fill = when {
+                                        count >= 3 -> YggdrasilEmerald
+                                        count == 2 -> YggdrasilEmerald.copy(alpha = 0.65f)
+                                        count == 1 -> YggdrasilEmerald.copy(alpha = 0.35f)
+                                        else -> Color(0xFF1F283D)
+                                    }
+                                    drawRoundRect(
+                                        color = fill,
+                                        topLeft = Offset(c * (cellW + gap), r * (cellH + gap)),
+                                        size = Size(cellW, cellH),
+                                        cornerRadius = CornerRadius(4f, 4f)
                                     )
                                 }
                             }
@@ -1136,6 +1484,65 @@ fun StatsDashboardScreen(
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.tertiary
                                     )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Wave 9 #4: TMDB Release-Date Shift & Discovery Changelog
+            item(key = "sync_changelog_card") {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { expandSyncChangelog = !expandSyncChangelog }
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Default.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    Text("Release Radar & Catalog Sync Changelog", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Text("${syncChangelogs.size} logged release-date shifts, discoveries & custom pins", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            Icon(if (expandSyncChangelog) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null)
+                        }
+                        if (expandSyncChangelog) {
+                            HorizontalDivider()
+                            if (syncChangelogs.isEmpty()) {
+                                Text(
+                                    text = "No TMDB release-date shifts or newly discovered Marvel announcements logged yet. Whenever TMDB moves a premiere date or announces a new series during Sync, it will appear here.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                val fmt = DateTimeFormatter.ofPattern("MMM d, yyyy").withZone(ZoneId.systemDefault())
+                                syncChangelogs.take(20).forEach { log ->
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = "${log.title} • ${fmt.format(Instant.ofEpochMilli(log.timestampEpochMs))}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = log.detailMessage,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
                             }
                         }

@@ -1,5 +1,7 @@
 package com.multiverse.continuity.ui.timeline
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,22 +20,33 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.MovieFilter
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAddCheck
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Theaters
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -67,12 +80,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.multiverse.continuity.core.model.ContentAdvisoryCatalog
 import com.multiverse.continuity.data.local.entity.EpisodeDetailEntity
 import com.multiverse.continuity.data.local.entity.MediaCatalogEntity
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
 import com.multiverse.continuity.data.local.entity.UserWatchStateEntity
+import com.multiverse.continuity.data.repository.EpisodePacingTag
 import com.multiverse.continuity.data.repository.MultiverseRepository
+import com.multiverse.continuity.data.repository.OfflineEpisodeCatalog
+import com.multiverse.continuity.domain.lore.WatcherContinuityEngine
 import com.multiverse.continuity.wear.WearSyncBridge
+import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.net.URLEncoder
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -89,13 +110,27 @@ private val PRESET_WATCH_TAGS = listOf(
     "Rewatch"
 )
 
+private val OWNED_FORMAT_OPTIONS = listOf(
+    "4K UHD",
+    "Steelbook",
+    "Blu-ray",
+    "Digital",
+    "Disney+"
+)
+
+private val episodeNotesJsonCodec = Json { ignoreUnknownKeys = true }
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun WatchLogBottomSheet(
     entry: TimelineEntryRelation,
+    activeEntries: List<TimelineEntryRelation> = emptyList(),
+    watcherEngine: WatcherContinuityEngine? = null,
     onDismiss: () -> Unit,
     onSave: (UserWatchStateEntity) -> Unit,
     onResetPin: (String) -> Unit,
+    onSelectAnotherEntry: ((TimelineEntryRelation) -> Unit)? = null,
+    onMarkEverythingPriorWatched: ((String) -> Unit)? = null,
     onJumpToPrepPlanner: ((String) -> Unit)? = null,
     loadStreamingProviders: (suspend (MediaCatalogEntity) -> List<String>)? = null,
     loadBlockEpisodes: (suspend (MediaCatalogEntity) -> List<EpisodeDetailEntity>)? = null
@@ -109,11 +144,28 @@ fun WatchLogBottomSheet(
         MultiverseRepository.parseEpisodeBounds(entry.catalog).toList()
     }
 
+    val contentRating = remember(entry.catalog.tmdbId, entry.catalog.contentRating) {
+        ContentAdvisoryCatalog.ratingFor(entry.catalog)
+    }
+    val comicInspiration = remember(entry.catalog.tmdbId) {
+        ContentAdvisoryCatalog.comicSourceInspiration(entry.catalog)
+    }
+    val downstreamUnlocks = remember(entry.catalog.tmdbId, activeEntries) {
+        activeEntries.filter { candidate ->
+            entry.catalog.tmdbId in candidate.catalog.prerequisiteTmdbIds
+        }
+    }
+
     var streamingProviders by remember(entry.catalog.tmdbId) { mutableStateOf<List<String>>(emptyList()) }
     var blockEpisodes by remember(entry.catalog.tmdbId) { mutableStateOf<List<EpisodeDetailEntity>>(emptyList()) }
     var expandEpisodeChecklist by remember(entry.catalog.tmdbId) {
         mutableStateOf(entry.catalog.episodeRangeLabel.isNotBlank() || totalEps <= 12)
     }
+    var showConfirmPriorCatchUp by remember(entry.catalog.tmdbId) { mutableStateOf(false) }
+
+    // Wave 7 #1: 60-Second Spoiler-Free Primer before starting an unwatched project
+    var primerLoading by remember(entry.catalog.tmdbId) { mutableStateOf(false) }
+    var primerMarkdown by remember(entry.catalog.tmdbId) { mutableStateOf<String?>(null) }
 
     val activeTheaterSession by WearSyncBridge.theaterSessionFlow.collectAsStateWithLifecycle()
     val isThisInTheater = activeTheaterSession?.tmdbId == entry.catalog.tmdbId
@@ -133,6 +185,23 @@ fun WatchLogBottomSheet(
             else -> emptySet()
         }
         mutableStateOf(initialSet)
+    }
+    var starredEpisodes by remember(entry.catalog.tmdbId) {
+        mutableStateOf(existing?.starredEpisodeNumbers?.toSet() ?: emptySet())
+    }
+    var episodeNotesMap by remember(entry.catalog.tmdbId) {
+        val parsed = runCatching {
+            val raw = existing?.episodeNotesJson.orEmpty()
+            if (raw.isBlank() || raw == "{}") emptyMap<String, String>()
+            else episodeNotesJsonCodec.decodeFromString<Map<String, String>>(raw)
+        }.getOrDefault(emptyMap())
+        mutableStateOf(parsed)
+    }
+    var editingNoteEpisodeNum by remember(entry.catalog.tmdbId) { mutableStateOf<Int?>(null) }
+    var revealedEpisodeSynopses by remember(entry.catalog.tmdbId) { mutableStateOf<Set<Int>>(emptySet()) }
+
+    var ownedFormats by remember(entry.catalog.tmdbId) {
+        mutableStateOf(existing?.ownedFormats?.toSet() ?: emptySet())
     }
     var rewatchCount by remember(entry.catalog.tmdbId) {
         mutableIntStateOf(existing?.rewatchCount ?: 0)
@@ -175,6 +244,30 @@ fun WatchLogBottomSheet(
         }
     }
 
+    fun launchExternalUrl(url: String) {
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+        }
+    }
+
+    fun launchStreamerDeepLink() {
+        val encodedTitle = URLEncoder.encode(entry.catalog.title, "UTF-8")
+        val primaryProvider = streamingProviders.firstOrNull()?.lowercase().orEmpty()
+        val targetUrl = when {
+            primaryProvider.contains("disney") || entry.catalog.productionStudio.contains("Marvel", ignoreCase = true) ->
+                "https://www.disneyplus.com/search?q=$encodedTitle"
+            primaryProvider.contains("netflix") ->
+                "https://www.netflix.com/search?q=$encodedTitle"
+            else ->
+                "https://www.justwatch.com/us/search?q=$encodedTitle"
+        }
+        launchExternalUrl(targetUrl)
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState
@@ -193,30 +286,63 @@ fun WatchLogBottomSheet(
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "${entry.catalog.earthId.canonicalName} • ${entry.catalog.sagaName} • Year ${entry.catalog.inUniverseYearStart} • ${entry.catalog.runtimeMinutes}m",
+                text = "${entry.catalog.earthId.canonicalName} • ${entry.catalog.sagaName} • Year ${entry.catalog.inUniverseYearStart} • ${entry.catalog.runtimeMinutes}m • Rated $contentRating",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.primary
             )
-            if (streamingProviders.isNotEmpty()) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    streamingProviders.forEach { provider ->
-                        Surface(
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            shape = RoundedCornerShape(6.dp)
-                        ) {
-                            Text(
-                                text = "▶ $provider",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
-                        }
+
+            // Wave 2 #7 & Wave 10 #4: Streaming Provider Badges + 1-Tap Open Streamer & Official Trailer Buttons
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                streamingProviders.forEach { provider ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = "▶ $provider",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
                     }
                 }
+                AssistChip(
+                    onClick = { launchStreamerDeepLink() },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Default.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = if (streamingProviders.any { it.contains("Disney", ignoreCase = true) }) {
+                                "Open Disney+ Search"
+                            } else {
+                                "Find on Streamer"
+                            },
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                )
+                AssistChip(
+                    onClick = { launchExternalUrl(ContentAdvisoryCatalog.officialTrailerUrl(entry.catalog)) },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    },
+                    label = {
+                        Text("Official Trailer", style = MaterialTheme.typography.labelSmall)
+                    }
+                )
             }
 
             if (entry.catalog.episodeRangeLabel.isNotBlank() || entry.catalog.crossoverHandoffNote.isNotBlank()) {
@@ -257,6 +383,120 @@ fun WatchLogBottomSheet(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            // Wave 7 #1: "Before You Press Play" 60-Second Spoiler-Free Primer
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Before You Press Play (Spoiler-Free Primer)",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (primerLoading) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        } else {
+                            TextButton(
+                                onClick = {
+                                    if (primerMarkdown != null) {
+                                        primerMarkdown = null
+                                    } else {
+                                        scope.launch {
+                                            primerLoading = true
+                                            val watchedPrereqs = activeEntries.filter {
+                                                it.catalog.tmdbId in entry.catalog.prerequisiteTmdbIds && it.isWatched
+                                            }
+                                            val unwatchedPrereqs = activeEntries.filter {
+                                                it.catalog.tmdbId in entry.catalog.prerequisiteTmdbIds && !it.isWatched
+                                            }
+                                            primerMarkdown = if (watcherEngine != null) {
+                                                watcherEngine.askTheWatcher(
+                                                    userQuestion = "Give me a concise 60-second 'Before You Press Play' spoiler-free continuity primer right before I start watching ${entry.catalog.title} (${entry.catalog.earthId.canonicalName}). Summarize ONLY watched prerequisite threads I should remember without spoiling ${entry.catalog.title} itself.",
+                                                    activeEntries = activeEntries,
+                                                    enforceSpoilerShield = true
+                                                ).answerMarkdown
+                                            } else {
+                                                buildString {
+                                                    appendLine("• Continuity Slot: ${entry.catalog.placementReasoning}")
+                                                    if (watchedPrereqs.isNotEmpty()) {
+                                                        appendLine("• Completed Threads Carrying In: ${watchedPrereqs.joinToString(", ") { it.catalog.title }}.")
+                                                    }
+                                                    if (unwatchedPrereqs.isNotEmpty()) {
+                                                        appendLine("• Heads-Up: ${unwatchedPrereqs.size} direct prerequisite(s) still unwatched (${unwatchedPrereqs.joinToString(", ") { it.catalog.title }}).")
+                                                    }
+                                                }.trim()
+                                            }
+                                            primerLoading = false
+                                        }
+                                    }
+                                }
+                            ) {
+                                Text(if (primerMarkdown != null) "Hide" else "60s Recap")
+                            }
+                        }
+                    }
+                    primerMarkdown?.let { primer ->
+                        Text(
+                            text = primer,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+
+            // Wave 10 #2: Curated Marvel Comics Source-Arc Reading Pointer
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(10.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MenuBook,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Inspired By Marvel Comics",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                        Text(
+                            text = comicInspiration,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
 
             // In-Theater / Spoiler-Free Stinger Timer Card (Phone + Pixel Watch 4 Sync)
             if (!entry.isTvMultiEpisode) {
@@ -359,6 +599,7 @@ fun WatchLogBottomSheet(
                 }
             }
 
+            // Prerequisites & Wave 3 #5 "What Did Finishing This Unlock?" Downstream Payoffs
             if (entry.catalog.prerequisiteTmdbIds.isNotEmpty() && onJumpToPrepPlanner != null) {
                 OutlinedButton(
                     onClick = {
@@ -371,6 +612,62 @@ fun WatchLogBottomSheet(
                     Icon(Icons.Default.PlaylistAddCheck, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("View Prep Watchlist (${entry.catalog.prerequisiteTmdbIds.size} Direct Prerequisites)")
+                }
+            }
+
+            if (downstreamUnlocks.isNotEmpty()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.LockOpen,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Finishing This Directly Unlocks (${downstreamUnlocks.size})",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            downstreamUnlocks.forEach { downstream ->
+                                AssistChip(
+                                    onClick = { onSelectAnotherEntry?.invoke(downstream) },
+                                    label = {
+                                        Text(
+                                            text = (if (downstream.isWatched) "✓ " else "→ ") + downstream.catalog.title,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Wave 1 #2: 1-Tap "Mark Everything Prior Watched" Onboarding Catch-Up Action
+            if (onMarkEverythingPriorWatched != null) {
+                OutlinedButton(
+                    onClick = { showConfirmPriorCatchUp = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.DoneAll, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Catch Up: Mark Everything Prior to This Watched")
                 }
             }
 
@@ -507,8 +804,38 @@ fun WatchLogBottomSheet(
                 }
             }
 
-            // Episode-Level TV Season Progress Tracker + Per-Episode Interactive Checklist
+            // Wave 2: Episode-Level TV Season Progress Tracker + Per-Episode Stars, Notes, Pacing Tags & Spoiler Guard
             if (entry.isTvMultiEpisode) {
+                val seriesId = entry.catalog.parentSeriesTmdbId
+                    ?: entry.catalog.tmdbId.split(":").getOrNull(1)?.toIntOrNull()
+                    ?: 0
+                val seasonNum = entry.catalog.seasonNumber ?: 1
+
+                val displayEpisodes = remember(blockEpisodes, episodeBounds, seriesId, seasonNum) {
+                    if (blockEpisodes.isNotEmpty()) {
+                        blockEpisodes
+                    } else {
+                        episodeBounds.map { epNum ->
+                            val offline = OfflineEpisodeCatalog.resolveEpisode(seriesId, seasonNum, epNum, null)
+                            EpisodeDetailEntity(
+                                episodeKey = "${entry.catalog.tmdbId}:ep$epNum",
+                                seriesTmdbId = seriesId,
+                                seasonNumber = seasonNum,
+                                episodeNumber = epNum,
+                                title = offline.title,
+                                airDate = entry.catalog.releaseDate,
+                                runtimeMinutes = offline.runtimeMinutes
+                                    ?: (entry.catalog.runtimeMinutes / totalEps).coerceAtLeast(20)
+                            )
+                        }
+                    }
+                }
+
+                // Wave 2 #6: Runtime-accurate remaining minutes across unchecked episodes
+                val remainingEpisodeMinutes = displayEpisodes
+                    .filter { it.episodeNumber !in checkedEpisodes }
+                    .sumOf { it.runtimeMinutes }
+
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     shape = RoundedCornerShape(12.dp),
@@ -523,11 +850,22 @@ fun WatchLogBottomSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                text = "Episode Progress: $watchedEpisodes / $totalEps",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Column {
+                                Text(
+                                    text = "Episode Progress: $watchedEpisodes / $totalEps",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = if (remainingEpisodeMinutes > 0) {
+                                        "Remaining runtime: ${remainingEpisodeMinutes / 60}h ${remainingEpisodeMinutes % 60}m"
+                                    } else {
+                                        "Block complete!"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                            }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -569,7 +907,6 @@ fun WatchLogBottomSheet(
                             modifier = Modifier.fillMaxWidth()
                         )
 
-                        // Individual Per-Episode Checklist Header
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -579,7 +916,8 @@ fun WatchLogBottomSheet(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Individual Episode Checklist (${checkedEpisodes.size}/${episodeBounds.size})",
+                                text = "Individual Episode Checklist (${checkedEpisodes.size}/${episodeBounds.size})" +
+                                    if (starredEpisodes.isNotEmpty()) " • ★ ${starredEpisodes.size}" else "",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.SemiBold
@@ -597,79 +935,197 @@ fun WatchLogBottomSheet(
 
                         if (expandEpisodeChecklist) {
                             HorizontalDivider()
-                            val displayEpisodes = if (blockEpisodes.isNotEmpty()) {
-                                blockEpisodes
-                            } else {
-                                episodeBounds.map { epNum ->
-                                    EpisodeDetailEntity(
-                                        episodeKey = "${entry.catalog.tmdbId}:ep$epNum",
-                                        seriesTmdbId = entry.catalog.parentSeriesTmdbId ?: 0,
-                                        seasonNumber = entry.catalog.seasonNumber ?: 1,
-                                        episodeNumber = epNum,
-                                        title = "Episode $epNum",
-                                        airDate = entry.catalog.releaseDate,
-                                        runtimeMinutes = (entry.catalog.runtimeMinutes / totalEps).coerceAtLeast(20)
-                                    )
-                                }
-                            }
 
                             displayEpisodes.forEach { ep ->
                                 val epChecked = ep.episodeNumber in checkedEpisodes
-                                Row(
+                                val isStarred = ep.episodeNumber in starredEpisodes
+                                val epNote = episodeNotesMap[ep.episodeNumber.toString()].orEmpty()
+                                val offlineMeta = OfflineEpisodeCatalog.resolveEpisode(
+                                    seriesId = seriesId,
+                                    seasonNum = seasonNum,
+                                    epNum = ep.episodeNumber,
+                                    landmarkFallback = null
+                                )
+                                val synopsisVisible = epChecked || ep.episodeNumber in revealedEpisodeSynopses
+
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable {
-                                            val updated = if (epChecked) {
-                                                checkedEpisodes - ep.episodeNumber
-                                            } else {
-                                                checkedEpisodes + ep.episodeNumber
-                                            }
-                                            checkedEpisodes = updated
-                                            watchedEpisodes = updated.size.coerceIn(0, totalEps)
-                                            isWatched = watchedEpisodes >= totalEps
-                                            if (isWatched && watchedDate.isBlank()) {
-                                                watchedDate = LocalDate.now().toString()
-                                            }
-                                        }
-                                        .padding(vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                        .padding(vertical = 3.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Checkbox(
-                                        checked = epChecked,
-                                        onCheckedChange = { wantChecked ->
-                                            val updated = if (wantChecked) {
-                                                checkedEpisodes + ep.episodeNumber
-                                            } else {
-                                                checkedEpisodes - ep.episodeNumber
-                                            }
-                                            checkedEpisodes = updated
-                                            watchedEpisodes = updated.size.coerceIn(0, totalEps)
-                                            isWatched = watchedEpisodes >= totalEps
-                                            if (isWatched && watchedDate.isBlank()) {
-                                                watchedDate = LocalDate.now().toString()
-                                            }
-                                        }
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "Ep ${ep.episodeNumber} • ${ep.title}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = if (epChecked) FontWeight.SemiBold else FontWeight.Normal,
-                                            color = if (epChecked) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurface
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Checkbox(
+                                            checked = epChecked,
+                                            onCheckedChange = { wantChecked ->
+                                                val updated = if (wantChecked) {
+                                                    checkedEpisodes + ep.episodeNumber
+                                                } else {
+                                                    checkedEpisodes - ep.episodeNumber
+                                                }
+                                                checkedEpisodes = updated
+                                                watchedEpisodes = updated.size.coerceIn(0, totalEps)
+                                                isWatched = watchedEpisodes >= totalEps
+                                                if (isWatched && watchedDate.isBlank()) {
+                                                    watchedDate = LocalDate.now().toString()
+                                                }
                                             }
                                         )
-                                        val subMeta = listOfNotNull(
-                                            ep.airDate?.takeIf { it.isNotBlank() },
-                                            "${ep.runtimeMinutes}m"
-                                        ).joinToString(" • ")
-                                        if (subMeta.isNotBlank()) {
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable {
+                                                    val updated = if (epChecked) {
+                                                        checkedEpisodes - ep.episodeNumber
+                                                    } else {
+                                                        checkedEpisodes + ep.episodeNumber
+                                                    }
+                                                    checkedEpisodes = updated
+                                                    watchedEpisodes = updated.size.coerceIn(0, totalEps)
+                                                    isWatched = watchedEpisodes >= totalEps
+                                                    if (isWatched && watchedDate.isBlank()) {
+                                                        watchedDate = LocalDate.now().toString()
+                                                    }
+                                                }
+                                        ) {
                                             Text(
-                                                text = subMeta,
+                                                text = "Ep ${ep.episodeNumber} • ${ep.title}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = if (epChecked) FontWeight.SemiBold else FontWeight.Normal,
+                                                color = if (epChecked) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                }
+                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                val subMeta = listOfNotNull(
+                                                    ep.airDate?.takeIf { it.isNotBlank() },
+                                                    "${ep.runtimeMinutes}m"
+                                                ).joinToString(" • ")
+                                                if (subMeta.isNotBlank()) {
+                                                    Text(
+                                                        text = subMeta,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                                // Wave 2 #4: Essential Canon vs. Crossover vs. Case-of-the-Week Pacing Tag
+                                                if (offlineMeta.pacingTag != EpisodePacingTag.CORE_CANON || totalEps >= 13) {
+                                                    Surface(
+                                                        color = when (offlineMeta.pacingTag) {
+                                                            EpisodePacingTag.CROSSOVER_TIE_IN ->
+                                                                MaterialTheme.colorScheme.tertiaryContainer
+                                                            EpisodePacingTag.STANDALONE_CASE ->
+                                                                MaterialTheme.colorScheme.surface
+                                                            EpisodePacingTag.CORE_CANON ->
+                                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                                        },
+                                                        shape = RoundedCornerShape(4.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = offlineMeta.pacingTag.badgeLabel,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // Wave 2 #2: Episode Favorite Star & Mini-Note actions
+                                        IconButton(
+                                            onClick = {
+                                                starredEpisodes = if (isStarred) {
+                                                    starredEpisodes - ep.episodeNumber
+                                                } else {
+                                                    starredEpisodes + ep.episodeNumber
+                                                }
+                                            },
+                                            modifier = Modifier.size(28.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isStarred) Icons.Default.Star else Icons.Default.StarBorder,
+                                                contentDescription = "Favorite Episode ${ep.episodeNumber}",
+                                                tint = if (isStarred) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(17.dp)
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                editingNoteEpisodeNum = if (editingNoteEpisodeNum == ep.episodeNumber) {
+                                                    null
+                                                } else {
+                                                    ep.episodeNumber
+                                                }
+                                            },
+                                            modifier = Modifier.size(28.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.EditNote,
+                                                contentDescription = "Note for Episode ${ep.episodeNumber}",
+                                                tint = if (epNote.isNotBlank()) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(17.dp)
+                                            )
+                                        }
+                                    }
+
+                                    // Wave 2 #3: Spoiler-Guarded Per-Episode Synopses
+                                    if (ep.overview.isNotBlank()) {
+                                        Text(
+                                            text = if (synopsisVisible) {
+                                                ep.overview
+                                            } else {
+                                                "Spoiler Shield • Tap to peek Ep ${ep.episodeNumber} synopsis"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (synopsisVisible) {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            } else {
+                                                MaterialTheme.colorScheme.tertiary
+                                            },
+                                            modifier = Modifier
+                                                .padding(start = 42.dp)
+                                                .clickable {
+                                                    revealedEpisodeSynopses = if (ep.episodeNumber in revealedEpisodeSynopses) {
+                                                        revealedEpisodeSynopses - ep.episodeNumber
+                                                    } else {
+                                                        revealedEpisodeSynopses + ep.episodeNumber
+                                                    }
+                                                }
+                                        )
+                                    }
+
+                                    if (editingNoteEpisodeNum == ep.episodeNumber || epNote.isNotBlank()) {
+                                        if (editingNoteEpisodeNum == ep.episodeNumber) {
+                                            OutlinedTextField(
+                                                value = epNote,
+                                                onValueChange = { updatedText ->
+                                                    val next = episodeNotesMap.toMutableMap()
+                                                    if (updatedText.isBlank()) next.remove(ep.episodeNumber.toString())
+                                                    else next[ep.episodeNumber.toString()] = updatedText
+                                                    episodeNotesMap = next
+                                                },
+                                                label = { Text("Ep ${ep.episodeNumber} Continuity Note") },
+                                                singleLine = true,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(start = 36.dp)
+                                            )
+                                        } else {
+                                            Text(
+                                                text = "📝 $epNote",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = MaterialTheme.colorScheme.secondary,
+                                                modifier = Modifier
+                                                    .padding(start = 42.dp)
+                                                    .clickable { editingNoteEpisodeNum = ep.episodeNumber }
                                             )
                                         }
                                     }
@@ -784,6 +1240,41 @@ fun WatchLogBottomSheet(
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            // Wave 10 #1: Physical Media & Library Ownership Collector Tags
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Default.Album,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Owned Physical / Library Formats",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    OWNED_FORMAT_OPTIONS.forEach { fmt ->
+                        val selected = fmt in ownedFormats
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                ownedFormats = if (selected) ownedFormats - fmt else ownedFormats + fmt
+                            },
+                            label = { Text(fmt) },
+                            leadingIcon = if (selected) {
+                                { Icon(Icons.Default.Check, contentDescription = null) }
+                            } else null
+                        )
                     }
                 }
             }
@@ -933,6 +1424,11 @@ fun WatchLogBottomSheet(
                         } else {
                             checkedEpisodes.sorted()
                         }
+                        val cleanNotesJson = if (episodeNotesMap.isEmpty()) {
+                            "{}"
+                        } else {
+                            episodeNotesJsonCodec.encodeToString(episodeNotesMap)
+                        }
                         onSave(
                             UserWatchStateEntity(
                                 tmdbId = entry.catalog.tmdbId,
@@ -947,7 +1443,10 @@ fun WatchLogBottomSheet(
                                 postCreditsWatched = postCreditsWatched,
                                 checkedEpisodeNumbers = finalCheckedList,
                                 rewatchCount = rewatchCount.coerceAtLeast(0),
-                                rewatchHistoryDates = rewatchDates
+                                rewatchHistoryDates = rewatchDates,
+                                starredEpisodeNumbers = starredEpisodes.sorted(),
+                                episodeNotesJson = cleanNotesJson,
+                                ownedFormats = ownedFormats.toList()
                             )
                         )
                         onDismiss()
@@ -959,5 +1458,33 @@ fun WatchLogBottomSheet(
             }
             Spacer(modifier = Modifier.height(8.dp))
         }
+    }
+
+    if (showConfirmPriorCatchUp && onMarkEverythingPriorWatched != null) {
+        AlertDialog(
+            onDismissRequest = { showConfirmPriorCatchUp = false },
+            title = { Text("Mark Everything Prior Watched?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Marks every unwatched Marvel entry placed before \"${entry.catalog.title}\" in Narrative Multiverse order as watched. Existing ratings and notes are untouched, and you can undo right away."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showConfirmPriorCatchUp = false
+                        onMarkEverythingPriorWatched(entry.catalog.tmdbId)
+                        onDismiss()
+                    }
+                ) {
+                    Text("Mark Prior Watched")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmPriorCatchUp = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }

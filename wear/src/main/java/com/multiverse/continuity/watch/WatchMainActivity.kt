@@ -118,6 +118,7 @@ private fun WatchCompanionApp(
     var isBusy by remember { mutableStateOf(false) }
     var isUpdatingApk by remember { mutableStateOf(false) }
     var availableWatchRelease by remember { mutableStateOf<WatchReleaseCheck?>(null) }
+    var pendingRateTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     LaunchedEffect(Unit) {
         WatchStateStore.requestPhoneSync(context)
@@ -128,7 +129,10 @@ private fun WatchCompanionApp(
         if (!quickTileAction.isNullOrBlank()) {
             when (quickTileAction) {
                 "advance" -> {
+                    val finishedBlock = !snapshot.canAdvanceEpisode && snapshot.upNextId.isNotBlank()
+                    val finishedTarget = snapshot.upNextId to snapshot.upNextTitle
                     val delivered = WatchStateStore.advanceUpNextAndNotifyPhone(context)
+                    if (finishedBlock) pendingRateTarget = finishedTarget
                     statusBanner = if (delivered) "Tile: Synced to Phone" else "Tile: Saved locally"
                 }
                 "sync" -> {
@@ -262,7 +266,7 @@ private fun WatchCompanionApp(
                             )
                             Text(
                                 text = if (remMin > 0) {
-                                    "${remMin}m left • ${snapshot.theaterStingerGuidance}"
+                                    "${remMin}m left • ${snapshot.theaterStingerGuidance} • Wrist Haptic ON"
                                 } else {
                                     "Credits Rolling • ${snapshot.theaterStingerGuidance}"
                                 },
@@ -271,6 +275,60 @@ private fun WatchCompanionApp(
                                 color = Color(0xFFFFDEA8),
                                 textAlign = TextAlign.Center
                             )
+                        }
+                    }
+                }
+            }
+
+            // Wave 5 #3: Post-Watch 1-Tap Wrist Star Rating Prompt (3.5★–5.0★)
+            pendingRateTarget?.let { (ratedId, ratedTitle) ->
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xFF1F273B),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "QUICK RATE • $ratedTitle",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.secondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                listOf(3.5f, 4.0f, 4.5f, 5.0f).forEach { stars ->
+                                    Button(
+                                        onClick = {
+                                            pendingRateTarget = null
+                                            scope.launch {
+                                                val ok = WatchStateStore.sendQuickRatingToPhone(context, ratedId, stars)
+                                                statusBanner = if (ok) "Rated ${"%.1f".format(stars)}★!" else "Phone offline"
+                                            }
+                                        },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = Color(0xFF2D3956)
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 3.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(
+                                            text = "${"%.1f".format(stars)}★",
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFFFFDEA8)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -338,7 +396,12 @@ private fun WatchCompanionApp(
                                     if (isBusy) return@Button
                                     scope.launch {
                                         isBusy = true
+                                        val finishedFullBlock = !snapshot.canAdvanceEpisode
+                                        val targetPair = snapshot.upNextId to snapshot.upNextTitle
                                         val delivered = WatchStateStore.advanceUpNextAndNotifyPhone(context)
+                                        if (finishedFullBlock) {
+                                            pendingRateTarget = targetPair
+                                        }
                                         statusBanner = if (delivered) {
                                             "Synced to Phone"
                                         } else {

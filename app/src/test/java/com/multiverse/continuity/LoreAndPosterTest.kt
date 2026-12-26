@@ -41,16 +41,35 @@ class LoreAndPosterTest {
             .map { it.jsonObject.getValue("tmdbId").jsonPrimitive.content }
             .toSet()
 
-        assertTrue(MultiverseCodexCatalog.CODEX_ENTRIES.size >= 20)
+        assertTrue("Expected >= 75 Codex entries in Wave 6", MultiverseCodexCatalog.CODEX_ENTRIES.size >= 75)
         assertTrue(
             MultiverseCodexCatalog.CODEX_ENTRIES.count {
                 it.category == CodexCategory.ORGANIZATION_TEAM
-            } >= 8
+            } >= 12
+        )
+        assertTrue(
+            MultiverseCodexCatalog.CODEX_ENTRIES.count {
+                it.category == CodexCategory.NEXUS_LOCATION
+            } >= 10
         )
         for (entry in MultiverseCodexCatalog.CODEX_ENTRIES) {
             assertTrue("Codex ${entry.id} has empty appearances", entry.appearanceTmdbIds.isNotEmpty())
             for (id in entry.appearanceTmdbIds) {
                 assertTrue("Codex ${entry.id} references unknown tmdbId $id", id in seedIds)
+            }
+        }
+
+        for (actor in MultiverseCodexCatalog.ACTOR_VARIANT_DIRECTORY) {
+            assertTrue("Actor ${actor.id} has empty featuredTmdbIds", actor.featuredTmdbIds.isNotEmpty())
+            for (id in actor.featuredTmdbIds) {
+                assertTrue("Actor ${actor.id} references unknown tmdbId $id", id in seedIds)
+            }
+        }
+
+        for (note in MultiverseCodexCatalog.TIMELINE_DISCREPANCY_NOTES) {
+            assertTrue("Discrepancy ${note.id} has empty relatedTmdbIds", note.relatedTmdbIds.isNotEmpty())
+            for (id in note.relatedTmdbIds) {
+                assertTrue("Discrepancy ${note.id} references unknown tmdbId $id", id in seedIds)
             }
         }
 
@@ -550,4 +569,223 @@ class LoreAndPosterTest {
         assertTrue(ics.contains("Marvel Continuity Night #1"))
         assertTrue(ics.contains("Marvel Continuity Night #2"))
     }
+
+    @Test
+    fun `OfflineEpisodeCatalog and ContentAdvisoryCatalog resolve titles, pacing tags, Kid-Safe ratings, and comic pointers`() {
+        val wvEp1 = com.multiverse.continuity.data.repository.OfflineEpisodeCatalog.resolveEpisode(
+            seriesId = 85271,
+            seasonNum = 1,
+            epNum = 1,
+            landmarkFallback = null
+        )
+        assertEquals("Filmed Before a Live Studio Audience", wvEp1.title)
+        assertEquals(29, wvEp1.runtimeMinutes)
+
+        val shieldCrossover = com.multiverse.continuity.data.repository.OfflineEpisodeCatalog.resolveEpisode(
+            seriesId = 1403,
+            seasonNum = 1,
+            epNum = 17,
+            landmarkFallback = null
+        )
+        assertEquals(
+            com.multiverse.continuity.data.repository.EpisodePacingTag.CROSSOVER_TIE_IN,
+            shieldCrossover.pacingTag
+        )
+
+        fun stub(id: String, title: String, type: MediaType) = MediaCatalogEntity(
+            tmdbId = id,
+            mediaType = type,
+            title = title,
+            posterUrl = null,
+            releaseDate = "2026-01-01",
+            productionStudio = "Marvel Studios",
+            earthId = EarthId.EARTH_616,
+            inUniverseYearStart = 2026,
+            chronologicalSortKey = 10.0,
+            narrativeMultiverseSortKey = 10.0,
+            placementSource = PlacementSource.CURATED,
+            placementReasoning = "Test"
+        )
+
+        val dpw = stub("movie:533535", "Deadpool & Wolverine", MediaType.MOVIE)
+        val bornAgain = stub("tv:202555:s1", "Daredevil: Born Again", MediaType.TV)
+        val ironMan = stub("movie:1726", "Iron Man", MediaType.MOVIE)
+        val spiderVerse = stub("movie:324857", "Spider-Man: Into the Spider-Verse", MediaType.MOVIE)
+        val doomsday = stub("movie:1003596", "Avengers: Doomsday", MediaType.MOVIE)
+
+        assertEquals("R", com.multiverse.continuity.core.model.ContentAdvisoryCatalog.ratingFor(dpw))
+        assertTrue(com.multiverse.continuity.core.model.ContentAdvisoryCatalog.isMatureRestricted(dpw))
+        assertEquals("TV-MA", com.multiverse.continuity.core.model.ContentAdvisoryCatalog.ratingFor(bornAgain))
+        assertTrue(com.multiverse.continuity.core.model.ContentAdvisoryCatalog.isMatureRestricted(bornAgain))
+        assertEquals("PG-13", com.multiverse.continuity.core.model.ContentAdvisoryCatalog.ratingFor(ironMan))
+        assertFalse(com.multiverse.continuity.core.model.ContentAdvisoryCatalog.isMatureRestricted(ironMan))
+        assertEquals("PG", com.multiverse.continuity.core.model.ContentAdvisoryCatalog.ratingFor(spiderVerse))
+        assertFalse(com.multiverse.continuity.core.model.ContentAdvisoryCatalog.isMatureRestricted(spiderVerse))
+
+        val comicPointer = com.multiverse.continuity.core.model.ContentAdvisoryCatalog.comicSourceInspiration(doomsday)
+        assertTrue(comicPointer.contains("Hickman"))
+    }
+
+    @Test
+    fun `WatchStateBackupManager encodes Co-Watch MCT1 codes, Watchlist MWL1 codes, Restore Diff, and Watch-Party Picker`() {
+        val sampleIds = setOf("movie:1726", "tv:84958:s1", "movie:1003596")
+        val pairingCode = com.multiverse.continuity.data.repository.WatchStateBackupManager
+            .encodeCoWatchPairingCode(sampleIds)
+        assertTrue(pairingCode.startsWith("MCT1:"))
+        val decodedIds = com.multiverse.continuity.data.repository.WatchStateBackupManager
+            .decodeCoWatchPairingCode(pairingCode)
+        assertEquals(sampleIds, decodedIds)
+
+        val customList = com.multiverse.continuity.data.local.entity.CustomWatchlistEntity(
+            listId = "list_1",
+            name = "Doomsday Weekend",
+            description = "Core incursion prep",
+            tmdbIds = listOf("tv:84958:s2", "movie:533535", "movie:1003596"),
+            createdAtEpochMs = 1700000000000L
+        )
+        val wlCode = com.multiverse.continuity.data.repository.WatchStateBackupManager
+            .encodeCustomWatchlistShareCode(customList)
+        assertTrue(wlCode.startsWith("MWL1:"))
+        val decodedWl = com.multiverse.continuity.data.repository.WatchStateBackupManager
+            .decodeCustomWatchlistShareCode(wlCode)
+        assertEquals("Doomsday Weekend", decodedWl.name)
+        assertEquals(listOf("tv:84958:s2", "movie:533535", "movie:1003596"), decodedWl.tmdbIds)
+
+        val existing = listOf(
+            UserWatchStateEntity(tmdbId = "movie:1726", isWatched = true, continuityNotes = "My theater memory"),
+            UserWatchStateEntity(tmdbId = "movie:24428", isWatched = true)
+        )
+        val incoming = listOf(
+            UserWatchStateEntity(tmdbId = "movie:1726", isWatched = true, personalRating = 5.0f),
+            UserWatchStateEntity(tmdbId = "movie:986056", isWatched = true, personalRating = 4.5f)
+        )
+        val diff = com.multiverse.continuity.data.repository.WatchStateBackupManager
+            .computeRestoreDiff("content://backup.json", existing, incoming)
+        assertEquals(1, diff.newlyWatchedAdditions)
+        assertEquals(2, diff.ratingChangesCount)
+        assertEquals(1, diff.preservedLocalNotesCount)
+        assertEquals(1, diff.wouldRemoveInMirrorCount)
+
+        fun item(id: String, type: MediaType, runtime: Int, eps: Int = 1) = TimelineEntryRelation(
+            catalog = MediaCatalogEntity(
+                tmdbId = id,
+                mediaType = type,
+                title = id,
+                posterUrl = null,
+                releaseDate = "2026-01-01",
+                productionStudio = "Marvel Studios",
+                earthId = EarthId.EARTH_616,
+                inUniverseYearStart = 2026,
+                chronologicalSortKey = 10.0,
+                narrativeMultiverseSortKey = 10.0,
+                placementSource = PlacementSource.CURATED,
+                placementReasoning = "Test",
+                runtimeMinutes = runtime,
+                totalEpisodes = eps
+            ),
+            watchState = null
+        )
+        val candidates = listOf(
+            item("tv:84958:s1", MediaType.TV, 290, eps = 6),
+            item("movie:617126", MediaType.MOVIE, 130, eps = 1)
+        )
+        val moviePick = com.multiverse.continuity.data.repository.WatchStateBackupManager.pickWatchPartyCandidate(
+            togetherQueue = candidates,
+            budget = com.multiverse.continuity.data.repository.WatchPartyTimeBudget.MOVIE_NIGHT
+        )
+        assertEquals("movie:617126", moviePick?.catalog?.tmdbId)
+    }
+
+    @Test
+    fun `Watcher 2_0 refreshers, mood recommender, natural prompt builder, and 25 Tiered Analytics Achievements work accurately`() {
+        fun rel(
+            id: String,
+            title: String,
+            sortKey: Double,
+            watched: Boolean,
+            watchedDate: String? = null,
+            rating: Float? = null,
+            runtime: Int = 130,
+            prereqs: List<String> = emptyList(),
+            reasoning: String = "Mystic Darkhold incursion",
+            tags: List<String> = emptyList()
+        ) = TimelineEntryRelation(
+            catalog = MediaCatalogEntity(
+                tmdbId = id,
+                mediaType = MediaType.MOVIE,
+                title = title,
+                posterUrl = null,
+                releaseDate = "2026-05-01",
+                productionStudio = "Marvel Studios",
+                earthId = EarthId.EARTH_616,
+                inUniverseYearStart = 2026,
+                chronologicalSortKey = sortKey,
+                narrativeMultiverseSortKey = sortKey,
+                placementSource = PlacementSource.CURATED,
+                placementReasoning = reasoning,
+                runtimeMinutes = runtime,
+                prerequisiteTmdbIds = prereqs
+            ),
+            watchState = if (watched) {
+                UserWatchStateEntity(
+                    tmdbId = id,
+                    isWatched = true,
+                    watchedDate = watchedDate,
+                    personalRating = rating,
+                    watchedWithTags = tags,
+                    ownedFormats = listOf("4K UHD")
+                )
+            } else {
+                null
+            }
+        )
+
+        val entries = listOf(
+            rel("movie:100402", "Captain America: The Winter Soldier", 10.0, watched = true, watchedDate = "2026-01-10", rating = 5.0f, tags = listOf("IMAX", "Spouse")),
+            rel("movie:271110", "Captain America: Civil War", 20.0, watched = true, watchedDate = "2026-12-15", rating = 4.5f, prereqs = listOf("movie:100402"), tags = listOf("IMAX")),
+            rel("movie:453395", "Doctor Strange in the Multiverse of Madness", 30.0, watched = false, runtime = 126, prereqs = listOf("movie:100402"), reasoning = "Wanda & the Darkhold Scarlet Witch")
+        )
+
+        val today = java.time.LocalDate.of(2026, 12, 25)
+        val refreshers = WatcherContinuityEngine.detectTimeGapRefreshers(entries, today = today, minGapDays = 180L)
+        assertEquals(1, refreshers.size)
+        assertEquals("movie:453395", refreshers.first().upcomingEntry.catalog.tmdbId)
+        assertTrue(refreshers.first().daysSinceWatched > 300L)
+
+        val mysticPicks = WatcherContinuityEngine.recommendByMoodAndRuntime(
+            mood = com.multiverse.continuity.domain.lore.WatcherMoodVibe.MYSTIC_SUPERNATURAL,
+            maxMinutesBudget = 150,
+            activeEntries = entries
+        )
+        assertEquals(1, mysticPicks.size)
+        assertEquals("movie:453395", mysticPicks.first().catalog.tmdbId)
+
+        val builtList = WatcherContinuityEngine.buildWatchlistFromNaturalPrompt("Every Darkhold appearance", entries)
+        assertTrue("movie:453395" in builtList.tmdbIds)
+        assertEquals(
+            "Guardian of the Multiverse",
+            WatcherContinuityEngine.computeQuizMasteryTitle(uniqueMasteredCount = 13, bestStreak = 8)
+        )
+
+        val forecast = com.multiverse.continuity.ui.stats.MultiverseAnalyticsCalculator
+            .computeVelocityForecast(entries, today = today)
+        assertEquals(1, forecast.blocksLast30Days)
+        assertEquals(126, forecast.remainingMinutes)
+
+        val creators = com.multiverse.continuity.ui.stats.MultiverseAnalyticsCalculator
+            .computeCreatorAffinity(entries)
+        assertTrue(creators.any { it.creatorName.contains("Russo") && it.watchedCount == 2 })
+
+        val tagLeaderboard = com.multiverse.continuity.ui.stats.MultiverseAnalyticsCalculator
+            .computeWatchTagLeaderboards(entries)
+        assertEquals("IMAX", tagLeaderboard.first().tag)
+        assertEquals(2, tagLeaderboard.first().sessionCount)
+
+        val achievements = com.multiverse.continuity.ui.stats.MultiverseAnalyticsCalculator
+            .computeTieredAchievements(entries)
+        assertEquals(25, achievements.size)
+        val physicalAch = achievements.first { it.id == "ach_physical" }
+        assertEquals(com.multiverse.continuity.ui.stats.MedalTier.BRONZE, physicalAch.tier)
+    }
 }
+

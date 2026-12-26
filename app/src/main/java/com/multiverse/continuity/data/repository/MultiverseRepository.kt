@@ -36,6 +36,7 @@ class MultiverseRepository(
     private val userWatchStateDao: UserWatchStateDao,
     private val customWatchlistDao: com.multiverse.continuity.data.local.dao.CustomWatchlistDao,
     private val episodeDetailDao: com.multiverse.continuity.data.local.dao.EpisodeDetailDao? = null,
+    private val vaultAndLoreDao: com.multiverse.continuity.data.local.dao.VaultAndLoreDao? = null,
     private val seedCatalogLoader: SeedCatalogLoader,
     private val settingsDataStore: AppSettingsDataStore,
     private val tmdbApiService: TmdbApiService,
@@ -51,12 +52,29 @@ class MultiverseRepository(
     val customWatchlistsFlow: Flow<List<com.multiverse.continuity.data.local.entity.CustomWatchlistEntity>> =
         customWatchlistDao.observeAllCustomWatchlists()
 
+    val savedWatcherThreadsFlow: Flow<List<com.multiverse.continuity.data.local.entity.SavedWatcherThreadEntity>> =
+        vaultAndLoreDao?.observeSavedWatcherThreads() ?: kotlinx.coroutines.flow.flowOf(emptyList())
+
+    val syncChangelogFlow: Flow<List<com.multiverse.continuity.data.local.entity.SyncChangelogEntity>> =
+        vaultAndLoreDao?.observeSyncChangelog() ?: kotlinx.coroutines.flow.flowOf(emptyList())
+
+    val viewerProfilesFlow: Flow<List<com.multiverse.continuity.data.local.entity.ViewerProfileEntity>> =
+        vaultAndLoreDao?.observeViewerProfiles() ?: kotlinx.coroutines.flow.flowOf(emptyList())
+
     suspend fun saveCustomWatchlist(watchlist: com.multiverse.continuity.data.local.entity.CustomWatchlistEntity) {
         customWatchlistDao.upsertWatchlist(watchlist)
     }
 
     suspend fun deleteCustomWatchlist(listId: String) {
         customWatchlistDao.deleteWatchlist(listId)
+    }
+
+    suspend fun saveWatcherThread(thread: com.multiverse.continuity.data.local.entity.SavedWatcherThreadEntity) {
+        vaultAndLoreDao?.upsertWatcherThread(thread)
+    }
+
+    suspend fun deleteWatcherThread(threadId: String) {
+        vaultAndLoreDao?.deleteWatcherThread(threadId)
     }
 
     suspend fun loadEpisodesForCatalogBlock(
@@ -87,16 +105,22 @@ class MultiverseRepository(
             if (tmdbSeason != null && tmdbSeason.episodes.isNotEmpty()) {
                 val perEpDefaultRuntime = (entry.runtimeMinutes / entry.totalEpisodes.coerceAtLeast(1)).coerceAtLeast(20)
                 val entities = tmdbSeason.episodes.map { dto ->
+                    val offlineMeta = OfflineEpisodeCatalog.resolveEpisode(
+                        seriesId = seriesId,
+                        seasonNum = seasonNum,
+                        epNum = dto.episodeNumber,
+                        landmarkFallback = landmarkEpisodeTitle(seriesId, seasonNum, dto.episodeNumber)
+                    )
                     com.multiverse.continuity.data.local.entity.EpisodeDetailEntity(
                         episodeKey = "tv:$seriesId:s$seasonNum:e${dto.episodeNumber}",
                         seriesTmdbId = seriesId,
                         seasonNumber = seasonNum,
                         episodeNumber = dto.episodeNumber,
-                        title = dto.name.ifBlank {
-                            landmarkEpisodeTitle(seriesId, seasonNum, dto.episodeNumber) ?: "Episode ${dto.episodeNumber}"
-                        },
+                        title = dto.name.ifBlank { offlineMeta.title },
                         airDate = dto.airDate,
-                        runtimeMinutes = dto.runtime?.takeIf { it > 0 } ?: perEpDefaultRuntime,
+                        runtimeMinutes = dto.runtime?.takeIf { it > 0 }
+                            ?: offlineMeta.runtimeMinutes
+                            ?: perEpDefaultRuntime,
                         overview = dto.overview
                     )
                 }
@@ -109,16 +133,24 @@ class MultiverseRepository(
         val fallbackRuntime = (entry.runtimeMinutes / entry.totalEpisodes.coerceAtLeast(1)).coerceAtLeast(20)
 
         bounds.map { epNum ->
-            cachedByNum[epNum] ?: com.multiverse.continuity.data.local.entity.EpisodeDetailEntity(
-                episodeKey = "tv:$seriesId:s$seasonNum:e$epNum",
-                seriesTmdbId = seriesId,
-                seasonNumber = seasonNum,
-                episodeNumber = epNum,
-                title = landmarkEpisodeTitle(seriesId, seasonNum, epNum) ?: "Episode $epNum",
-                airDate = entry.releaseDate,
-                runtimeMinutes = fallbackRuntime,
-                overview = ""
-            )
+            cachedByNum[epNum] ?: run {
+                val offlineMeta = OfflineEpisodeCatalog.resolveEpisode(
+                    seriesId = seriesId,
+                    seasonNum = seasonNum,
+                    epNum = epNum,
+                    landmarkFallback = landmarkEpisodeTitle(seriesId, seasonNum, epNum)
+                )
+                com.multiverse.continuity.data.local.entity.EpisodeDetailEntity(
+                    episodeKey = "tv:$seriesId:s$seasonNum:e$epNum",
+                    seriesTmdbId = seriesId,
+                    seasonNumber = seasonNum,
+                    episodeNumber = epNum,
+                    title = offlineMeta.title,
+                    airDate = entry.releaseDate,
+                    runtimeMinutes = offlineMeta.runtimeMinutes ?: fallbackRuntime,
+                    overview = ""
+                )
+            }
         }
     }
 
@@ -611,6 +643,82 @@ class MultiverseRepository(
         onHomeWidgetRefreshRequested()
     }
 
+    /**
+     * Captures pre-mutation snapshots for the target [tmdbIds], marks them watched (or unwatched),
+     * and returns the pre-mutation map so a 1-tap Undo Snackbar can restore exact prior state.
+     */
+    suspend fun batchMarkWatched(
+        tmdbIds: List<String>,
+        watched: Boolean = true
+    ): Map<String, UserWatchStateEntity?> = withContext(Dispatchers.IO) {
+        if (tmdbIds.isEmpty()) return@withContext emptyMap()
+        val today = LocalDate.now().toString()
+        val priorMap = linkedMapOf<String, UserWatchStateEntity?>()
+        val updates = mutableListOf<UserWatchStateEntity>()
+
+        for (id in tmdbIds.distinct()) {
+            val prev = userWatchStateDao.getById(id)
+            priorMap[id] = prev
+            val catalog = mediaCatalogDao.getById(id)
+            val totalEps = (catalog?.totalEpisodes ?: 1).coerceAtLeast(1)
+            val allEpNums = if (watched && catalog?.mediaType == MediaType.TV) {
+                parseEpisodeBounds(catalog).toList()
+            } else {
+                emptyList()
+            }
+            updates += (prev ?: UserWatchStateEntity(tmdbId = id)).copy(
+                isWatched = watched,
+                watchedDate = if (watched) (prev?.watchedDate ?: today) else prev?.watchedDate,
+                watchedEpisodesCount = if (watched) totalEps else 0,
+                checkedEpisodeNumbers = if (watched) allEpNums else emptyList()
+            )
+        }
+        userWatchStateDao.upsertAllWatchStates(updates)
+        onHomeWidgetRefreshRequested()
+        priorMap
+    }
+
+    suspend fun restoreWatchStateSnapshots(priorStates: Map<String, UserWatchStateEntity?>) =
+        withContext(Dispatchers.IO) {
+            val toUpsert = mutableListOf<UserWatchStateEntity>()
+            for ((tmdbId, prev) in priorStates) {
+                if (prev == null) {
+                    userWatchStateDao.deleteById(tmdbId)
+                } else {
+                    toUpsert += prev
+                }
+            }
+            if (toUpsert.isNotEmpty()) {
+                userWatchStateDao.upsertAllWatchStates(toUpsert)
+            }
+            onHomeWidgetRefreshRequested()
+        }
+
+    suspend fun insertCustomUserEntry(customEntry: MediaCatalogEntity) = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val pinnedCustom = customEntry.copy(
+            placementSource = PlacementSource.USER_PINNED,
+            isPlacementConfirmed = true,
+            isCustomUserEntry = true,
+            lastUpdatedEpochMs = now
+        )
+        mediaCatalogDao.upsertCatalogPreservingPins(
+            items = listOf(pinnedCustom),
+            overwriteExistingPlacement = true,
+            updatePrerequisites = true
+        )
+        vaultAndLoreDao?.insertSyncChangelog(
+            com.multiverse.continuity.data.local.entity.SyncChangelogEntity(
+                timestampEpochMs = now,
+                changeType = "CUSTOM_ENTRY",
+                tmdbId = pinnedCustom.tmdbId,
+                title = pinnedCustom.title,
+                detailMessage = "Added custom ${pinnedCustom.earthId.canonicalName} entry (${pinnedCustom.inUniverseYearStart})."
+            )
+        )
+        onHomeWidgetRefreshRequested()
+    }
+
     suspend fun confirmAutoPlacement(tmdbId: String) {
         mediaCatalogDao.confirmAutoPlacement(
             tmdbId = tmdbId,
@@ -694,6 +802,18 @@ class MultiverseRepository(
             detail.title != existing.title ||
             freshRuntime != existing.runtimeMinutes
 
+        if (!freshRelease.isNullOrBlank() && freshRelease != existing.releaseDate) {
+            vaultAndLoreDao?.insertSyncChangelog(
+                com.multiverse.continuity.data.local.entity.SyncChangelogEntity(
+                    timestampEpochMs = now,
+                    changeType = "RELEASE_SHIFT",
+                    tmdbId = existing.tmdbId,
+                    title = detail.title.ifBlank { existing.title },
+                    detailMessage = "Release date shifted from ${existing.releaseDate ?: "TBA"} to $freshRelease."
+                )
+            )
+        }
+
         mediaCatalogDao.updateDescriptiveMetadataOnly(
             tmdbId = existing.tmdbId,
             title = detail.title.ifBlank { existing.title },
@@ -748,6 +868,18 @@ class MultiverseRepository(
         val changed = freshPoster != existing.posterUrl ||
             freshAirDate != existing.releaseDate ||
             freshEpisodes != existing.totalEpisodes
+
+        if (!isSplitSeasonBlock && !freshAirDate.isNullOrBlank() && freshAirDate != existing.releaseDate) {
+            vaultAndLoreDao?.insertSyncChangelog(
+                com.multiverse.continuity.data.local.entity.SyncChangelogEntity(
+                    timestampEpochMs = now,
+                    changeType = "RELEASE_SHIFT",
+                    tmdbId = existing.tmdbId,
+                    title = existing.title,
+                    detailMessage = "Premiere date shifted from ${existing.releaseDate ?: "TBA"} to $freshAirDate."
+                )
+            )
+        }
 
         mediaCatalogDao.updateDescriptiveMetadataOnly(
             tmdbId = existing.tmdbId,

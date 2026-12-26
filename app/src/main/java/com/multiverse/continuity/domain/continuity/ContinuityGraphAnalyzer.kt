@@ -6,6 +6,13 @@ import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlin.math.ceil
 
+enum class CausalEdgeType(val badgeLabel: String) {
+    CROSS_EARTH_INCURSION("Cross-Earth Incursion"),
+    RELIC_OR_STONE("Relic / Infinity Stone"),
+    POST_CREDITS_HOOK("Post-Credits Lead-In"),
+    CHARACTER_CARRYOVER("Character & Arc Carryover")
+}
+
 data class PrepPlanResult(
     val targetEntry: TimelineEntryRelation,
     val orderedPrerequisites: List<TimelineEntryRelation>,
@@ -23,10 +30,12 @@ data class GraphEdge(
     val fromTmdbId: String,
     val toTmdbId: String,
     val fromEarth: EarthId,
-    val toEarth: EarthId
+    val toEarth: EarthId,
+    val edgeType: CausalEdgeType = CausalEdgeType.CHARACTER_CARRYOVER,
+    val reasonLabel: String = ""
 ) {
     val isCrossEarthIncursion: Boolean
-        get() = fromEarth != toEarth
+        get() = fromEarth != toEarth || edgeType == CausalEdgeType.CROSS_EARTH_INCURSION
 }
 
 object ContinuityGraphAnalyzer {
@@ -42,6 +51,115 @@ object ContinuityGraphAnalyzer {
         "tv:62285:s1",   // The Defenders
         "movie:299534"   // Avengers: Endgame
     )
+
+    private val RELIC_KEYWORDS = listOf(
+        "tesseract", "aether", "orb", "scepter", "mind stone", "time stone", "soul stone",
+        "infinity", "darkhold", "ten rings", "bangle", "quantum", "tempad", "adamantium"
+    )
+
+    /**
+     * Classifies why [parent] feeds into [child] for Wave 3 #2 Typed Causal Edge Labels.
+     */
+    fun classifyEdgeReason(
+        parent: TimelineEntryRelation,
+        child: TimelineEntryRelation
+    ): Pair<CausalEdgeType, String> {
+        if (parent.catalog.earthId != child.catalog.earthId) {
+            return CausalEdgeType.CROSS_EARTH_INCURSION to
+                "${parent.catalog.earthId.canonicalName} crosses into ${child.catalog.earthId.canonicalName}"
+        }
+        val combinedNotes = (
+            parent.catalog.postCreditsHint + " " +
+                child.catalog.placementReasoning + " " +
+                parent.catalog.crossoverHandoffNote
+            ).lowercase()
+
+        if (RELIC_KEYWORDS.any { combinedNotes.contains(it) }) {
+            return CausalEdgeType.RELIC_OR_STONE to
+                "Shared Multiverse Relic / Cosmic Artifact thread (${parent.catalog.title} → ${child.catalog.title})"
+        }
+        if (parent.catalog.postCreditsHint.isNotBlank() &&
+            parent.catalog.postCreditsHint.contains(child.catalog.title.substringBefore(":"), ignoreCase = true)
+        ) {
+            return CausalEdgeType.POST_CREDITS_HOOK to
+                "Direct post-credits stinger lead-in from ${parent.catalog.title}"
+        }
+        return CausalEdgeType.CHARACTER_CARRYOVER to
+            "Direct character & continuity arc carryover into ${child.catalog.title}"
+    }
+
+    /**
+     * Wave 3 #3: True when an unwatched project has explicit prerequisites and 100% of them are watched.
+     */
+    fun isUnlockedAndReadyNext(
+        entry: TimelineEntryRelation,
+        watchedIds: Set<String>
+    ): Boolean {
+        if (entry.isWatched) return false
+        val prereqs = entry.catalog.prerequisiteTmdbIds
+        return prereqs.isNotEmpty() && prereqs.all { it in watchedIds }
+    }
+
+    /**
+     * Wave 3 #1: Shortest Continuity Path A-to-B Finder using BFS over causal prerequisite edges.
+     * Searches forward directed path `startTmdbId -> ... -> targetTmdbId` first; if [startTmdbId]
+     * is downstream of [targetTmdbId], checks reverse directed path and returns it ordered chronologically.
+     */
+    fun findShortestContinuityPath(
+        startTmdbId: String,
+        targetTmdbId: String,
+        entries: List<TimelineEntryRelation>
+    ): List<String> {
+        if (startTmdbId.isBlank() || targetTmdbId.isBlank()) return emptyList()
+        if (startTmdbId == targetTmdbId) return listOf(startTmdbId)
+
+        val validIds = entries.map { it.catalog.tmdbId }.toSet()
+        if (startTmdbId !in validIds || targetTmdbId !in validIds) return emptyList()
+
+        val forwardAdj = mutableMapOf<String, MutableList<String>>()
+        for (entry in entries) {
+            val childId = entry.catalog.tmdbId
+            for (parentId in entry.catalog.prerequisiteTmdbIds) {
+                if (parentId in validIds) {
+                    forwardAdj.getOrPut(parentId) { mutableListOf() }.add(childId)
+                }
+            }
+        }
+
+        fun bfsDirected(from: String, to: String): List<String> {
+            val parentTrack = mutableMapOf<String, String?>()
+            val queue = ArrayDeque<String>()
+            parentTrack[from] = null
+            queue.add(from)
+            while (queue.isNotEmpty()) {
+                val curr = queue.removeFirst()
+                if (curr == to) {
+                    val path = mutableListOf<String>()
+                    var cursor: String? = to
+                    while (cursor != null) {
+                        path.add(cursor)
+                        cursor = parentTrack[cursor]
+                    }
+                    return path.asReversed()
+                }
+                for (next in forwardAdj[curr].orEmpty()) {
+                    if (next !in parentTrack) {
+                        parentTrack[next] = curr
+                        queue.add(next)
+                    }
+                }
+            }
+            return emptyList()
+        }
+
+        val forwardPath = bfsDirected(startTmdbId, targetTmdbId)
+        if (forwardPath.isNotEmpty()) return forwardPath
+
+        val reversePath = bfsDirected(targetTmdbId, startTmdbId)
+        if (reversePath.isNotEmpty()) return reversePath
+
+        return emptyList()
+    }
 
     /**
      * Computes either direct prerequisites (`includeTransitiveChain = false`) or the full
@@ -126,12 +244,15 @@ object ContinuityGraphAnalyzer {
         for (entry in entries) {
             for (prereqId in entry.catalog.prerequisiteTmdbIds) {
                 val parent = byId[prereqId] ?: continue
+                val (type, reason) = classifyEdgeReason(parent, entry)
                 edges.add(
                     GraphEdge(
                         fromTmdbId = parent.catalog.tmdbId,
                         toTmdbId = entry.catalog.tmdbId,
                         fromEarth = parent.catalog.earthId,
-                        toEarth = entry.catalog.earthId
+                        toEarth = entry.catalog.earthId,
+                        edgeType = type,
+                        reasonLabel = reason
                     )
                 )
             }

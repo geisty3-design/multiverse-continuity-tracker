@@ -66,5 +66,9 @@ data class MediaCatalogEntity(
     @ColumnInfo(defaultValue = "''")
     val episodeRangeLabel: String = "",
     @ColumnInfo(defaultValue = "''")
-    val crossoverHandoffNote: String = ""
+    val crossoverHandoffNote: String = "",
+    @ColumnInfo(defaultValue = "''")
+    val contentRating: String = "",
+    @ColumnInfo(defaultValue = "0")
+    val isCustomUserEntry: Boolean = false
 )
