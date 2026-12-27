@@ -988,5 +988,79 @@ class LoreAndPosterTest {
         val physicalAch = achievements.first { it.id == "ach_physical" }
         assertEquals(com.multiverse.continuity.ui.stats.MedalTier.BRONZE, physicalAch.tier)
     }
+
+    @Test
+    fun `Wave 5 dark-theater haptic waveforms, chronometer trailer math, and viewing streak days validate accurately`() {
+        // 0 stingers -> double micro-tap (4 elements: 0, 65, 95, 65)
+        val zeroTimings = com.multiverse.continuity.wear.WearSyncBridge.computeStingerHapticTimings(0)
+        assertEquals(4, zeroTimings.size)
+        assertEquals(65L, zeroTimings[1])
+        assertEquals(65L, zeroTimings[3])
+
+        // 2 stingers (Mid + End) -> 2 distinct 280ms pulses separated by 240ms pause
+        val twoTimings = com.multiverse.continuity.wear.WearSyncBridge.computeStingerHapticTimings(2)
+        assertEquals(4, twoTimings.size)
+        assertEquals(280L, twoTimings[1])
+        assertEquals(240L, twoTimings[2])
+        assertEquals(280L, twoTimings[3])
+
+        // 3 stingers -> 3 distinct 280ms pulses
+        val threeTimings = com.multiverse.continuity.wear.WearSyncBridge.computeStingerHapticTimings(3)
+        assertEquals(6, threeTimings.size)
+        assertEquals(3, threeTimings.count { it == 280L })
+
+        // TheaterStingerSession duration & lock-screen guidance with +18m trailers
+        val startMs = 1_750_000_000_000L
+        val totalMin = 150 + 18
+        val session = com.multiverse.continuity.wear.TheaterStingerSession(
+            tmdbId = "movie:1003596",
+            title = "Avengers: Doomsday",
+            startedAtEpochMs = startMs,
+            endAtEpochMs = startMs + totalMin * 60_000L,
+            postCreditsCount = 2,
+            trailerOffsetMinutes = 18
+        )
+        assertEquals(168, session.totalDurationMinutes())
+        assertEquals(45, session.elapsedMinutes(startMs + 45 * 60_000L))
+        assertEquals(123, session.remainingMinutes(startMs + 45 * 60_000L))
+        assertTrue(session.compactLockScreenGuidance.contains("Mid + End Stingers"))
+
+        // Consecutive viewing streak across watchedDate & rewatchHistoryDates
+        fun streakEntry(id: String, watchedDate: String?, rewatches: List<String> = emptyList()) =
+            TimelineEntryRelation(
+                catalog = MediaCatalogEntity(
+                    tmdbId = id,
+                    mediaType = MediaType.MOVIE,
+                    title = id,
+                    posterUrl = null,
+                    releaseDate = "2026-05-01",
+                    productionStudio = "Marvel Studios",
+                    earthId = EarthId.EARTH_616,
+                    inUniverseYearStart = 2026,
+                    chronologicalSortKey = 10.0,
+                    narrativeMultiverseSortKey = 10.0,
+                    placementSource = PlacementSource.CURATED,
+                    placementReasoning = "Test"
+                ),
+                watchState = UserWatchStateEntity(
+                    tmdbId = id,
+                    isWatched = true,
+                    watchedDate = watchedDate,
+                    rewatchHistoryDates = rewatches
+                )
+            )
+
+        val streakEntries = listOf(
+            streakEntry("movie:1", "2026-12-24"),
+            streakEntry("movie:2", "2026-12-20", rewatches = listOf("2026-12-25")),
+            streakEntry("movie:3", "2026-12-26")
+        )
+        val streak = com.multiverse.continuity.wear.WearSyncBridge.computeViewingStreakDays(
+            activeEntries = streakEntries,
+            today = java.time.LocalDate.of(2026, 12, 26)
+        )
+        assertEquals(3, streak)
+    }
 }
+
 

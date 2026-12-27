@@ -31,7 +31,7 @@ import kotlin.math.roundToInt
 
 class MultiverseWatchTileService : TileService() {
 
-    private val resourcesVersion = "multiverse_tile_v400"
+    private val resourcesVersion = "multiverse_tile_v640"
 
     override fun onTileRequest(requestParams: RequestBuilders.TileRequest): ListenableFuture<Tile> {
         WatchStateStore.ensureLoaded(applicationContext)
@@ -40,7 +40,7 @@ class MultiverseWatchTileService : TileService() {
 
         val tile = Tile.Builder()
             .setResourcesVersion(resourcesVersion)
-            .setFreshnessIntervalMillis(120_000L)
+            .setFreshnessIntervalMillis(60_000L)
             .setTileTimeline(
                 Timeline.Builder()
                     .addTimelineEntry(
@@ -94,15 +94,17 @@ class MultiverseWatchTileService : TileService() {
         val theaterCard = 0xFF3A1A08.toInt()
         val pillSlate = 0xFF2B2834.toInt()
         val white = 0xFFF5F2F7.toInt()
-        val muted = 0xFFCAC4CF.toInt()
 
         val pct = snap.progressPercent.roundToInt().coerceIn(0, 100)
         val inTheater = snap.hasActiveTheaterSession
 
-        val topPillText = if (inTheater) {
-            "IN-THEATER • ${snap.theaterFinishClock}"
-        } else {
-            "MULTIVERSE • $pct%"
+        val topPillText = when {
+            inTheater -> {
+                val remMin = (((snap.theaterEndMs - System.currentTimeMillis()).coerceAtLeast(0L)) / 60_000L).toInt()
+                if (remMin > 0) "IN-THEATER • ${remMin}m LEFT" else "CREDITS • ${snap.theaterFinishClock}"
+            }
+            snap.streakDays > 0 -> "[${snap.profileBadge}] $pct% • 🔥${snap.streakDays}d"
+            else -> "[${snap.profileBadge}] MULTIVERSE • $pct%"
         }
 
         val centerHeadline = if (inTheater) {
@@ -123,10 +125,20 @@ class MultiverseWatchTileService : TileService() {
         }
 
         val primaryBtnText = when {
+            inTheater -> "+5m"
             snap.canAdvanceEpisode -> "+1 Ep"
             snap.upNextId.isNotBlank() -> "✓ Watched"
             else -> "Sync"
         }
+
+        val primaryAction = when {
+            inTheater -> "theater_extend"
+            snap.upNextId.isNotBlank() -> "advance"
+            else -> "sync"
+        }
+
+        val secondaryBtnText = if (inTheater) "✓ Done" else "App"
+        val secondaryAction = if (inTheater) "theater_complete" else ""
 
         return Box.Builder()
             .setModifiers(
@@ -247,10 +259,7 @@ class MultiverseWatchTileService : TileService() {
                                     .setModifiers(
                                         Modifiers.Builder()
                                             .setClickable(
-                                                launchAppClickable(
-                                                    "tile_advance",
-                                                    if (snap.upNextId.isNotBlank()) "advance" else "sync"
-                                                )
+                                                launchAppClickable("tile_advance", primaryAction)
                                             )
                                             .setBackground(
                                                 Background.Builder()
@@ -287,7 +296,7 @@ class MultiverseWatchTileService : TileService() {
                                 Box.Builder()
                                     .setModifiers(
                                         Modifiers.Builder()
-                                            .setClickable(launchAppClickable("tile_open"))
+                                            .setClickable(launchAppClickable("tile_open", secondaryAction))
                                             .setBackground(
                                                 Background.Builder()
                                                     .setColor(argb(gold))
@@ -306,7 +315,7 @@ class MultiverseWatchTileService : TileService() {
                                     )
                                     .addContent(
                                         Text.Builder()
-                                            .setText("App")
+                                            .setText(secondaryBtnText)
                                             .setFontStyle(
                                                 FontStyle.Builder()
                                                     .setSize(sp(11f))

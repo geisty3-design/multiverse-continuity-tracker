@@ -85,6 +85,11 @@
             </intent-filter>
         </service>
 
+        <!-- Handles +5m Trailers, Done & Log, and Stop actions directly from the silent lock-screen Theater pill -->
+        <receiver
+            android:name=".wear.TheaterNotificationActionReceiver"
+            android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

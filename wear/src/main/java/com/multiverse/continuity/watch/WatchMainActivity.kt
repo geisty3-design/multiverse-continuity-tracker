@@ -9,6 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -112,13 +114,25 @@ private fun WatchCompanionApp(
 ) {
     val context = LocalContext.current
     val snapshot by WatchStateStore.snapshot.collectAsStateWithLifecycle()
+    val hapticEnabled by WatchStateStore.hapticEnabled.collectAsStateWithLifecycle()
+    val pendingRateTarget by WatchStateStore.pendingRateTarget.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
     var statusBanner by remember { mutableStateOf<String?>(null) }
     var isBusy by remember { mutableStateOf(false) }
     var isUpdatingApk by remember { mutableStateOf(false) }
     var availableWatchRelease by remember { mutableStateOf<WatchReleaseCheck?>(null) }
-    var pendingRateTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var stingersVerifiedToggle by remember(pendingRateTarget?.tmdbId) {
+        mutableStateOf((pendingRateTarget?.stingerCount ?: 0) > 0)
+    }
+    var nowTickMs by remember { mutableStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(snapshot.hasActiveTheaterSession) {
+        while (snapshot.hasActiveTheaterSession) {
+            nowTickMs = System.currentTimeMillis()
+            delay(15_000L)
+        }
+    }
 
     LaunchedEffect(Unit) {
         WatchStateStore.requestPhoneSync(context)
@@ -127,17 +141,31 @@ private fun WatchCompanionApp(
 
     LaunchedEffect(quickTileAction) {
         if (!quickTileAction.isNullOrBlank()) {
-            when (quickTileAction) {
-                "advance" -> {
-                    val finishedBlock = !snapshot.canAdvanceEpisode && snapshot.upNextId.isNotBlank()
-                    val finishedTarget = snapshot.upNextId to snapshot.upNextTitle
+            when {
+                quickTileAction == "advance" -> {
                     val delivered = WatchStateStore.advanceUpNextAndNotifyPhone(context)
-                    if (finishedBlock) pendingRateTarget = finishedTarget
                     statusBanner = if (delivered) "Tile: Synced to Phone" else "Tile: Saved locally"
                 }
-                "sync" -> {
+                quickTileAction == "sync" -> {
                     val ok = WatchStateStore.requestPhoneSync(context)
                     statusBanner = if (ok) "Tile: Sync requested" else "Phone offline"
+                }
+                quickTileAction == "theater_extend" -> {
+                    val ok = WatchStateStore.sendTheaterControlToPhone(context, "extend_5m")
+                    statusBanner = if (ok) "+5m Trailer Buffer Added" else "+5m Saved on Wrist"
+                }
+                quickTileAction == "theater_complete" -> {
+                    val ok = WatchStateStore.sendTheaterControlToPhone(
+                        context = context,
+                        action = "complete",
+                        tmdbId = snapshot.theaterId
+                    )
+                    statusBanner = if (ok) "Logged & Theater Mode Closed" else "Phone offline"
+                }
+                quickTileAction.startsWith("open_prep:") -> {
+                    val tmdbId = quickTileAction.removePrefix("open_prep:")
+                    val ok = WatchStateStore.sendOpenPrepOnPhone(context, tmdbId)
+                    statusBanner = if (ok) "Opened Prep Checklist on Phone" else "Phone offline"
                 }
             }
             onConsumeTileAction()
@@ -165,7 +193,7 @@ private fun WatchCompanionApp(
                 style = stroke
             )
             drawArc(
-                color = Color(0xFFE23636),
+                color = if (snapshot.hasActiveTheaterSession) Color(0xFFFFB951) else Color(0xFFE23636),
                 startAngle = -90f,
                 sweepAngle = sweepAngle,
                 useCenter = false,
@@ -180,12 +208,18 @@ private fun WatchCompanionApp(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item {
+                val profileHeader = buildString {
+                    append("[${snapshot.profileBadge}] MULTIVERSE")
+                    if (snapshot.streakDays > 0) append(" • 🔥${snapshot.streakDays}D")
+                }
                 Text(
-                    text = "MULTIVERSE",
+                    text = profileHeader,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 1.4.sp,
-                    color = MaterialTheme.colorScheme.secondary
+                    letterSpacing = 1.1.sp,
+                    color = MaterialTheme.colorScheme.secondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = "${snapshot.progressPercent.roundToInt()}% • ${snapshot.watchedCount}/${snapshot.totalCount}",
@@ -235,7 +269,7 @@ private fun WatchCompanionApp(
                 }
             }
 
-            // Active In-Theater Stinger Alert Card (synced live from phone WatchLogBottomSheet)
+            // Wave 5 #1: Active In-Theater Dark-Auditorium Wrist Stinger Companion Card
             if (snapshot.hasActiveTheaterSession) {
                 item {
                     Surface(
@@ -246,14 +280,21 @@ private fun WatchCompanionApp(
                         Column(
                             modifier = Modifier.padding(10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            val remMin = (((snapshot.theaterEndMs - System.currentTimeMillis()).coerceAtLeast(0L)) / 60_000L).toInt()
+                            val remMin = (((snapshot.theaterEndMs - nowTickMs).coerceAtLeast(0L)) / 60_000L).toInt()
+                            val offsetLabel = if (snapshot.theaterTrailerOffsetMin > 0) {
+                                " (+${snapshot.theaterTrailerOffsetMin}m trl)"
+                            } else {
+                                ""
+                            }
                             Text(
-                                text = "IN-THEATER • ~${snapshot.theaterFinishClock}",
+                                text = "IN-THEATER • ~${snapshot.theaterFinishClock}$offsetLabel",
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.secondary
+                                color = MaterialTheme.colorScheme.secondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = snapshot.theaterTitle,
@@ -265,8 +306,10 @@ private fun WatchCompanionApp(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = if (remMin > 0) {
-                                    "${remMin}m left • ${snapshot.theaterStingerGuidance} • Wrist Haptic ON"
+                                text = if (remMin > 2) {
+                                    "${remMin}m left • ${snapshot.theaterStingerGuidance}"
+                                } else if (remMin in 1..2) {
+                                    "Credits in ~${remMin}m • ${snapshot.theaterStingerGuidance}"
                                 } else {
                                     "Credits Rolling • ${snapshot.theaterStingerGuidance}"
                                 },
@@ -275,13 +318,79 @@ private fun WatchCompanionApp(
                                 color = Color(0xFFFFDEA8),
                                 textAlign = TextAlign.Center
                             )
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Button(
+                                    onClick = {
+                                        scope.launch {
+                                            val ok = WatchStateStore.sendTheaterControlToPhone(context, "extend_5m")
+                                            statusBanner = if (ok) "+5m Trailers Synced" else "+5m Applied Locally"
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF5A2B11)),
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 3.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("+5m", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFFDEA8))
+                                }
+                                Button(
+                                    onClick = {
+                                        scope.launch {
+                                            val ok = WatchStateStore.sendTheaterControlToPhone(
+                                                context = context,
+                                                action = "complete",
+                                                tmdbId = snapshot.theaterId
+                                            )
+                                            statusBanner = if (ok) "Movie Logged!" else "Saved on Wrist"
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE23636)),
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 3.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("✓ Done", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                }
+                            }
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        WatchStateStore.setTheaterHapticEnabled(context, !hapticEnabled)
+                                        statusBanner = if (!hapticEnabled) "2m Credits Haptic Armed" else "Wrist Haptic Muted"
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 3.dp, vertical = 2.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        text = if (hapticEnabled) "Haptic ON" else "Muted",
+                                        fontSize = 8.5.sp,
+                                        color = if (hapticEnabled) Color(0xFF7AD0FF) else Color(0xFFCAC4CF)
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        WatchStateStore.triggerTestStingerHaptic(context, snapshot.theaterStingers)
+                                        statusBanner = "Pulsed ${snapshot.theaterStingers}x for Stingers"
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 3.dp, vertical = 2.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Test Pulse", fontSize = 8.5.sp, color = Color(0xFFFFDEA8))
+                                }
+                            }
                         }
                     }
                 }
             }
 
-            // Wave 5 #3: Post-Watch 1-Tap Wrist Star Rating Prompt (3.5★–5.0★)
-            pendingRateTarget?.let { (ratedId, ratedTitle) ->
+            // Wave 5 #3: Post-Watch 1-Tap Wrist Star Rating + Stinger Verification + Undo Prompt
+            pendingRateTarget?.let { target ->
                 item {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
@@ -294,39 +403,99 @@ private fun WatchCompanionApp(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = "QUICK RATE • $ratedTitle",
+                                text = "QUICK RATE • ${target.title}",
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.secondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+
+                            if (target.stingerCount > 0) {
+                                Surface(
+                                    shape = RoundedCornerShape(99.dp),
+                                    color = if (stingersVerifiedToggle) Color(0xFF28483E) else Color(0xFF2A3142),
+                                    modifier = Modifier.clickable { stingersVerifiedToggle = !stingersVerifiedToggle }
+                                ) {
+                                    Text(
+                                        text = if (stingersVerifiedToggle) {
+                                            "✓ Saw ${target.stingerCount} Stinger${if (target.stingerCount == 1) "" else "s"}"
+                                        } else {
+                                            "○ Mark ${target.stingerCount} Stinger${if (target.stingerCount == 1) "" else "s"} Seen"
+                                        },
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (stingersVerifiedToggle) Color(0xFF5EEAD4) else Color(0xFFCAC4CF),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+
+                            listOf(
+                                listOf(3.0f, 3.5f, 4.0f),
+                                listOf(4.5f, 5.0f, 2.5f)
+                            ).forEach { rowStars ->
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    rowStars.forEach { stars ->
+                                        Button(
+                                            onClick = {
+                                                val verifyStingers = target.stingerCount > 0 && stingersVerifiedToggle
+                                                scope.launch {
+                                                    val ok = WatchStateStore.sendQuickRatingToPhone(
+                                                        context = context,
+                                                        tmdbId = target.tmdbId,
+                                                        ratingFiveStar = stars,
+                                                        stingersVerified = verifyStingers
+                                                    )
+                                                    statusBanner = if (ok) {
+                                                        "Rated ${"%.1f".format(stars)}★!"
+                                                    } else {
+                                                        "Phone offline"
+                                                    }
+                                                }
+                                            },
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = if (stars >= 4.5f) Color(0xFF394A73) else Color(0xFF2A3550)
+                                            ),
+                                            contentPadding = PaddingValues(horizontal = 2.dp, vertical = 3.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text(
+                                                text = "${"%.1f".format(stars)}★",
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFFFFDEA8)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                listOf(3.5f, 4.0f, 4.5f, 5.0f).forEach { stars ->
-                                    Button(
-                                        onClick = {
-                                            pendingRateTarget = null
-                                            scope.launch {
-                                                val ok = WatchStateStore.sendQuickRatingToPhone(context, ratedId, stars)
-                                                statusBanner = if (ok) "Rated ${"%.1f".format(stars)}★!" else "Phone offline"
-                                            }
-                                        },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = Color(0xFF2D3956)
-                                        ),
-                                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 3.dp),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Text(
-                                            text = "${"%.1f".format(stars)}★",
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color(0xFFFFDEA8)
-                                        )
-                                    }
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch {
+                                            val ok = WatchStateStore.sendUndoWatchToPhone(context, target.tmdbId)
+                                            statusBanner = if (ok) "Undid Watch on Phone" else "Phone offline"
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("↩ Undo", fontSize = 8.5.sp, color = Color(0xFFFFB4AB))
+                                }
+                                OutlinedButton(
+                                    onClick = { WatchStateStore.setPendingRateTarget(context, null) },
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Skip", fontSize = 8.5.sp, color = Color(0xFFCAC4CF))
                                 }
                             }
                         }
@@ -383,7 +552,7 @@ private fun WatchCompanionApp(
                             )
                         } else if (snapshot.upNextStingers > 0) {
                             Text(
-                                text = "${snapshot.upNextStingers} Credits Stinger${if (snapshot.upNextStingers == 1) "" else "s"}",
+                                text = "${snapshot.upNextRuntimeMin}m • ${snapshot.upNextStingers} Stinger${if (snapshot.upNextStingers == 1) "" else "s"}",
                                 fontSize = 10.sp,
                                 color = MaterialTheme.colorScheme.secondary
                             )
@@ -396,12 +565,7 @@ private fun WatchCompanionApp(
                                     if (isBusy) return@Button
                                     scope.launch {
                                         isBusy = true
-                                        val finishedFullBlock = !snapshot.canAdvanceEpisode
-                                        val targetPair = snapshot.upNextId to snapshot.upNextTitle
                                         val delivered = WatchStateStore.advanceUpNextAndNotifyPhone(context)
-                                        if (finishedFullBlock) {
-                                            pendingRateTarget = targetPair
-                                        }
                                         statusBanner = if (delivered) {
                                             "Synced to Phone"
                                         } else {
@@ -435,6 +599,49 @@ private fun WatchCompanionApp(
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold
                                 )
+                            }
+
+                            // Wave 5 #1: Start Dark-Theater Stinger Timer directly from Pixel Watch 4
+                            if (!snapshot.upNextIsTv && !snapshot.hasActiveTheaterSession) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            scope.launch {
+                                                val ok = WatchStateStore.sendTheaterControlToPhone(
+                                                    context = context,
+                                                    action = "start",
+                                                    tmdbId = snapshot.upNextId,
+                                                    trailerOffsetMin = 0
+                                                )
+                                                statusBanner = if (ok) "Theater Timer Armed" else "Phone offline"
+                                            }
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("🎬 Start Now", fontSize = 8.5.sp, color = Color(0xFFFFDEA8))
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            scope.launch {
+                                                val ok = WatchStateStore.sendTheaterControlToPhone(
+                                                    context = context,
+                                                    action = "start",
+                                                    tmdbId = snapshot.upNextId,
+                                                    trailerOffsetMin = 18
+                                                )
+                                                statusBanner = if (ok) "Theater +18m Trailers Armed" else "Phone offline"
+                                            }
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("🎬 +18m Trl", fontSize = 8.5.sp, color = Color(0xFFFFDEA8))
+                                    }
+                                }
                             }
                         }
                     }
@@ -477,22 +684,35 @@ private fun WatchCompanionApp(
                 }
             }
 
-            // Upcoming Premieres Countdown Section
+            // Upcoming Premieres Countdown & Prep Readiness Section
             if (snapshot.premieres.isNotEmpty()) {
                 item {
                     Text(
-                        text = "UPCOMING PREMIERES",
-                        fontSize = 9.sp,
+                        text = "PREMIERE RADAR (TAP FOR PHONE PREP)",
+                        fontSize = 8.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.secondary,
                         modifier = Modifier.padding(top = 4.dp)
                     )
                 }
-                items(snapshot.premieres, key = { "${it.title}_${it.date}" }) { item ->
+                items(snapshot.premieres, key = { "${it.tmdbId}_${it.title}_${it.date}" }) { item ->
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = Color(0xFF17161D),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                if (item.tmdbId.isNotBlank()) {
+                                    scope.launch {
+                                        val ok = WatchStateStore.sendOpenPrepOnPhone(context, item.tmdbId)
+                                        statusBanner = if (ok) {
+                                            "Opened ${item.title} Prep on Phone"
+                                        } else {
+                                            "Phone offline"
+                                        }
+                                    }
+                                }
+                            }
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -509,9 +729,9 @@ private fun WatchCompanionApp(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = item.date,
+                                    text = "${item.date} • Prep ${item.prereqReadyPct}%",
                                     fontSize = 9.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (item.prereqReadyPct >= 100) Color(0xFF5EEAD4) else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Spacer(modifier = Modifier.width(6.dp))

@@ -13,7 +13,8 @@ import androidx.wear.watchface.complications.datasource.SuspendingComplicationDa
 import kotlin.math.roundToInt
 
 /**
- * Pixel Watch 4 Watch-Face Complication provider displaying Multiverse continuity % and Up Next title.
+ * Pixel Watch 4 Watch-Face Complication provider displaying Multiverse continuity %, Up Next title,
+ * and dynamic In-Theater Stinger Count + Finish Clock when a theater session is active.
  */
 class MultiverseWatchComplicationService : SuspendingComplicationDataSourceService() {
 
@@ -32,30 +33,33 @@ class MultiverseWatchComplicationService : SuspendingComplicationDataSourceServi
         WatchStateStore.ensureLoaded(applicationContext)
         val snap = WatchStateStore.snapshot.value
         val pct = snap.progressPercent
+        val inTheater = snap.hasActiveTheaterSession
 
-        val shortText = if (snap.hasSyncedOnce) {
-            "${pct.roundToInt()}%"
-        } else {
-            "Sync"
+        val shortText = when {
+            inTheater -> "${snap.theaterStingers} Stng"
+            snap.hasSyncedOnce -> "${pct.roundToInt()}%"
+            else -> "Sync"
         }
-        val title = if (snap.hasSyncedOnce) {
-            snap.upNextEarth.replace("Earth-", "E-")
-        } else {
-            "MCU"
+        val title = when {
+            inTheater -> "~${snap.theaterFinishClock}"
+            snap.hasSyncedOnce -> snap.upNextEarth.replace("Earth-", "E-")
+            else -> "MCU"
         }
-        val longText = if (snap.hasSyncedOnce) {
-            if (snap.upNextId.isNotBlank()) {
-                val epSuffix = if (snap.upNextIsTv && snap.upNextTotalEps > 1) {
-                    " (Ep ${snap.upNextWatchedEps + 1}/${snap.upNextTotalEps})"
+        val longText = when {
+            inTheater -> "${snap.theaterTitle} • ${snap.theaterStingerGuidance}"
+            snap.hasSyncedOnce -> {
+                if (snap.upNextId.isNotBlank()) {
+                    val epSuffix = if (snap.upNextIsTv && snap.upNextTotalEps > 1) {
+                        " (Ep ${snap.upNextWatchedEps + 1}/${snap.upNextTotalEps})"
+                    } else {
+                        ""
+                    }
+                    "${snap.upNextTitle}$epSuffix · ${pct.roundToInt()}%"
                 } else {
-                    ""
+                    "Multiverse Complete (${snap.watchedCount}/${snap.totalCount})"
                 }
-                "${snap.upNextTitle}$epSuffix · ${pct.roundToInt()}%"
-            } else {
-                "Multiverse Complete (${snap.watchedCount}/${snap.totalCount})"
             }
-        } else {
-            "Tap to sync Multiverse Tracker"
+            else -> "Tap to sync Multiverse Tracker"
         }
 
         val openIntent = Intent(applicationContext, WatchMainActivity::class.java).apply {
@@ -74,6 +78,7 @@ class MultiverseWatchComplicationService : SuspendingComplicationDataSourceServi
             title = title,
             longText = longText,
             progressPct = pct,
+            longHeader = if (inTheater) "In-Theater Stingers" else "Multiverse Up Next",
             tapIntent = tapPi
         )
     }
@@ -84,6 +89,7 @@ class MultiverseWatchComplicationService : SuspendingComplicationDataSourceServi
         title: String,
         longText: String,
         progressPct: Float,
+        longHeader: String = "Multiverse Up Next",
         tapIntent: PendingIntent?
     ): ComplicationData? {
         val desc = PlainComplicationText.Builder(longText).build()
@@ -100,7 +106,7 @@ class MultiverseWatchComplicationService : SuspendingComplicationDataSourceServi
                 text = PlainComplicationText.Builder(longText).build(),
                 contentDescription = desc
             )
-                .setTitle(PlainComplicationText.Builder("Multiverse Up Next").build())
+                .setTitle(PlainComplicationText.Builder(longHeader).build())
                 .setTapAction(tapIntent)
                 .build()
 
@@ -110,7 +116,7 @@ class MultiverseWatchComplicationService : SuspendingComplicationDataSourceServi
                 max = 100f,
                 contentDescription = desc
             )
-                .setText(PlainComplicationText.Builder("${progressPct.roundToInt()}%").build())
+                .setText(PlainComplicationText.Builder(shortText).build())
                 .setTitle(PlainComplicationText.Builder(title).build())
                 .setTapAction(tapIntent)
                 .build()

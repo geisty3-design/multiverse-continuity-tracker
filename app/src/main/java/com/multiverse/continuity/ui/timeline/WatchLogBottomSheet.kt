@@ -1,8 +1,14 @@
 package com.multiverse.continuity.ui.timeline
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -568,15 +574,33 @@ fun WatchLogBottomSheet(
                 }
             }
 
-            // In-Theater / Spoiler-Free Stinger Timer Card (Phone + Pixel Watch 4 Sync)
+            // In-Theater / Spoiler-Free Stinger Timer Card (Phone Lock-Screen Chronometer + Pixel Watch 4 2m Haptic)
             if (!entry.isTvMultiEpisode) {
-                val projectedFinish = remember(entry.catalog.runtimeMinutes) {
-                    val endMs = System.currentTimeMillis() + entry.catalog.runtimeMinutes.coerceAtLeast(15) * 60_000L
+                var selectedTrailerOffsetMin by remember(entry.catalog.tmdbId) { mutableIntStateOf(0) }
+                val stingerCount = entry.catalog.postCreditsCount
+                val launchTheaterTimer = {
+                    WearSyncBridge.startTheaterSession(
+                        context = context,
+                        tmdbId = entry.catalog.tmdbId,
+                        title = entry.catalog.title,
+                        runtimeMinutes = entry.catalog.runtimeMinutes,
+                        postCreditsCount = stingerCount,
+                        trailerOffsetMinutes = selectedTrailerOffsetMin,
+                        scope = scope
+                    )
+                }
+                val notifPermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission()
+                ) {
+                    launchTheaterTimer()
+                }
+                val projectedFinish = remember(entry.catalog.runtimeMinutes, selectedTrailerOffsetMin) {
+                    val totalMin = entry.catalog.runtimeMinutes.coerceAtLeast(15) + selectedTrailerOffsetMin
+                    val endMs = System.currentTimeMillis() + totalMin * 60_000L
                     DateTimeFormatter.ofPattern("h:mm a")
                         .withZone(ZoneId.systemDefault())
                         .format(Instant.ofEpochMilli(endMs))
                 }
-                val stingerCount = entry.catalog.postCreditsCount
                 val spoilerFreeAlert = when {
                     stingerCount <= 0 -> "0 Post-Credits Scenes — Safe to leave when credits roll"
                     stingerCount == 1 -> "Stay Seated: 1 Credits Stinger Scene (No Spoilers)"
@@ -601,40 +625,67 @@ fun WatchLogBottomSheet(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "In-Theater & Watch Stinger Companion",
+                                text = "In-Theater Lock-Screen & Watch Stinger Companion",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
                         }
                         Text(
                             text = if (isThisInTheater && activeTheaterSession != null) {
-                                "Active Session • Ends ~${activeTheaterSession!!.formattedFinishClock()} (${activeTheaterSession!!.remainingMinutes()}m left)"
+                                val trl = activeTheaterSession!!.trailerOffsetMinutes
+                                val trlSuffix = if (trl > 0) " • +${trl}m trailers" else ""
+                                "Live Chronometer Active • Ends ~${activeTheaterSession!!.formattedFinishClock()} (${activeTheaterSession!!.remainingMinutes()}m left$trlSuffix)"
                             } else {
-                                "If started now (${entry.catalog.runtimeMinutes}m) • Credits finish ~$projectedFinish"
+                                val trlNote = if (selectedTrailerOffsetMin > 0) " + ${selectedTrailerOffsetMin}m trailers" else ""
+                                "If started now (${entry.catalog.runtimeMinutes}m$trlNote) • Credits finish ~$projectedFinish"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = spoilerFreeAlert,
+                            text = "$spoilerFreeAlert • Pixel Watch 4 silent 2m wrist pulse armed",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.tertiary
                         )
+                        if (!isThisInTheater) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(
+                                    0 to "Direct (+0m)",
+                                    18 to "Trailers (+18m)",
+                                    24 to "IMAX (+24m)"
+                                ).forEach { (offsetMin, label) ->
+                                    FilterChip(
+                                        selected = selectedTrailerOffsetMin == offsetMin,
+                                        onClick = { selectedTrailerOffsetMin = offsetMin },
+                                        label = {
+                                            Text(label, style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    )
+                                }
+                            }
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (isThisInTheater) {
                                 Button(
                                     onClick = {
-                                        WearSyncBridge.clearTheaterSession(context, scope)
+                                        WearSyncBridge.completeTheaterSessionAndMarkWatched(context, scope)
                                         isWatched = true
                                         watchedEpisodes = totalEps
+                                        if (stingerCount >= 1) midCreditsWatched = true
+                                        if (stingerCount >= 2) postCreditsWatched = true
                                         if (watchedDate.isBlank()) {
                                             watchedDate = LocalDate.now().toString()
                                         }
                                     },
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Text("Finish & Mark Watched")
+                                    Text("Done & Watched")
+                                }
+                                OutlinedButton(
+                                    onClick = { WearSyncBridge.extendTheaterSessionByMinutes(context, 5, scope) }
+                                ) {
+                                    Text("+5m")
                                 }
                                 OutlinedButton(
                                     onClick = { WearSyncBridge.clearTheaterSession(context, scope) }
@@ -644,14 +695,16 @@ fun WatchLogBottomSheet(
                             } else {
                                 FilledTonalButton(
                                     onClick = {
-                                        WearSyncBridge.startTheaterSession(
-                                            context = context,
-                                            tmdbId = entry.catalog.tmdbId,
-                                            title = entry.catalog.title,
-                                            runtimeMinutes = entry.catalog.runtimeMinutes,
-                                            postCreditsCount = stingerCount,
-                                            scope = scope
-                                        )
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                            ContextCompat.checkSelfPermission(
+                                                context,
+                                                Manifest.permission.POST_NOTIFICATIONS
+                                            ) != PackageManager.PERMISSION_GRANTED
+                                        ) {
+                                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        } else {
+                                            launchTheaterTimer()
+                                        }
                                     },
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -661,7 +714,7 @@ fun WatchLogBottomSheet(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Start Theater Timer (Syncs to Pixel Watch 4)")
+                                    Text("Start Lock-Screen & Pixel Watch 4 Stinger Timer")
                                 }
                             }
                         }

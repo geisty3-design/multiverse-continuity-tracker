@@ -6,7 +6,7 @@
     android:background="@drawable/widget_bg_cosmic"
     android:gravity="center_vertical"
     android:orientation="vertical"
-    android:padding="12dp">
+    android:padding="11dp">
 
     <TextView
         android:id="@+id/mini_widget_pct"
@@ -18,32 +18,54 @@
         android:paddingRight="8dp"
         android:paddingBottom="2dp"
         android:singleLine="true"
-        android:text="0% • 0d Streak"
+        android:text="[616] 0% • 0d"
         android:textColor="#FFFBBF24"
-        android:textSize="10sp"
+        android:textSize="9.5sp"
         android:textStyle="bold" />
 
     <TextView
         android:id="@+id/mini_widget_premiere_days"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="5dp"
         android:singleLine="true"
-        android:text="180d"
+        android:text="T-174d"
         android:textColor="#FF5EEAD4"
-        android:textSize="22sp"
+        android:textSize="20sp"
         android:textStyle="bold" />
 
     <TextView
         android:id="@+id/mini_widget_premiere_title"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
+        android:layout_marginTop="1dp"
         android:ellipsize="end"
         android:maxLines="2"
         android:text="Avengers: Doomsday"
         android:textColor="#FFF9FAFB"
-        android:textSize="12sp"
+        android:textSize="11.5sp"
         android:textStyle="bold" />
+
+    <ProgressBar
+        android:id="@+id/mini_widget_prep_bar"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="4dp"
+        android:layout_marginTop="6dp"
+        android:max="100"
+        android:progress="75"
+        android:progressBackgroundTint="#FF252E47"
+        android:progressTint="#FFFBBF24" />
+
+    <TextView
+        android:id="@+id/mini_widget_prep_caption"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="Prep 75% Ready →"
+        android:textColor="#FFCBD5E1"
+        android:textSize="9.5sp" />
 
 </LinearLayout>

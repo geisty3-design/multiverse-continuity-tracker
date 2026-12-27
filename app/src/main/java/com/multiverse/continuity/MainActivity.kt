@@ -2,13 +2,27 @@ package com.multiverse.continuity
 
 import android.content.Intent
 import android.os.Bundle
+import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,33 +33,46 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.InstallMobile
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.PlaylistAddCheck
+import androidx.compose.material.icons.filled.PlusOne
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Theaters
+import androidx.compose.material.icons.filled.VerticalSplit
+import androidx.compose.material.icons.filled.ViewStream
 import androidx.compose.material.icons.filled.ViewTimeline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -62,6 +89,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -71,6 +100,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -84,6 +114,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.multiverse.continuity.core.model.ContentAdvisoryCatalog
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
+import com.multiverse.continuity.data.local.entity.UserWatchStateEntity
+import com.multiverse.continuity.domain.continuity.ContinuityGraphAnalyzer
+import com.multiverse.continuity.domain.lore.WatcherContinuityEngine
+import com.multiverse.continuity.domain.lore.WatcherReply
 import com.multiverse.continuity.ui.components.MultiversePosterThumbnail
 import com.multiverse.continuity.ui.graph.MultiverseGraphScreen
 import com.multiverse.continuity.ui.lore.LoreHubScreen
@@ -97,6 +131,9 @@ import com.multiverse.continuity.ui.timeline.TimelineViewModel
 import com.multiverse.continuity.ui.timeline.WatchLogBottomSheet
 import com.multiverse.continuity.wear.WearSyncBridge
 import com.multiverse.continuity.widget.MultiverseUpNextWidgetProvider
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 private enum class MainTab(
     val label: String,
@@ -109,16 +146,25 @@ private enum class MainTab(
     STATS("Stats", Icons.Default.Insights)
 }
 
+private enum class InspectorSubTab(val label: String) {
+    QUICK_LOG("Quick Log"),
+    CHAIN("Chain & Unlocks"),
+    PRIMER("Watcher Primer")
+}
+
 class MainActivity : ComponentActivity() {
 
     private var requestedShortcutTab by mutableStateOf<String?>(null)
+    private var requestedPrepTargetId by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         requestedShortcutTab = intent?.getStringExtra("shortcut_tab")
+        requestedPrepTargetId = intent?.getStringExtra("shortcut_prep_target_id")
 
         val appContainer = (application as MultiverseApplication).container
+        WearSyncBridge.ensureSessionLoaded(applicationContext)
 
         setContent {
             val liveSettings by appContainer.settingsDataStore.settingsFlow
@@ -133,7 +179,11 @@ class MainActivity : ComponentActivity() {
                 MultiverseAppShell(
                     container = appContainer,
                     shortcutTab = requestedShortcutTab,
-                    onConsumeShortcutTab = { requestedShortcutTab = null }
+                    shortcutPrepTargetId = requestedPrepTargetId,
+                    onConsumeShortcut = {
+                        requestedShortcutTab = null
+                        requestedPrepTargetId = null
+                    }
                 )
             }
         }
@@ -142,6 +192,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         requestedShortcutTab = intent.getStringExtra("shortcut_tab")
+        requestedPrepTargetId = intent.getStringExtra("shortcut_prep_target_id")
     }
 }
 
@@ -150,11 +201,13 @@ class MainActivity : ComponentActivity() {
 private fun MultiverseAppShell(
     container: AppContainer,
     shortcutTab: String?,
-    onConsumeShortcutTab: () -> Unit
+    shortcutPrepTargetId: String?,
+    onConsumeShortcut: () -> Unit
 ) {
     val appContext = LocalContext.current.applicationContext
     val lifecycleOwner = LocalLifecycleOwner.current
-    val isExpandedWindow = LocalConfiguration.current.screenWidthDp >= 720
+    // 600dp Material 3 Medium/Expanded breakpoint covers unfolded Pixel Fold, Pixel 9 Pro Fold, and tablets
+    val isExpandedWindow = LocalConfiguration.current.screenWidthDp >= 600
 
     val timelineViewModel: TimelineViewModel = viewModel(
         factory = TimelineViewModel.Factory(
@@ -183,11 +236,62 @@ private fun MultiverseAppShell(
     var currentTab by rememberSaveable { mutableStateOf(MainTab.TIMELINE) }
     var showSettingsScreen by rememberSaveable { mutableStateOf(false) }
     var showSearchBar by rememberSaveable { mutableStateOf(false) }
+    var splitPaneEnabled by rememberSaveable { mutableStateOf(true) }
     var showOtaUpdateDialog by rememberSaveable { mutableStateOf(false) }
     var showQuickProfileDialog by rememberSaveable { mutableStateOf(false) }
     var prepTargetOverrideId by rememberSaveable { mutableStateOf<String?>(null) }
+    var focusedInspectorTmdbId by rememberSaveable { mutableStateOf<String?>(null) }
     var activeWatchLogEntry by remember { mutableStateOf<TimelineEntryRelation?>(null) }
     var activeHandoffTarget by remember { mutableStateOf<TimelineEntryRelation?>(null) }
+
+    // Wave 5 #6: Finger-tracking Android 15/16 Predictive Back gesture state
+    var rawSettingsBackProgress by remember { mutableFloatStateOf(0f) }
+    var settingsBackSwipeEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
+    val animatedSettingsBackProgress by animateFloatAsState(
+        targetValue = rawSettingsBackProgress,
+        animationSpec = tween(durationMillis = if (rawSettingsBackProgress > 0f) 32 else 220),
+        label = "settingsPredictiveBack"
+    )
+
+    var rawTabBackProgress by remember { mutableFloatStateOf(0f) }
+    val animatedTabBackProgress by animateFloatAsState(
+        targetValue = rawTabBackProgress,
+        animationSpec = tween(durationMillis = if (rawTabBackProgress > 0f) 32 else 200),
+        label = "tabPredictiveBack"
+    )
+
+    PredictiveBackHandler(enabled = showSettingsScreen) { progress ->
+        try {
+            progress.collect { backEvent ->
+                settingsBackSwipeEdge = backEvent.swipeEdge
+                rawSettingsBackProgress = backEvent.progress.coerceIn(0f, 1f)
+            }
+            rawSettingsBackProgress = 0f
+            showSettingsScreen = false
+        } catch (e: CancellationException) {
+            rawSettingsBackProgress = 0f
+            throw e
+        }
+    }
+
+    PredictiveBackHandler(
+        enabled = !showSettingsScreen && (showSearchBar || currentTab != MainTab.TIMELINE)
+    ) { progress ->
+        try {
+            progress.collect { backEvent ->
+                rawTabBackProgress = backEvent.progress.coerceIn(0f, 1f)
+            }
+            rawTabBackProgress = 0f
+            if (showSearchBar) {
+                showSearchBar = false
+            } else {
+                currentTab = MainTab.TIMELINE
+            }
+        } catch (e: CancellationException) {
+            rawTabBackProgress = 0f
+            throw e
+        }
+    }
 
     // Wave 1 #3 & Wave 2 #5: 5-Second Undo Snackbar + Interactive Crossover Handoff Detector
     LaunchedEffect(state.latestUndoMutation?.actionId) {
@@ -223,25 +327,40 @@ private fun MultiverseAppShell(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(shortcutTab) {
+    LaunchedEffect(shortcutTab, shortcutPrepTargetId) {
+        var consumed = false
+        if (!shortcutPrepTargetId.isNullOrBlank()) {
+            prepTargetOverrideId = shortcutPrepTargetId
+            focusedInspectorTmdbId = shortcutPrepTargetId
+            consumed = true
+        }
         if (!shortcutTab.isNullOrBlank()) {
             MainTab.entries.firstOrNull { it.name.equals(shortcutTab, ignoreCase = true) }?.let {
                 showSettingsScreen = false
                 currentTab = it
             }
-            onConsumeShortcutTab()
+            consumed = true
+        }
+        if (consumed) {
+            onConsumeShortcut()
         }
     }
 
     val latestRelease = settingsState.appUpdate.latestRelease
     val updateAvailable = latestRelease?.isNewer == true && latestRelease.apkDownloadUrl.isNotBlank()
+    val useTwoPaneSplit = isExpandedWindow && splitPaneEnabled &&
+        (currentTab == MainTab.TIMELINE || currentTab == MainTab.PREP || currentTab == MainTab.LORE)
 
-    if (showSettingsScreen) {
-        SettingsScreen(
-            viewModel = settingsViewModel,
-            onNavigateBack = { showSettingsScreen = false }
-        )
-    } else {
+    val handleEntryTap: (TimelineEntryRelation) -> Unit = { tapped ->
+        if (useTwoPaneSplit) {
+            focusedInspectorTmdbId = tapped.catalog.tmdbId
+        } else {
+            activeWatchLogEntry = tapped
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Keep main shell composed when Settings is open or mid-predictive-back swipe for true peek-behind preview
         Scaffold(
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             topBar = {
@@ -272,6 +391,23 @@ private fun MultiverseAppShell(
                                 Icon(Icons.Default.Search, contentDescription = "Search Timeline")
                             }
                         }
+                        if (isExpandedWindow) {
+                            IconButton(onClick = { splitPaneEnabled = !splitPaneEnabled }) {
+                                Icon(
+                                    imageVector = if (splitPaneEnabled) {
+                                        Icons.Default.VerticalSplit
+                                    } else {
+                                        Icons.Default.ViewStream
+                                    },
+                                    contentDescription = "Toggle Foldable Split Pane",
+                                    tint = if (splitPaneEnabled) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
+                            }
+                        }
                         IconButton(
                             onClick = {
                                 showOtaUpdateDialog = true
@@ -300,53 +436,217 @@ private fun MultiverseAppShell(
                 )
             },
             bottomBar = {
-                NavigationBar {
-                    MainTab.entries.forEach { tab ->
-                        NavigationBarItem(
-                            selected = currentTab == tab,
-                            onClick = { currentTab = tab },
-                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = {
-                                Text(
-                                    text = tab.label,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        )
+                if (!isExpandedWindow) {
+                    NavigationBar {
+                        MainTab.entries.forEach { tab ->
+                            NavigationBarItem(
+                                selected = currentTab == tab,
+                                onClick = { currentTab = tab },
+                                icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                label = {
+                                    Text(
+                                        text = tab.label,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            )
+                        }
                     }
                 }
             }
         ) { innerPadding ->
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (state.totalCatalogCount > 0) {
-                    LinearProgressIndicator(
-                        progress = {
-                            (state.watchedCount.toFloat() / state.totalCatalogCount.toFloat())
-                                .coerceIn(0f, 1f)
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                // Wave 5 #7: Side NavigationRail on Foldables (Pixel Fold) & Tablets
+                if (isExpandedWindow) {
+                    NavigationRail(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    ) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        MainTab.entries.forEach { tab ->
+                            NavigationRailItem(
+                                selected = currentTab == tab,
+                                onClick = { currentTab = tab },
+                                icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                label = { Text(tab.label, maxLines = 1) }
+                            )
+                        }
+                        Spacer(modifier = Modifier.weight(1f))
+                        NavigationRailItem(
+                            selected = showSettingsScreen,
+                            onClick = { showSettingsScreen = true },
+                            icon = { Icon(Icons.Default.Settings, contentDescription = "Settings") },
+                            label = { Text("Vault", maxLines = 1) }
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+                    VerticalDivider()
                 }
 
-                // Floating Cosmic-Gold OTA Auto-Update Capsule whenever a newer GitHub Release is available
-                if (updateAvailable && latestRelease != null) {
-                    Surface(
-                        shape = CircleShape,
-                        color = Color(0xFFFFB951),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                            .clip(CircleShape)
-                            .clickable { showOtaUpdateDialog = true }
-                    ) {
-                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                ) {
+                    if (state.totalCatalogCount > 0) {
+                        LinearProgressIndicator(
+                            progress = {
+                                (state.watchedCount.toFloat() / state.totalCatalogCount.toFloat())
+                                    .coerceIn(0f, 1f)
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    // Floating Cosmic-Gold OTA Auto-Update Capsule whenever a newer GitHub Release is available
+                    if (updateAvailable && latestRelease != null) {
+                        Surface(
+                            shape = CircleShape,
+                            color = Color(0xFFFFB951),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .clip(CircleShape)
+                                .clickable { showOtaUpdateDialog = true }
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.SystemUpdate,
+                                            contentDescription = null,
+                                            tint = Color(0xFF281800),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = if (settingsState.appUpdate.isDownloadingApk) {
+                                                "Downloading ${latestRelease.tagName}... ${settingsState.appUpdate.downloadProgressPercent}%"
+                                            } else {
+                                                "Update ${latestRelease.tagName} Ready • Tap for 1-Tap Install"
+                                            },
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = Color(0xFF281800),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Button(
+                                        onClick = { settingsViewModel.downloadAndInstallLatestApk() },
+                                        enabled = !settingsState.appUpdate.isDownloadingApk,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = Color(0xFF281800),
+                                            contentColor = Color(0xFFFFDEA8)
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                        modifier = Modifier.height(30.dp)
+                                    ) {
+                                        Text(
+                                            text = if (settingsState.appUpdate.isDownloadingApk) "..." else "Update",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                if (settingsState.appUpdate.isDownloadingApk) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    LinearProgressIndicator(
+                                        progress = {
+                                            (settingsState.appUpdate.downloadProgressPercent / 100f).coerceIn(0f, 1f)
+                                        },
+                                        color = Color(0xFF281800),
+                                        trackColor = Color(0x55281800),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Wave 2 #5: Interactive Crossover Handoff Banner on Split Episode Completion
+                    activeHandoffTarget?.let { handoffTarget ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                        ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CompareArrows,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column {
+                                        Text(
+                                            text = "Crossover Handoff Unlocked!",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                        Text(
+                                            text = "Switch next to ${handoffTarget.catalog.title}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                }
+                                Row {
+                                    TextButton(
+                                        onClick = {
+                                            handleEntryTap(handoffTarget)
+                                            activeHandoffTarget = null
+                                        }
+                                    ) {
+                                        Text("Open Next →", fontWeight = FontWeight.Bold)
+                                    }
+                                    TextButton(onClick = { activeHandoffTarget = null }) {
+                                        Text("Dismiss")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Wave 5 #5: Live In-App Mirror of Silent Ongoing Lock-Screen Chronometer Pill
+                    theaterSession?.let { session ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -355,304 +655,267 @@ private fun MultiverseAppShell(
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.SystemUpdate,
+                                        imageVector = Icons.Default.Theaters,
                                         contentDescription = null,
-                                        tint = Color(0xFF281800),
+                                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = if (settingsState.appUpdate.isDownloadingApk) {
-                                            "Downloading ${latestRelease.tagName}... ${settingsState.appUpdate.downloadProgressPercent}%"
-                                        } else {
-                                            "Update ${latestRelease.tagName} Ready • Tap for 1-Tap Install"
-                                        },
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = Color(0xFF281800),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Column {
+                                        Text(
+                                            text = "${session.title} • ~${session.formattedFinishClock()} (${session.remainingMinutes()}m left)",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${session.spoilerFreeSeatGuidance} • Lock-Screen & Watch Haptic ON",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Button(
-                                    onClick = { settingsViewModel.downloadAndInstallLatestApk() },
-                                    enabled = !settingsState.appUpdate.isDownloadingApk,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFF281800),
-                                        contentColor = Color(0xFFFFDEA8)
-                                    ),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                    modifier = Modifier.height(30.dp)
-                                ) {
-                                    Text(
-                                        text = if (settingsState.appUpdate.isDownloadingApk) "..." else "Update",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                            if (settingsState.appUpdate.isDownloadingApk) {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                LinearProgressIndicator(
-                                    progress = {
-                                        (settingsState.appUpdate.downloadProgressPercent / 100f).coerceIn(0f, 1f)
-                                    },
-                                    color = Color(0xFF281800),
-                                    trackColor = Color(0x55281800),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Wave 2 #5: Interactive Crossover Handoff Banner on Split Episode Completion
-                activeHandoffTarget?.let { handoffTarget ->
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.CompareArrows,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Column {
-                                    Text(
-                                        text = "Crossover Handoff Unlocked!",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                    Text(
-                                        text = "Switch next to ${handoffTarget.catalog.title}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
-                            }
-                            Row {
+                                Spacer(modifier = Modifier.width(4.dp))
                                 TextButton(
                                     onClick = {
-                                        activeWatchLogEntry = handoffTarget
-                                        activeHandoffTarget = null
-                                    }
-                                ) {
-                                    Text("Open Next →", fontWeight = FontWeight.Bold)
-                                }
-                                TextButton(onClick = { activeHandoffTarget = null }) {
-                                    Text("Dismiss")
-                                }
-                            }
-                        }
-                    }
-                }
-
-                theaterSession?.let { session ->
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Theaters,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Column {
-                                    Text(
-                                        text = "${session.title} • Ends ~${session.formattedFinishClock()}",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = session.spoilerFreeSeatGuidance,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            TextButton(
-                                onClick = {
-                                    timelineViewModel.toggleWatched(session.tmdbId, true)
-                                    WearSyncBridge.clearTheaterSession(appContext, coroutineScope)
-                                },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = "Done ✓",
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onTertiaryContainer
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Box(modifier = Modifier.fillMaxSize()) {
-                    when (currentTab) {
-                        MainTab.TIMELINE -> {
-                            val timelineComposable: @Composable () -> Unit = {
-                                TimelineScreen(
-                                    state = state,
-                                    showSearchBar = showSearchBar,
-                                    onSelectViewMode = timelineViewModel::setViewMode,
-                                    onSelectFilterMode = timelineViewModel::setFilterMode,
-                                    onToggleSectionedByOrganization = timelineViewModel::setSectionedByOrganization,
-                                    onSelectOrganization = timelineViewModel::setSelectedOrganization,
-                                    onSelectEra = timelineViewModel::setSelectedEra,
-                                    onSearchQueryChange = timelineViewModel::setSearchQuery,
-                                    onToggleExpandedLegacyLayer = { enabled ->
-                                        timelineViewModel.setIncludeExpandedLegacyLayer(enabled)
-                                        MultiverseUpNextWidgetProvider.refreshAllWidgets(appContext)
+                                        WearSyncBridge.extendTheaterSessionByMinutes(appContext, 5, coroutineScope)
                                     },
-                                    onToggleKidSafeFamilyMode = timelineViewModel::setKidSafeFamilyMode,
-                                    onPersistExpandedOrganizations = timelineViewModel::persistExpandedOrganizations,
-                                    onBatchMarkWatched = timelineViewModel::batchMarkEntriesWatched,
-                                    onCreateCustomEntry = timelineViewModel::createCustomCatalogEntry,
-                                    onPullToRefresh = timelineViewModel::pullToRefresh,
-                                    onDismissBanner = timelineViewModel::dismissBanner,
-                                    onOpenWatchLog = { activeWatchLogEntry = it },
-                                    onToggleWatched = timelineViewModel::toggleWatched,
-                                    onIncrementEpisode = timelineViewModel::incrementEpisode,
-                                    onConfirmAutoPlacement = timelineViewModel::confirmAutoPlacement,
-                                    onCommitReorder = timelineViewModel::commitReorder
-                                )
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = "+5m",
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                }
+                                TextButton(
+                                    onClick = {
+                                        WearSyncBridge.completeTheaterSessionAndMarkWatched(appContext, coroutineScope)
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = "Done ✓",
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                }
                             }
+                        }
+                    }
 
-                            // Wave 5 #7: Adaptive Two-Pane Layout for Foldables (Pixel Fold) & Tablets
-                            if (isExpandedWindow) {
-                                Row(modifier = Modifier.fillMaxSize()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(0.58f)
-                                            .fillMaxHeight()
-                                    ) {
-                                        timelineComposable()
-                                    }
-                                    VerticalDivider()
-                                    TabletContinuityInspectorPane(
-                                        inspectedEntry = activeWatchLogEntry ?: state.upNextEntry,
-                                        activeEntries = state.activeEntries,
-                                        onOpenFullWatchSheet = { activeWatchLogEntry = it },
-                                        onToggleWatched = { entry ->
-                                            timelineViewModel.toggleWatched(entry.catalog.tmdbId, !entry.isWatched)
+                    // Main Tab Content + Adaptive Two-Pane Foldable / Tablet Split
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                val s = 1f - (0.04f * animatedTabBackProgress)
+                                scaleX = s
+                                scaleY = s
+                            }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(if (useTwoPaneSplit) 0.57f else 1f)
+                                .fillMaxHeight()
+                        ) {
+                            AnimatedContent(
+                                targetState = currentTab,
+                                transitionSpec = {
+                                    val forward = targetState.ordinal >= initialState.ordinal
+                                    val enterSlide = slideInHorizontally(tween(230)) { fullW ->
+                                        if (forward) fullW / 6 else -fullW / 6
+                                    } + fadeIn(tween(200))
+                                    val exitSlide = slideOutHorizontally(tween(180)) { fullW ->
+                                        if (forward) -fullW / 8 else fullW / 8
+                                    } + fadeOut(tween(150))
+                                    enterSlide togetherWith exitSlide
+                                },
+                                label = "mainTabAnimatedSwitch"
+                            ) { tab ->
+                                when (tab) {
+                                    MainTab.TIMELINE -> TimelineScreen(
+                                        state = state,
+                                        showSearchBar = showSearchBar,
+                                        onSelectViewMode = timelineViewModel::setViewMode,
+                                        onSelectFilterMode = timelineViewModel::setFilterMode,
+                                        onToggleSectionedByOrganization = timelineViewModel::setSectionedByOrganization,
+                                        onSelectOrganization = timelineViewModel::setSelectedOrganization,
+                                        onSelectEra = timelineViewModel::setSelectedEra,
+                                        onSearchQueryChange = timelineViewModel::setSearchQuery,
+                                        onToggleExpandedLegacyLayer = { enabled ->
+                                            timelineViewModel.setIncludeExpandedLegacyLayer(enabled)
+                                            MultiverseUpNextWidgetProvider.refreshAllWidgets(appContext)
                                         },
-                                        onJumpToPrep = { targetId ->
+                                        onToggleKidSafeFamilyMode = timelineViewModel::setKidSafeFamilyMode,
+                                        onPersistExpandedOrganizations = timelineViewModel::persistExpandedOrganizations,
+                                        onBatchMarkWatched = timelineViewModel::batchMarkEntriesWatched,
+                                        onCreateCustomEntry = timelineViewModel::createCustomCatalogEntry,
+                                        onPullToRefresh = timelineViewModel::pullToRefresh,
+                                        onDismissBanner = timelineViewModel::dismissBanner,
+                                        onOpenWatchLog = handleEntryTap,
+                                        onToggleWatched = timelineViewModel::toggleWatched,
+                                        onIncrementEpisode = timelineViewModel::incrementEpisode,
+                                        onConfirmAutoPlacement = timelineViewModel::confirmAutoPlacement,
+                                        onCommitReorder = timelineViewModel::commitReorder
+                                    )
+
+                                    MainTab.PREP -> PrepPlannerScreen(
+                                        activeEntries = state.activeEntries,
+                                        initialTargetTmdbId = prepTargetOverrideId,
+                                        onSelectEntryForSheet = handleEntryTap,
+                                        onToggleWatched = timelineViewModel::toggleWatched,
+                                        onIncrementEpisode = timelineViewModel::incrementEpisode
+                                    )
+
+                                    MainTab.GRAPH -> MultiverseGraphScreen(
+                                        activeEntries = state.activeEntries,
+                                        onOpenWatchLog = { activeWatchLogEntry = it },
+                                        onOpenInPrepPlanner = { targetId ->
                                             prepTargetOverrideId = targetId
+                                            focusedInspectorTmdbId = targetId
                                             currentTab = MainTab.PREP
                                         },
-                                        modifier = Modifier
-                                            .weight(0.42f)
-                                            .fillMaxHeight()
+                                        onSaveCustomWatchlist = timelineViewModel::saveCustomWatchlist
+                                    )
+
+                                    MainTab.LORE -> LoreHubScreen(
+                                        activeEntries = state.activeEntries,
+                                        customWatchlists = customWatchlists,
+                                        watcherEngine = container.watcherEngine,
+                                        savedWatcherThreads = savedWatcherThreads,
+                                        completedQuizIds = settingsState.savedSettings.completedQuizIds,
+                                        bestAllTimeQuizStreak = settingsState.savedSettings.bestAllTimeQuizStreak,
+                                        onOpenWatchLog = handleEntryTap,
+                                        onToggleWatched = timelineViewModel::toggleWatched,
+                                        onSaveCustomWatchlist = timelineViewModel::saveCustomWatchlist,
+                                        onDeleteCustomWatchlist = timelineViewModel::deleteCustomWatchlist,
+                                        onSaveWatcherThread = timelineViewModel::saveWatcherThread,
+                                        onDeleteWatcherThread = timelineViewModel::deleteWatcherThread,
+                                        onRecordQuizProgress = timelineViewModel::recordQuizProgress,
+                                        onJumpToPrepPlanner = { targetId ->
+                                            prepTargetOverrideId = targetId
+                                            focusedInspectorTmdbId = targetId
+                                            currentTab = MainTab.PREP
+                                        }
+                                    )
+
+                                    MainTab.STATS -> StatsDashboardScreen(
+                                        activeEntries = state.activeEntries,
+                                        includeExpandedLegacyLayer = state.includeExpandedLegacyLayer,
+                                        syncChangelogs = syncChangelogs,
+                                        onToggleExpandedLegacyLayer = { enabled ->
+                                            timelineViewModel.setIncludeExpandedLegacyLayer(enabled)
+                                            MultiverseUpNextWidgetProvider.refreshAllWidgets(appContext)
+                                        },
+                                        onQuickRateEntry = { entry, newRating ->
+                                            val base = entry.watchState ?: UserWatchStateEntity(
+                                                tmdbId = entry.catalog.tmdbId,
+                                                isWatched = true,
+                                                watchedDate = LocalDate.now().toString(),
+                                                watchedEpisodesCount = entry.totalEpisodes.coerceAtLeast(1)
+                                            )
+                                            timelineViewModel.saveWatchLog(
+                                                base.copy(
+                                                    isWatched = true,
+                                                    personalRating = newRating
+                                                )
+                                            )
+                                        }
                                     )
                                 }
-                            } else {
-                                timelineComposable()
                             }
                         }
 
-                        MainTab.PREP -> PrepPlannerScreen(
-                            activeEntries = state.activeEntries,
-                            initialTargetTmdbId = prepTargetOverrideId,
-                            onSelectEntryForSheet = { activeWatchLogEntry = it },
-                            onToggleWatched = timelineViewModel::toggleWatched,
-                            onIncrementEpisode = timelineViewModel::incrementEpisode
-                        )
-
-                        MainTab.GRAPH -> MultiverseGraphScreen(
-                            activeEntries = state.activeEntries,
-                            onOpenWatchLog = { activeWatchLogEntry = it },
-                            onOpenInPrepPlanner = { targetId ->
-                                prepTargetOverrideId = targetId
-                                currentTab = MainTab.PREP
-                            },
-                            onSaveCustomWatchlist = timelineViewModel::saveCustomWatchlist
-                        )
-
-                        MainTab.LORE -> LoreHubScreen(
-                            activeEntries = state.activeEntries,
-                            customWatchlists = customWatchlists,
-                            watcherEngine = container.watcherEngine,
-                            savedWatcherThreads = savedWatcherThreads,
-                            completedQuizIds = settingsState.savedSettings.completedQuizIds,
-                            bestAllTimeQuizStreak = settingsState.savedSettings.bestAllTimeQuizStreak,
-                            onOpenWatchLog = { activeWatchLogEntry = it },
-                            onToggleWatched = timelineViewModel::toggleWatched,
-                            onSaveCustomWatchlist = timelineViewModel::saveCustomWatchlist,
-                            onDeleteCustomWatchlist = timelineViewModel::deleteCustomWatchlist,
-                            onSaveWatcherThread = timelineViewModel::saveWatcherThread,
-                            onDeleteWatcherThread = timelineViewModel::deleteWatcherThread,
-                            onRecordQuizProgress = timelineViewModel::recordQuizProgress,
-                            onJumpToPrepPlanner = { targetId ->
-                                prepTargetOverrideId = targetId
-                                currentTab = MainTab.PREP
+                        if (useTwoPaneSplit) {
+                            val liveFocusedEntry = remember(
+                                focusedInspectorTmdbId,
+                                activeWatchLogEntry?.catalog?.tmdbId,
+                                state.activeEntries,
+                                state.upNextEntry
+                            ) {
+                                val targetId = activeWatchLogEntry?.catalog?.tmdbId ?: focusedInspectorTmdbId
+                                targetId?.let { id ->
+                                    state.activeEntries.firstOrNull { it.catalog.tmdbId == id }
+                                } ?: state.upNextEntry ?: state.activeEntries.firstOrNull()
                             }
-                        )
 
-                        MainTab.STATS -> StatsDashboardScreen(
-                            activeEntries = state.activeEntries,
-                            includeExpandedLegacyLayer = state.includeExpandedLegacyLayer,
-                            syncChangelogs = syncChangelogs,
-                            onToggleExpandedLegacyLayer = { enabled ->
-                                timelineViewModel.setIncludeExpandedLegacyLayer(enabled)
-                                MultiverseUpNextWidgetProvider.refreshAllWidgets(appContext)
-                            },
-                            onQuickRateEntry = { entry, newRating ->
-                                val base = entry.watchState ?: com.multiverse.continuity.data.local.entity.UserWatchStateEntity(
-                                    tmdbId = entry.catalog.tmdbId,
-                                    isWatched = true,
-                                    watchedDate = java.time.LocalDate.now().toString(),
-                                    watchedEpisodesCount = entry.totalEpisodes.coerceAtLeast(1)
-                                )
-                                timelineViewModel.saveWatchLog(
-                                    base.copy(
+                            VerticalDivider()
+                            TabletContinuityInspectorPane(
+                                inspectedEntry = liveFocusedEntry,
+                                activeEntries = state.activeEntries,
+                                watcherEngine = container.watcherEngine,
+                                onSelectEntry = { focusedInspectorTmdbId = it.catalog.tmdbId },
+                                onOpenFullWatchSheet = { activeWatchLogEntry = it },
+                                onToggleWatched = { entry ->
+                                    timelineViewModel.toggleWatched(entry.catalog.tmdbId, !entry.isWatched)
+                                },
+                                onIncrementEpisode = { entry ->
+                                    timelineViewModel.incrementEpisode(entry.catalog.tmdbId)
+                                },
+                                onQuickRate = { entry, stars ->
+                                    val base = entry.watchState ?: UserWatchStateEntity(
+                                        tmdbId = entry.catalog.tmdbId,
                                         isWatched = true,
-                                        personalRating = newRating
+                                        watchedDate = LocalDate.now().toString(),
+                                        watchedEpisodesCount = entry.totalEpisodes.coerceAtLeast(1)
                                     )
-                                )
-                            }
-                        )
+                                    timelineViewModel.saveWatchLog(
+                                        base.copy(
+                                            isWatched = true,
+                                            watchedDate = base.watchedDate?.ifBlank { LocalDate.now().toString() }
+                                                ?: LocalDate.now().toString(),
+                                            personalRating = stars
+                                        )
+                                    )
+                                },
+                                onJumpToPrep = { targetId ->
+                                    prepTargetOverrideId = targetId
+                                    focusedInspectorTmdbId = targetId
+                                    currentTab = MainTab.PREP
+                                },
+                                onOpenGraph = {
+                                    currentTab = MainTab.GRAPH
+                                },
+                                modifier = Modifier
+                                    .weight(0.43f)
+                                    .fillMaxHeight()
+                            )
+                        }
                     }
                 }
+            }
+        }
+
+        // Wave 5 #6: Finger-Tracking Predictive-Back Overlay Layer for Settings Screen
+        if (showSettingsScreen) {
+            val cornerRadius = (28f * animatedSettingsBackProgress).dp
+            val edgeDirection = if (settingsBackSwipeEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+            Surface(
+                shape = RoundedCornerShape(cornerRadius),
+                tonalElevation = if (animatedSettingsBackProgress > 0f) 8.dp else 0.dp,
+                shadowElevation = if (animatedSettingsBackProgress > 0f) 16.dp else 0.dp,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val scale = 1f - (0.10f * animatedSettingsBackProgress)
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = edgeDirection * (42.dp.toPx() * animatedSettingsBackProgress)
+                        alpha = 1f - (0.12f * animatedSettingsBackProgress)
+                    }
+            ) {
+                SettingsScreen(
+                    viewModel = settingsViewModel,
+                    onNavigateBack = {
+                        rawSettingsBackProgress = 0f
+                        showSettingsScreen = false
+                    }
+                )
             }
         }
     }
@@ -872,6 +1135,7 @@ private fun MultiverseAppShell(
             onMarkEverythingPriorWatched = timelineViewModel::markEverythingBeforeWatched,
             onJumpToPrepPlanner = { targetId ->
                 prepTargetOverrideId = targetId
+                focusedInspectorTmdbId = targetId
                 currentTab = MainTab.PREP
             },
             loadStreamingProviders = timelineViewModel::loadStreamingProviders,
@@ -880,25 +1144,70 @@ private fun MultiverseAppShell(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TabletContinuityInspectorPane(
     inspectedEntry: TimelineEntryRelation?,
     activeEntries: List<TimelineEntryRelation>,
+    watcherEngine: WatcherContinuityEngine,
+    onSelectEntry: (TimelineEntryRelation) -> Unit,
     onOpenFullWatchSheet: (TimelineEntryRelation) -> Unit,
     onToggleWatched: (TimelineEntryRelation) -> Unit,
+    onIncrementEpisode: (TimelineEntryRelation) -> Unit,
+    onQuickRate: (TimelineEntryRelation, Float) -> Unit,
     onJumpToPrep: (String) -> Unit,
+    onOpenGraph: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var subTab by rememberSaveable { mutableStateOf(InspectorSubTab.QUICK_LOG) }
+    var primerReply by remember(inspectedEntry?.catalog?.tmdbId) { mutableStateOf<WatcherReply?>(null) }
+    var isLoadingPrimer by remember(inspectedEntry?.catalog?.tmdbId) { mutableStateOf(false) }
+
     Column(
-        modifier = modifier.padding(16.dp),
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(
-            text = "Continuity Inspector",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Continuity Command Pane",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            if (inspectedEntry != null) {
+                IconButton(
+                    onClick = { onOpenFullWatchSheet(inspectedEntry) },
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.OpenInFull,
+                        contentDescription = "Open Full Watch Log Sheet",
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            InspectorSubTab.entries.forEach { mode ->
+                FilterChip(
+                    selected = subTab == mode,
+                    onClick = { subTab = mode },
+                    label = {
+                        Text(mode.label, style = MaterialTheme.typography.labelSmall)
+                    }
+                )
+            }
+        }
+
         if (inspectedEntry == null) {
             Text(
                 text = "All active Marvel Multiverse entries are watched!",
@@ -906,84 +1215,345 @@ private fun TabletContinuityInspectorPane(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         } else {
-            val unlocks = remember(inspectedEntry.catalog.tmdbId, activeEntries) {
-                activeEntries.filter { inspectedEntry.catalog.tmdbId in it.catalog.prerequisiteTmdbIds }
-            }
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+            // Wave 5 #6: Smooth card morph transition as you select different entries in split view
+            AnimatedContent(
+                targetState = inspectedEntry,
+                contentKey = { it.catalog.tmdbId },
+                transitionSpec = {
+                    (fadeIn(tween(200)) + scaleIn(tween(200), initialScale = 0.96f))
+                        .togetherWith(fadeOut(tween(140)))
+                },
+                label = "inspectorEntryCardMorph"
+            ) { entry ->
+                val byId = remember(activeEntries) { activeEntries.associateBy { it.catalog.tmdbId } }
+                val directPrereqs = remember(entry.catalog.tmdbId, byId) {
+                    entry.catalog.prerequisiteTmdbIds.mapNotNull { byId[it] }
+                }
+                val unlockImpact = remember(entry.catalog.tmdbId, activeEntries) {
+                    ContinuityGraphAnalyzer.computeDownstreamUnlockImpact(activeEntries, entry.catalog.tmdbId)
+                }
+
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateContentSize()
                 ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.Top
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        MultiversePosterThumbnail(
-                            catalog = inspectedEntry.catalog,
-                            modifier = Modifier
-                                .width(72.dp)
-                                .height(106.dp)
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = inspectedEntry.catalog.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "${inspectedEntry.catalog.earthId.canonicalName} • Year ${inspectedEntry.catalog.inUniverseYearStart}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = "${inspectedEntry.catalog.sagaName} • ${inspectedEntry.catalog.runtimeMinutes}m • ${ContentAdvisoryCatalog.ratingFor(inspectedEntry.catalog)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    Text(
-                        text = inspectedEntry.catalog.placementReasoning,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Text(
-                        text = "Comics: ${ContentAdvisoryCatalog.comicSourceInspiration(inspectedEntry.catalog)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-                    if (unlocks.isNotEmpty()) {
-                        Text(
-                            text = "Unlocks Next: ${unlocks.joinToString(", ") { it.catalog.title }}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.tertiary
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { onToggleWatched(inspectedEntry) },
-                            modifier = Modifier.weight(1f)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.Top
                         ) {
-                            Text(if (inspectedEntry.isWatched) "Unmark" else "Mark Watched")
+                            MultiversePosterThumbnail(
+                                catalog = entry.catalog,
+                                modifier = Modifier
+                                    .width(74.dp)
+                                    .height(110.dp)
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = entry.catalog.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "${entry.catalog.earthId.canonicalName} • Year ${entry.catalog.inUniverseYearStart}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "${entry.catalog.sagaName} • ${entry.remainingRuntimeMinutes}m left • ${ContentAdvisoryCatalog.ratingFor(entry.catalog)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (entry.isTvMultiEpisode) {
+                                    val epRange = entry.catalog.episodeRangeLabel.takeIf { it.isNotBlank() }?.let { "$it • " }.orEmpty()
+                                    Text(
+                                        text = "${epRange}Ep ${entry.effectiveWatchedEpisodes}/${entry.totalEpisodes}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                } else if (entry.catalog.postCreditsCount > 0) {
+                                    Text(
+                                        text = "${entry.catalog.postCreditsCount} Post-Credits Stinger${if (entry.catalog.postCreditsCount == 1) "" else "s"}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.tertiary
+                                    )
+                                }
+                            }
                         }
-                        OutlinedButton(
-                            onClick = { onOpenFullWatchSheet(inspectedEntry) },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Edit Watch Log")
-                        }
-                    }
-                    if (inspectedEntry.catalog.prerequisiteTmdbIds.isNotEmpty()) {
-                        TextButton(
-                            onClick = { onJumpToPrep(inspectedEntry.catalog.tmdbId) },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Open Prerequisite Prep Checklist →")
+
+                        when (subTab) {
+                            InspectorSubTab.QUICK_LOG -> {
+                                Text(
+                                    text = entry.catalog.placementReasoning,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(
+                                    text = "Comics: ${ContentAdvisoryCatalog.comicSourceInspiration(entry.catalog)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    val canStepEp = entry.isTvMultiEpisode && !entry.isWatched &&
+                                        (entry.effectiveWatchedEpisodes + 1) < entry.totalEpisodes
+                                    if (canStepEp) {
+                                        Button(
+                                            onClick = { onIncrementEpisode(entry) },
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(Icons.Default.PlusOne, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("+1 Ep")
+                                        }
+                                    }
+                                    Button(
+                                        onClick = { onToggleWatched(entry) },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(if (entry.isWatched) "Unmark" else "Watched")
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onOpenFullWatchSheet(entry) }
+                                    ) {
+                                        Text("Full Sheet")
+                                    }
+                                }
+
+                                // Inline 1-tap half-star rating bar
+                                val currentRating = entry.watchState?.personalRating
+                                Text(
+                                    text = if (currentRating != null) {
+                                        "Personal Rating: ${"%.1f".format(currentRating)}★"
+                                    } else {
+                                        "Quick 1-Tap Rating:"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    listOf(3.0f, 3.5f, 4.0f, 4.5f, 5.0f).forEach { stars ->
+                                        FilterChip(
+                                            selected = currentRating == stars,
+                                            onClick = { onQuickRate(entry, stars) },
+                                            label = {
+                                                Text("${"%.1f".format(stars)}★", style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        )
+                                    }
+                                }
+
+                                if (!entry.isTvMultiEpisode) {
+                                    HorizontalDivider()
+                                    Text(
+                                        text = "Theater Lock-Screen & Pixel Watch 4 Stinger Timer",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        FilledTonalButton(
+                                            onClick = {
+                                                WearSyncBridge.startTheaterSession(
+                                                    context = context,
+                                                    tmdbId = entry.catalog.tmdbId,
+                                                    title = entry.catalog.title,
+                                                    runtimeMinutes = entry.catalog.runtimeMinutes,
+                                                    postCreditsCount = entry.catalog.postCreditsCount,
+                                                    trailerOffsetMinutes = 0,
+                                                    scope = scope
+                                                )
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text("Start Direct", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                WearSyncBridge.startTheaterSession(
+                                                    context = context,
+                                                    tmdbId = entry.catalog.tmdbId,
+                                                    title = entry.catalog.title,
+                                                    runtimeMinutes = entry.catalog.runtimeMinutes,
+                                                    postCreditsCount = entry.catalog.postCreditsCount,
+                                                    trailerOffsetMinutes = 18,
+                                                    scope = scope
+                                                )
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text("+18m Trailers", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                }
+                            }
+
+                            InspectorSubTab.CHAIN -> {
+                                Text(
+                                    text = "Direct Prerequisites (${directPrereqs.count { it.isWatched }}/${directPrereqs.size} Ready)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (directPrereqs.isEmpty()) {
+                                    Text(
+                                        text = "Standalone Entry Point — 0 mandatory prerequisites required.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.tertiary
+                                    )
+                                } else {
+                                    directPrereqs.forEach { prereq ->
+                                        val edgeInfo = ContinuityGraphAnalyzer.describeCausalEdge(
+                                            prereq.catalog,
+                                            entry.catalog
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainer,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { onSelectEntry(prereq) }
+                                        ) {
+                                            Column(modifier = Modifier.padding(10.dp)) {
+                                                Text(
+                                                    text = "${if (prereq.isWatched) "✓" else "○"} ${prereq.catalog.title}",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (prereq.isWatched) {
+                                                        MaterialTheme.colorScheme.tertiary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurface
+                                                    }
+                                                )
+                                                Text(
+                                                    text = "${edgeInfo.type.label}: ${edgeInfo.whyItConnects}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (unlockImpact.newlyUnlockedOrImmediate.isNotEmpty() ||
+                                    unlockImpact.partiallyAdvanced.isNotEmpty()
+                                ) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "Downstream Unlocks",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                    (unlockImpact.newlyUnlockedOrImmediate + unlockImpact.partiallyAdvanced)
+                                        .take(5)
+                                        .forEach { dep ->
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable { onSelectEntry(dep) }
+                                            ) {
+                                                Text(
+                                                    text = "→ ${dep.catalog.title} (${dep.catalog.earthId.canonicalName})",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    modifier = Modifier.padding(10.dp)
+                                                )
+                                            }
+                                        }
+                                }
+
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (directPrereqs.isNotEmpty()) {
+                                        FilledTonalButton(
+                                            onClick = { onJumpToPrep(entry.catalog.tmdbId) },
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text("Open Prep Plan", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                    OutlinedButton(
+                                        onClick = onOpenGraph,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("Explore in Graph", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+
+                            InspectorSubTab.PRIMER -> {
+                                Text(
+                                    text = "Spoiler-Shielded 60-Second Continuity Primer",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Summarizes only your watched threads leading into ${entry.catalog.title} with zero future spoilers.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                FilledTonalButton(
+                                    onClick = {
+                                        if (isLoadingPrimer) return@FilledTonalButton
+                                        isLoadingPrimer = true
+                                        scope.launch {
+                                            primerReply = watcherEngine.askTheWatcher(
+                                                userQuestion = "Give me a 60-second 'Before You Press Play' spoiler-free continuity primer of the watched backstory threads I should remember right before starting ${entry.catalog.title}.",
+                                                activeEntries = activeEntries,
+                                                enforceSpoilerShield = true
+                                            )
+                                            isLoadingPrimer = false
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    if (isLoadingPrimer) {
+                                        CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
+                                    } else {
+                                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    }
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(if (primerReply == null) "Generate Watcher Primer" else "Refresh Watcher Primer")
+                                }
+
+                                primerReply?.let { reply ->
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainer,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = reply.title,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Text(
+                                                text = reply.answerMarkdown,
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
