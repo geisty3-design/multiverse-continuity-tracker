@@ -94,11 +94,21 @@ class MultiversePremiereMiniWidgetProvider : AppWidgetProvider() {
             }.minByOrNull { it.second }
 
             val prepReadyPct = nextPremiere?.let { (entry, _) ->
-                ContinuityGraphAnalyzer
-                    .buildPrepPlan(active, entry.catalog.tmdbId)
-                    .completionPercentage
-                    .roundToInt()
-                    .coerceIn(0, 100)
+                val plan = ContinuityGraphAnalyzer.computePrepPlan(
+                    targetTmdbId = entry.catalog.tmdbId,
+                    allActiveEntries = active,
+                    includeTransitiveChain = true,
+                    unwatchedOnly = false,
+                    dailyHoursBudget = 2f,
+                    today = today
+                )
+                if (plan == null || plan.totalPrerequisiteCount <= 0) {
+                    100
+                } else {
+                    ((plan.completedPrerequisiteCount * 100f) / plan.totalPrerequisiteCount)
+                        .roundToInt()
+                        .coerceIn(0, 100)
+                }
             } ?: pct
 
             val openIntent = Intent(context, MainActivity::class.java).apply {

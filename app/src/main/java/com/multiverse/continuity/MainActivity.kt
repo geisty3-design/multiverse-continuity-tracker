@@ -1230,7 +1230,7 @@ private fun TabletContinuityInspectorPane(
                     entry.catalog.prerequisiteTmdbIds.mapNotNull { byId[it] }
                 }
                 val unlockImpact = remember(entry.catalog.tmdbId, activeEntries) {
-                    ContinuityGraphAnalyzer.computeDownstreamUnlockImpact(activeEntries, entry.catalog.tmdbId)
+                    ContinuityGraphAnalyzer.computeDownstreamUnlockImpact(entry.catalog.tmdbId, activeEntries)
                 }
 
                 Card(
@@ -1416,9 +1416,9 @@ private fun TabletContinuityInspectorPane(
                                     )
                                 } else {
                                     directPrereqs.forEach { prereq ->
-                                        val edgeInfo = ContinuityGraphAnalyzer.describeCausalEdge(
-                                            prereq.catalog,
-                                            entry.catalog
+                                        val (edgeType, whyItConnects) = ContinuityGraphAnalyzer.classifyEdgeReason(
+                                            prereq,
+                                            entry
                                         )
                                         Surface(
                                             shape = RoundedCornerShape(10.dp),
@@ -1439,7 +1439,7 @@ private fun TabletContinuityInspectorPane(
                                                     }
                                                 )
                                                 Text(
-                                                    text = "${edgeInfo.type.label}: ${edgeInfo.whyItConnects}",
+                                                    text = "${edgeType.badgeLabel}: $whyItConnects",
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
@@ -1458,9 +1458,11 @@ private fun TabletContinuityInspectorPane(
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.secondary
                                     )
-                                    (unlockImpact.newlyUnlockedOrImmediate + unlockImpact.partiallyAdvanced)
+                                    val downstreamItems = unlockImpact.newlyUnlockedOrImmediate.map { it to "Ready Next" } +
+                                        unlockImpact.partiallyAdvanced
+                                    downstreamItems
                                         .take(5)
-                                        .forEach { dep ->
+                                        .forEach { (dep, statusTag) ->
                                             Surface(
                                                 shape = RoundedCornerShape(10.dp),
                                                 color = MaterialTheme.colorScheme.surfaceContainer,
@@ -1469,7 +1471,7 @@ private fun TabletContinuityInspectorPane(
                                                     .clickable { onSelectEntry(dep) }
                                             ) {
                                                 Text(
-                                                    text = "→ ${dep.catalog.title} (${dep.catalog.earthId.canonicalName})",
+                                                    text = "→ ${dep.catalog.title} (${dep.catalog.earthId.canonicalName} • $statusTag)",
                                                     style = MaterialTheme.typography.labelMedium,
                                                     modifier = Modifier.padding(10.dp)
                                                 )

@@ -404,11 +404,21 @@ object WearSyncBridge {
                 val days = ChronoUnit.DAYS.between(today, d)
                 if (days >= 0) entry to days else null
             }.sortedBy { it.second }.take(5).forEach { (entry, days) ->
-                val readyPct = ContinuityGraphAnalyzer
-                    .buildPrepPlan(active, entry.catalog.tmdbId)
-                    .completionPercentage
-                    .roundToInt()
-                    .coerceIn(0, 100)
+                val plan = ContinuityGraphAnalyzer.computePrepPlan(
+                    targetTmdbId = entry.catalog.tmdbId,
+                    allActiveEntries = active,
+                    includeTransitiveChain = true,
+                    unwatchedOnly = false,
+                    dailyHoursBudget = 2f,
+                    today = today
+                )
+                val readyPct = if (plan == null || plan.totalPrerequisiteCount <= 0) {
+                    100
+                } else {
+                    ((plan.completedPrerequisiteCount * 100f) / plan.totalPrerequisiteCount)
+                        .roundToInt()
+                        .coerceIn(0, 100)
+                }
                 premieresJson.put(
                     JSONObject().apply {
                         put("tmdbId", entry.catalog.tmdbId)
@@ -527,8 +537,7 @@ class PhoneWearListenerService : WearableListenerService() {
                     val stingersVerified = obj?.optBoolean("stingersVerified", false) == true
                     if (tmdbId.isNotBlank()) {
                         val existing = app.container.database.userWatchStateDao().getById(tmdbId)
-                        val catalog = app.container.database.mediaCatalogDao().getAllCatalogSnapshot()
-                            .firstOrNull { it.tmdbId == tmdbId }
+                        val catalog = app.container.database.mediaCatalogDao().getById(tmdbId)
                         val stingers = catalog?.postCreditsCount ?: 0
                         val updated = (existing ?: UserWatchStateEntity(
                             tmdbId = tmdbId,
@@ -569,8 +578,7 @@ class PhoneWearListenerService : WearableListenerService() {
                     when (action) {
                         "start" -> {
                             app.container.repository.ensureSeedCatalogLoaded()
-                            val catalog = app.container.database.mediaCatalogDao().getAllCatalogSnapshot()
-                                .firstOrNull { it.tmdbId == tmdbId }
+                            val catalog = app.container.database.mediaCatalogDao().getById(tmdbId)
                             if (catalog != null) {
                                 WearSyncBridge.startTheaterSession(
                                     context = applicationContext,
