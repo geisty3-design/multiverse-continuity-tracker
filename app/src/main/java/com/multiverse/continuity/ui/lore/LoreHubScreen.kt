@@ -5,9 +5,11 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.provider.CalendarContract
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -81,6 +83,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -91,10 +96,12 @@ import com.multiverse.continuity.data.local.entity.CustomWatchlistEntity
 import com.multiverse.continuity.data.local.entity.SavedWatcherThreadEntity
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
 import com.multiverse.continuity.data.repository.WatchStateBackupManager
+import com.multiverse.continuity.domain.lore.ActorVariantEntry
 import com.multiverse.continuity.domain.lore.CodexCategory
 import com.multiverse.continuity.domain.lore.CodexEntry
 import com.multiverse.continuity.domain.lore.MicroChronologyCatalog
 import com.multiverse.continuity.domain.lore.MultiverseCodexCatalog
+import com.multiverse.continuity.domain.lore.StingerPayoffStatus
 import com.multiverse.continuity.domain.lore.TrialOfTheWatcherCatalog
 import com.multiverse.continuity.domain.lore.WatcherContinuityEngine
 import com.multiverse.continuity.domain.lore.WatcherMoodVibe
@@ -129,6 +136,37 @@ private enum class ArchiveSubView(val label: String) {
     CHRONOLOGY_RETCONS("Years & Retcons")
 }
 
+private enum class CodexArcFilter(val label: String) {
+    ALL("All Arcs"),
+    IN_PROGRESS("In Progress"),
+    COMPLETED("Completed"),
+    UNSTARTED("Unstarted")
+}
+
+private enum class StingerVaultFilter(val label: String) {
+    ALL("All"),
+    UNVERIFIED("Unverified"),
+    DOOMSDAY_THREADS("Doomsday Threads"),
+    PAID_OFF("Paid Off")
+}
+
+private data class ChronologyEraBucket(
+    val shortLabel: String,
+    val titleLabel: String,
+    val yearRange: IntRange,
+    val anchorYear: Float
+)
+
+private val CHRONOLOGY_ERA_BUCKETS = listOf(
+    ChronologyEraBucket("<'50", "Ancient – WWII (≤1949)", Int.MIN_VALUE..1949, 1945f),
+    ChronologyEraBucket("'50–'89", "Cold War (1950–1989)", 1950..1989, 1973f),
+    ChronologyEraBucket("1990s", "1990s Mutant & Kree Era", 1990..1999, 1995f),
+    ChronologyEraBucket("'00–'11", "Legacy & Phase 1 (2000–2011)", 2000..2011, 2008f),
+    ChronologyEraBucket("'12–'17", "Avengers & Defenders (2012–2017)", 2012..2017, 2016f),
+    ChronologyEraBucket("'18–'23", "Snap & Blip Era (2018–2023)", 2018..2023, 2018f),
+    ChronologyEraBucket("'24–'29", "Multiverse Climax (2024–2029)", 2024..2099, 2027f)
+)
+
 private val SUGGESTED_WATCHER_PROMPTS = listOf(
     "Give me a spoiler-safe recap of my progress & what I need for Up Next",
     "What have I watched so far involving the Darkhold and Scarlet Witch?",
@@ -148,6 +186,7 @@ fun LoreHubScreen(
     initialSubTab: LoreSectionTab = LoreSectionTab.WATCHER_AI,
     onOpenWatchLog: (TimelineEntryRelation) -> Unit,
     onToggleWatched: (String, Boolean) -> Unit,
+    onVerifyStingers: (String, Boolean) -> Unit = { _, _ -> },
     onSaveCustomWatchlist: (CustomWatchlistEntity) -> Unit,
     onDeleteCustomWatchlist: (String) -> Unit,
     onSaveWatcherThread: (SavedWatcherThreadEntity) -> Unit = {},
@@ -204,6 +243,7 @@ fun LoreHubScreen(
                 activeEntries = activeEntries,
                 onOpenWatchLog = onOpenWatchLog,
                 onToggleWatched = onToggleWatched,
+                onJumpToPrepPlanner = onJumpToPrepPlanner,
                 onSaveCodexAsWatchlist = { codex ->
                     onSaveCustomWatchlist(
                         CustomWatchlistEntity(
@@ -220,7 +260,13 @@ fun LoreHubScreen(
 
             LoreSectionTab.INTERCUTS -> MultiverseArchivesSection(
                 activeEntries = activeEntries,
-                onOpenWatchLog = onOpenWatchLog
+                onOpenWatchLog = onOpenWatchLog,
+                onToggleWatched = onToggleWatched,
+                onVerifyStingers = onVerifyStingers,
+                onBuildCustomWatchlist = { wl ->
+                    onSaveCustomWatchlist(wl)
+                    onNavigateToPlaylists()
+                }
             )
         }
     }
@@ -1115,9 +1161,11 @@ private fun CodexSection(
     activeEntries: List<TimelineEntryRelation>,
     onOpenWatchLog: (TimelineEntryRelation) -> Unit,
     onToggleWatched: (String, Boolean) -> Unit,
+    onJumpToPrepPlanner: (String) -> Unit,
     onSaveCodexAsWatchlist: (CodexEntry) -> Unit
 ) {
     var categoryFilter by rememberSaveable { mutableStateOf<CodexCategory?>(null) }
+    var arcFilter by rememberSaveable { mutableStateOf(CodexArcFilter.ALL) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var expandedCodexId by rememberSaveable { mutableStateOf<String?>("tva_organization") }
     var expandOrgsCategory by rememberSaveable { mutableStateOf(true) }
@@ -1126,34 +1174,44 @@ private fun CodexSection(
     var expandLocationsCategory by rememberSaveable { mutableStateOf(false) }
     val byId = remember(activeEntries) { activeEntries.associateBy { it.catalog.tmdbId } }
 
-    val groupedCodex = remember(categoryFilter, searchQuery) {
+    val groupedCodex = remember(categoryFilter, arcFilter, searchQuery, byId) {
         val q = searchQuery.trim().lowercase()
         CodexCategory.entries
             .filter { categoryFilter == null || it == categoryFilter }
             .associateWith { cat ->
                 MultiverseCodexCatalog.CODEX_ENTRIES.filter { entry ->
-                    entry.category == cat && (
-                        q.isBlank() ||
-                            entry.name.lowercase().contains(q) ||
-                            entry.subtitle.lowercase().contains(q) ||
-                            entry.loreSummary.lowercase().contains(q) ||
-                            entry.searchKeywords.any { kw -> kw.contains(q) }
-                        )
+                    val matchesCategory = entry.category == cat
+                    val matchesSearch = q.isBlank() ||
+                        entry.name.lowercase().contains(q) ||
+                        entry.subtitle.lowercase().contains(q) ||
+                        entry.loreSummary.lowercase().contains(q) ||
+                        entry.searchKeywords.any { kw -> kw.contains(q) }
+                    val apps = entry.appearanceTmdbIds.mapNotNull { byId[it] }
+                    val watchedCount = apps.count { it.isWatched }
+                    val matchesArc = when (arcFilter) {
+                        CodexArcFilter.ALL -> true
+                        CodexArcFilter.IN_PROGRESS -> watchedCount in 1 until apps.size
+                        CodexArcFilter.COMPLETED -> apps.isNotEmpty() && watchedCount == apps.size
+                        CodexArcFilter.UNSTARTED -> watchedCount == 0
+                    }
+                    matchesCategory && matchesSearch && matchesArc
                 }
             }
             .filterValues { it.isNotEmpty() }
     }
 
+    val totalMatchingCount = remember(groupedCodex) { groupedCodex.values.sumOf { it.size } }
+
     LazyColumn(
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxSize()
     ) {
         item {
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Search ${MultiverseCodexCatalog.CODEX_ENTRIES.size} heroes, villains, relics & locations...") },
+                placeholder = { Text("Search ${MultiverseCodexCatalog.CODEX_ENTRIES.size} heroes, teams, relics & realms...") },
                 singleLine = true,
                 trailingIcon = {
                     if (searchQuery.isNotEmpty()) {
@@ -1167,30 +1225,54 @@ private fun CodexSection(
         }
 
         item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = categoryFilter == null,
-                    onClick = { categoryFilter = null },
-                    label = { Text("All (${MultiverseCodexCatalog.CODEX_ENTRIES.size})") }
-                )
-                CodexCategory.entries.forEach { cat ->
-                    val count = MultiverseCodexCatalog.CODEX_ENTRIES.count { it.category == cat }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     FilterChip(
-                        selected = categoryFilter == cat,
-                        onClick = { categoryFilter = cat },
-                        label = { Text("${cat.label} ($count)") }
+                        selected = categoryFilter == null,
+                        onClick = { categoryFilter = null },
+                        label = { Text("All (${MultiverseCodexCatalog.CODEX_ENTRIES.size})") }
                     )
+                    CodexCategory.entries.forEach { cat ->
+                        val count = MultiverseCodexCatalog.CODEX_ENTRIES.count { it.category == cat }
+                        FilterChip(
+                            selected = categoryFilter == cat,
+                            onClick = { categoryFilter = if (categoryFilter == cat) null else cat },
+                            label = { Text("${cat.label} ($count)") }
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CodexArcFilter.entries.forEach { af ->
+                        FilterChip(
+                            selected = arcFilter == af,
+                            onClick = { arcFilter = af },
+                            label = { Text(af.label, style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                    if (arcFilter != CodexArcFilter.ALL || searchQuery.isNotBlank() || categoryFilter != null) {
+                        Text(
+                            text = "$totalMatchingCount shown",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
 
         groupedCodex.forEach { (cat, entries) ->
-            val sectionExpanded = if (categoryFilter != null || searchQuery.isNotBlank()) {
+            val sectionExpanded = if (categoryFilter != null || arcFilter != CodexArcFilter.ALL || searchQuery.isNotBlank()) {
                 true
             } else {
                 when (cat) {
@@ -1238,7 +1320,7 @@ private fun CodexSection(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        if (categoryFilter == null && searchQuery.isBlank()) {
+                        if (categoryFilter == null && arcFilter == CodexArcFilter.ALL && searchQuery.isBlank()) {
                             Icon(
                                 imageVector = if (sectionExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                                 contentDescription = if (sectionExpanded) "Collapse section" else "Expand section",
@@ -1262,6 +1344,7 @@ private fun CodexSection(
                             expandedCodexId = if (expandedCodexId == codex.id) null else codex.id
                         },
                         onSaveAsWatchlist = { onSaveCodexAsWatchlist(codex) },
+                        onJumpToPrepPlanner = onJumpToPrepPlanner,
                         onOpenWatchLog = onOpenWatchLog,
                         onToggleWatched = onToggleWatched
                     )
@@ -1271,6 +1354,7 @@ private fun CodexSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CodexEntryCard(
     codex: CodexEntry,
@@ -1278,14 +1362,21 @@ private fun CodexEntryCard(
     isExpanded: Boolean,
     onToggleExpand: () -> Unit,
     onSaveAsWatchlist: () -> Unit,
+    onJumpToPrepPlanner: (String) -> Unit,
     onOpenWatchLog: (TimelineEntryRelation) -> Unit,
     onToggleWatched: (String, Boolean) -> Unit
 ) {
+    var peekFullLore by rememberSaveable(codex.id) { mutableStateOf(false) }
     val watchedCount = appearances.count { it.isWatched }
     val totalCount = appearances.size.coerceAtLeast(1)
-    val (progressiveStatus, progressiveBody) = remember(codex.id, appearances) {
-        MultiverseCodexCatalog.progressiveBio(codex, appearances, spoilerShieldOn = true)
+    val report = remember(codex.id, appearances, peekFullLore) {
+        MultiverseCodexCatalog.progressiveReport(
+            codex = codex,
+            appearances = appearances,
+            spoilerShieldOn = !peekFullLore
+        )
     }
+    val culminatingTarget = appearances.lastOrNull()
 
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -1336,27 +1427,97 @@ private fun CodexEntryCard(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Text(
-                text = progressiveStatus,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.secondary
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = report.statusLine,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.weight(1f)
+                )
+                if (watchedCount < appearances.size && appearances.isNotEmpty()) {
+                    TextButton(
+                        onClick = { peekFullLore = !peekFullLore },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier.height(26.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (peekFullLore) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (peekFullLore) "Re-shield" else "Shield (${report.lockedChaptersCount} locked)",
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+            }
 
             Text(
-                text = progressiveBody,
+                text = report.visibleBio,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            if (isExpanded && appearances.isNotEmpty()) {
-                OutlinedButton(
-                    onClick = onSaveAsWatchlist,
-                    modifier = Modifier.fillMaxWidth()
+            if (isExpanded && report.unlockedChapters.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(Icons.Default.PlaylistAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Build Rewatch Playlist (${appearances.size} Blocks)")
+                    report.unlockedChapters.forEach { ch ->
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            Text(
+                                text = "✓ ${ch.chapterTitle}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (isExpanded && appearances.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onSaveAsWatchlist,
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Default.PlaylistAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "Rewatch List (${appearances.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (culminatingTarget != null && appearances.size >= 2) {
+                        OutlinedButton(
+                            onClick = { onJumpToPrepPlanner(culminatingTarget.catalog.tmdbId) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            Icon(Icons.Default.MovieFilter, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Event Prep",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
                 }
                 HorizontalDivider()
                 appearances.forEach { entry ->
@@ -1405,20 +1566,37 @@ private fun CodexEntryCard(
 }
 
 /**
- * Combines Scene-Level Intercuts with Wave 6 #4 Post-Credits Stinger Vault,
- * Wave 6 #5 Actor & Variant Directory, and Wave 6 #6–#7 Century Year Scrubber & Retcon Notes.
+ * Wave 6 Vault & Guides Hub:
+ * 1) Post-Credits Stinger Vault & Payoff Tracker 2.0 (with 1-tap Stinger Verification & Doomsday Thread tracking)
+ * 2) Scene-Level Simultaneous Timestamp Intercuts (with 1-tap Playlist export)
+ * 3) 24+ Multiverse Actor & Variant Crossover Directory (spoiler-shielded twist cameos + 1-tap Variant Playlist)
+ * 4) Interactive Century Timeline Year Scrubber + Visual Era Density Histogram + 12 Collapsible TVA Retcon Dossiers
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MultiverseArchivesSection(
     activeEntries: List<TimelineEntryRelation>,
-    onOpenWatchLog: (TimelineEntryRelation) -> Unit
+    onOpenWatchLog: (TimelineEntryRelation) -> Unit,
+    onToggleWatched: (String, Boolean) -> Unit,
+    onVerifyStingers: (String, Boolean) -> Unit,
+    onBuildCustomWatchlist: (CustomWatchlistEntity) -> Unit
 ) {
-    var subView by rememberSaveable { mutableStateOf(ArchiveSubView.INTERCUTS) }
+    var subView by rememberSaveable { mutableStateOf(ArchiveSubView.STINGER_VAULT) }
     var expandedGuideId by rememberSaveable { mutableStateOf<String?>("furys_big_week") }
+
+    // Stinger Vault state
+    var stingerFilter by rememberSaveable { mutableStateOf(StingerVaultFilter.ALL) }
+    var stingerSearchQuery by rememberSaveable { mutableStateOf("") }
     var revealedStingerIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var showOnlyUncheckedStingers by remember { mutableStateOf(false) }
-    var selectedYearAnchor by remember { mutableFloatStateOf(2024f) }
+
+    // Actor Variant state
+    var actorSearchQuery by rememberSaveable { mutableStateOf("") }
+    var revealedActorIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    // Chronology Scrubber & Retcons state
+    var selectedYearAnchor by rememberSaveable { mutableFloatStateOf(2027f) }
+    var ancientPre1940Mode by rememberSaveable { mutableStateOf(false) }
+    var expandedRetconId by rememberSaveable { mutableStateOf<String?>("retcon_homecoming_8_years") }
 
     val byId = remember(activeEntries) { activeEntries.associateBy { it.catalog.tmdbId } }
 
@@ -1440,6 +1618,236 @@ private fun MultiverseArchivesSection(
         }
 
         when (subView) {
+            ArchiveSubView.STINGER_VAULT -> {
+                val allStingerPairs = remember(activeEntries) {
+                    activeEntries
+                        .filter { it.catalog.postCreditsCount > 0 || it.catalog.postCreditsHint.isNotBlank() }
+                        .sortedBy { it.effectiveNarrativeSortKey }
+                        .map { entry ->
+                            entry to MultiverseCodexCatalog.resolveStingerVaultAnalysis(entry, activeEntries)
+                        }
+                }
+                val totalStingers = allStingerPairs.size
+                val verifiedStingers = allStingerPairs.count { it.second.isFullyVerifiedByViewer }
+                val doomsdayThreadCount = allStingerPairs.count {
+                    it.second.status == StingerPayoffStatus.PENDING_DOOMSDAY_CLIMAX
+                }
+
+                val filteredStingers = remember(allStingerPairs, stingerFilter, stingerSearchQuery) {
+                    val q = stingerSearchQuery.trim().lowercase()
+                    allStingerPairs.filter { (entry, analysis) ->
+                        val matchesFilter = when (stingerFilter) {
+                            StingerVaultFilter.ALL -> true
+                            StingerVaultFilter.UNVERIFIED -> !analysis.isFullyVerifiedByViewer
+                            StingerVaultFilter.DOOMSDAY_THREADS ->
+                                analysis.status == StingerPayoffStatus.PENDING_DOOMSDAY_CLIMAX ||
+                                    analysis.status == StingerPayoffStatus.OPEN_FUTURE_THREAD
+                            StingerVaultFilter.PAID_OFF -> analysis.status == StingerPayoffStatus.PAID_OFF
+                        }
+                        val matchesSearch = q.isBlank() ||
+                            entry.catalog.title.lowercase().contains(q) ||
+                            entry.catalog.postCreditsHint.lowercase().contains(q) ||
+                            analysis.payoffNote.lowercase().contains(q)
+                        matchesFilter && matchesSearch
+                    }
+                }
+
+                LazyColumn(
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    item {
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Post-Credits Stinger Vault",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "$verifiedStingers / $totalStingers Verified",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                LinearProgressIndicator(
+                                    progress = {
+                                        (verifiedStingers.toFloat() / totalStingers.coerceAtLeast(1).toFloat())
+                                            .coerceIn(0f, 1f)
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Text(
+                                    text = "$doomsdayThreadCount stingers actively set up Avengers: Doomsday & Secret Wars. Tap ✓ Verify to log watched credits scenes.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedTextField(
+                                value = stingerSearchQuery,
+                                onValueChange = { stingerSearchQuery = it },
+                                placeholder = { Text("Search post-credits scenes, cameos, or payoffs...") },
+                                singleLine = true,
+                                trailingIcon = {
+                                    if (stingerSearchQuery.isNotEmpty()) {
+                                        IconButton(onClick = { stingerSearchQuery = "" }) {
+                                            Icon(Icons.Default.Close, contentDescription = "Clear")
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                StingerVaultFilter.entries.forEach { sf ->
+                                    FilterChip(
+                                        selected = stingerFilter == sf,
+                                        onClick = { stingerFilter = sf },
+                                        label = { Text(sf.label, style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    items(filteredStingers, key = { "stinger_${it.first.catalog.tmdbId}" }) { (item, analysis) ->
+                        val unlocked = item.isWatched || item.catalog.tmdbId in revealedStingerIds
+                        val statusBadgeColor = when (analysis.status) {
+                            StingerPayoffStatus.PAID_OFF -> MaterialTheme.colorScheme.primary
+                            StingerPayoffStatus.PENDING_DOOMSDAY_CLIMAX -> MaterialTheme.colorScheme.tertiary
+                            StingerPayoffStatus.OPEN_FUTURE_THREAD -> MaterialTheme.colorScheme.secondary
+                            StingerPayoffStatus.EPILOGUE_COMEDY -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        val payoffEntries = analysis.payoffTmdbIds.mapNotNull { byId[it] }
+
+                        Card(
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable { onOpenWatchLog(item) }
+                                    ) {
+                                        Text(item.catalog.title, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = "${item.catalog.postCreditsCount.coerceAtLeast(1)} Scene(s) • ${item.catalog.earthId.canonicalName} • ${analysis.status.label}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = statusBadgeColor,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        FilterChip(
+                                            selected = analysis.isFullyVerifiedByViewer,
+                                            onClick = {
+                                                onVerifyStingers(
+                                                    item.catalog.tmdbId,
+                                                    !analysis.isFullyVerifiedByViewer
+                                                )
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = if (analysis.isFullyVerifiedByViewer) "✓ Verified" else "Verify",
+                                                    style = MaterialTheme.typography.labelSmall
+                                                )
+                                            }
+                                        )
+                                        IconButton(
+                                            onClick = {
+                                                revealedStingerIds = if (item.catalog.tmdbId in revealedStingerIds) {
+                                                    revealedStingerIds - item.catalog.tmdbId
+                                                } else {
+                                                    revealedStingerIds + item.catalog.tmdbId
+                                                }
+                                            }
+                                        ) {
+                                            Icon(
+                                                imageVector = if (unlocked) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                                contentDescription = "Toggle Stinger Spoiler Shield",
+                                                tint = MaterialTheme.colorScheme.tertiary
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Text(
+                                    text = if (unlocked) {
+                                        item.catalog.postCreditsHint.ifBlank {
+                                            "${item.catalog.postCreditsCount} theatrical credits stinger scene(s)."
+                                        }
+                                    } else {
+                                        "Spoiler Shield Active — Verify stinger, mark watched, or tap eye icon to peek scene & payoff notes."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (unlocked) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+
+                                if (unlocked && analysis.payoffNote.isNotBlank()) {
+                                    Text(
+                                        text = "Continuity Impact: ${analysis.payoffNote}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                }
+
+                                if (unlocked && payoffEntries.isNotEmpty()) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        payoffEntries.forEach { target ->
+                                            AssistChip(
+                                                onClick = { onOpenWatchLog(target) },
+                                                label = {
+                                                    Text(
+                                                        text = "Payoff → " + (if (target.isWatched) "✓ " else "") + target.catalog.title,
+                                                        style = MaterialTheme.typography.labelSmall
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             ArchiveSubView.INTERCUTS -> {
                 LazyColumn(
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
@@ -1490,6 +1898,24 @@ private fun MultiverseArchivesSection(
                                 )
                                 Text(guide.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 if (isExpanded) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            onBuildCustomWatchlist(
+                                                CustomWatchlistEntity(
+                                                    listId = "intercut_${guide.id}_${System.currentTimeMillis()}",
+                                                    name = guide.title,
+                                                    description = guide.eraLabel,
+                                                    tmdbIds = guide.involvedTmdbIds.distinct(),
+                                                    createdAtEpochMs = System.currentTimeMillis()
+                                                )
+                                            )
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Icon(Icons.Default.PlaylistAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Build Intercut Playlist (${guide.involvedTmdbIds.distinct().size} Blocks)")
+                                    }
                                     HorizontalDivider()
                                     guide.steps.forEachIndexed { idx, step ->
                                         val entry = byId[step.tmdbId]
@@ -1524,122 +1950,47 @@ private fun MultiverseArchivesSection(
                 }
             }
 
-            ArchiveSubView.STINGER_VAULT -> {
-                val stingerEntries = remember(activeEntries, showOnlyUncheckedStingers) {
-                    activeEntries
-                        .filter { it.catalog.postCreditsCount > 0 || it.catalog.postCreditsHint.isNotBlank() }
-                        .sortedBy { it.effectiveNarrativeSortKey }
-                        .filter { entry ->
-                            if (!showOnlyUncheckedStingers) true
-                            else {
-                                val ws = entry.watchState
-                                ws?.midCreditsWatched != true || (entry.catalog.postCreditsCount >= 2 && ws.postCreditsWatched != true)
-                            }
-                        }
-                }
-
-                LazyColumn(
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Post-Credits Stinger Vault (${stingerEntries.size})",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            FilterChip(
-                                selected = showOnlyUncheckedStingers,
-                                onClick = { showOnlyUncheckedStingers = !showOnlyUncheckedStingers },
-                                label = { Text("Unverified Only", style = MaterialTheme.typography.labelSmall) }
-                            )
-                        }
-                    }
-                    items(stingerEntries, key = { "stinger_${it.catalog.tmdbId}" }) { item ->
-                        val unlocked = item.isWatched || item.catalog.tmdbId in revealedStingerIds
-                        val downstreamPayoffs = remember(item.catalog.tmdbId, activeEntries) {
-                            activeEntries.filter { item.catalog.tmdbId in it.catalog.prerequisiteTmdbIds }
-                        }
-                        Card(
-                            shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f).clickable { onOpenWatchLog(item) }) {
-                                        Text(item.catalog.title, fontWeight = FontWeight.Bold)
-                                        Text(
-                                            text = "${item.catalog.postCreditsCount} Scene(s) • ${item.catalog.earthId.canonicalName}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.tertiary
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            revealedStingerIds = if (item.catalog.tmdbId in revealedStingerIds) {
-                                                revealedStingerIds - item.catalog.tmdbId
-                                            } else {
-                                                revealedStingerIds + item.catalog.tmdbId
-                                            }
-                                        }
-                                    ) {
-                                        Icon(
-                                            imageVector = if (unlocked) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                            contentDescription = "Toggle Stinger Spoiler Shield",
-                                            tint = MaterialTheme.colorScheme.tertiary
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = if (unlocked) {
-                                        item.catalog.postCreditsHint.ifBlank { "${item.catalog.postCreditsCount} theatrical credits stinger scene(s)." }
-                                    } else {
-                                        "Spoiler Shield Active — Mark watched or tap eye icon to inspect stinger hook"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (unlocked) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                if (unlocked && downstreamPayoffs.isNotEmpty()) {
-                                    Text(
-                                        text = "Paid Off In: ${downstreamPayoffs.joinToString(", ") { it.catalog.title }}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
             ArchiveSubView.ACTOR_VARIANTS -> {
+                val filteredActors = remember(actorSearchQuery) {
+                    val q = actorSearchQuery.trim().lowercase()
+                    if (q.isBlank()) {
+                        MultiverseCodexCatalog.ACTOR_VARIANT_DIRECTORY
+                    } else {
+                        MultiverseCodexCatalog.ACTOR_VARIANT_DIRECTORY.filter { actor ->
+                            actor.actorName.lowercase().contains(q) ||
+                                actor.rolesSummary.lowercase().contains(q) ||
+                                actor.crossoverInsight.lowercase().contains(q)
+                        }
+                    }
+                }
+
                 LazyColumn(
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     item {
-                        Text(
-                            text = "Actors portraying multiple Marvel characters or cross-Earth variants across cinema and television.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        OutlinedTextField(
+                            value = actorSearchQuery,
+                            onValueChange = { actorSearchQuery = it },
+                            placeholder = { Text("Search ${MultiverseCodexCatalog.ACTOR_VARIANT_DIRECTORY.size} cross-Earth actors & dual Marvel roles...") },
+                            singleLine = true,
+                            trailingIcon = {
+                                if (actorSearchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { actorSearchQuery = "" }) {
+                                        Icon(Icons.Default.Close, contentDescription = "Clear")
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
-                    items(MultiverseCodexCatalog.ACTOR_VARIANT_DIRECTORY, key = { it.id }) { actor ->
+                    items(filteredActors, key = { it.id }) { actor: ActorVariantEntry ->
+                        val featuredEntries = actor.featuredTmdbIds.mapNotNull { byId[it] }
+                        val watchedFeatured = featuredEntries.count { it.isWatched }
+                        val gateEntry = actor.twistGateTmdbId?.let { byId[it] }
+                        val twistShielded = gateEntry != null && !gateEntry.isWatched && actor.id !in revealedActorIds
+
                         Card(
                             shape = RoundedCornerShape(14.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -1647,16 +1998,64 @@ private fun MultiverseArchivesSection(
                         ) {
                             Column(
                                 modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(actor.actorName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text(actor.rolesSummary, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                                Text(actor.crossoverInsight, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = actor.actorName,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = "$watchedFeatured/${featuredEntries.size} seen",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.tertiary,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        if (gateEntry != null && !gateEntry.isWatched) {
+                                            IconButton(
+                                                onClick = {
+                                                    revealedActorIds = if (actor.id in revealedActorIds) {
+                                                        revealedActorIds - actor.id
+                                                    } else {
+                                                        revealedActorIds + actor.id
+                                                    }
+                                                }
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (twistShielded) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                                    contentDescription = "Toggle Cameo Spoiler Shield",
+                                                    tint = MaterialTheme.colorScheme.tertiary
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = if (twistShielded) actor.spoilerSafeHook else actor.rolesSummary,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = if (twistShielded) {
+                                        "Surprise Multiverse cameo shielded until ${gateEntry?.catalog?.title ?: "crossover"} is watched (tap eye icon to reveal)."
+                                    } else {
+                                        actor.crossoverInsight
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    actor.featuredTmdbIds.mapNotNull { byId[it] }.forEach { entry ->
+                                    featuredEntries.forEach { entry ->
                                         AssistChip(
                                             onClick = { onOpenWatchLog(entry) },
                                             label = {
@@ -1668,6 +2067,25 @@ private fun MultiverseArchivesSection(
                                         )
                                     }
                                 }
+                                OutlinedButton(
+                                    onClick = {
+                                        onBuildCustomWatchlist(
+                                            CustomWatchlistEntity(
+                                                listId = "actor_${actor.id}_${System.currentTimeMillis()}",
+                                                name = "${actor.actorName} Multiverse Double-Feature",
+                                                description = actor.spoilerSafeHook,
+                                                tmdbIds = actor.featuredTmdbIds,
+                                                createdAtEpochMs = System.currentTimeMillis()
+                                            )
+                                        )
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Default.PlaylistAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Build Variant Playlist (${featuredEntries.size} Titles)", style = MaterialTheme.typography.labelMedium)
+                                }
                             }
                         }
                     }
@@ -1676,18 +2094,34 @@ private fun MultiverseArchivesSection(
 
             ArchiveSubView.CHRONOLOGY_RETCONS -> {
                 val targetYr = selectedYearAnchor.roundToInt()
-                val nearYearEntries = remember(activeEntries, targetYr) {
+                val bucketStats = remember(activeEntries) {
+                    CHRONOLOGY_ERA_BUCKETS.map { bucket ->
+                        val items = activeEntries.filter { it.catalog.inUniverseYearStart in bucket.yearRange }
+                        Triple(bucket, items.size, items.count { it.isWatched })
+                    }
+                }
+                val nearYearEntries = remember(activeEntries, targetYr, ancientPre1940Mode) {
                     activeEntries
-                        .filter { kotlin.math.abs(it.catalog.inUniverseYearStart - targetYr) <= 1 }
+                        .filter {
+                            if (ancientPre1940Mode) {
+                                it.catalog.inUniverseYearStart < 1940
+                            } else {
+                                kotlin.math.abs(it.catalog.inUniverseYearStart - targetYr) <= 1
+                            }
+                        }
                         .sortedBy { it.effectiveChronologicalSortKey }
                 }
+                val barTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                val barTotalColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.34f)
+                val barWatchedColor = MaterialTheme.colorScheme.primary
+                val barActiveColor = MaterialTheme.colorScheme.tertiary
 
                 LazyColumn(
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    // Wave 6 #6: Interactive Century Timeline Year Scrubber
+                    // Wave 6 #6: Interactive Century Timeline Year Scrubber + Visual Era Density Histogram
                     item {
                         Card(
                             shape = RoundedCornerShape(16.dp),
@@ -1696,52 +2130,255 @@ private fun MultiverseArchivesSection(
                         ) {
                             Column(
                                 modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text(
-                                    text = "Century Chronology Scrubber • Year $targetYr (${nearYearEntries.size} blocks ±1 yr)",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Slider(
-                                    value = selectedYearAnchor,
-                                    onValueChange = { selectedYearAnchor = it },
-                                    valueRange = 1942f..2029f
-                                )
-                                nearYearEntries.take(6).forEach { e ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Text(
-                                        text = "• [${e.catalog.inUniverseYearStart}] ${e.catalog.title} (${e.catalog.earthId.canonicalName})",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        modifier = Modifier.clickable { onOpenWatchLog(e) }
+                                        text = if (ancientPre1940Mode) {
+                                            "Ancient & Pre-WWII Origins (<1940)"
+                                        } else {
+                                            "Century Scrubber • Year $targetYr ± 1 yr"
+                                        },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
                                     )
+                                    Text(
+                                        text = "${nearYearEntries.count { it.isWatched }}/${nearYearEntries.size} watched",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+
+                                // Visual Era Density Bar Chart (tap any column to jump directly to that historical era)
+                                val maxBucketTotal = bucketStats.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.Bottom
+                                ) {
+                                    bucketStats.forEach { (bucket, totalInEra, watchedInEra) ->
+                                        val isSelectedEra = if (ancientPre1940Mode) {
+                                            bucket.shortLabel == "<'50"
+                                        } else {
+                                            targetYr in bucket.yearRange
+                                        }
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable {
+                                                    ancientPre1940Mode = false
+                                                    selectedYearAnchor = bucket.anchorYear
+                                                }
+                                        ) {
+                                            Text(
+                                                text = totalInEra.toString(),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (isSelectedEra) barActiveColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontWeight = if (isSelectedEra) FontWeight.Bold else FontWeight.Normal
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(54.dp)
+                                            ) {
+                                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                                    val corner = CornerRadius(8f, 8f)
+                                                    drawRoundRect(
+                                                        color = barTrackColor,
+                                                        size = size,
+                                                        cornerRadius = corner
+                                                    )
+                                                    val totalRatio = (totalInEra.toFloat() / maxBucketTotal.toFloat()).coerceIn(0.08f, 1f)
+                                                    val totalH = size.height * totalRatio
+                                                    drawRoundRect(
+                                                        color = if (isSelectedEra) barActiveColor.copy(alpha = 0.42f) else barTotalColor,
+                                                        topLeft = Offset(0f, size.height - totalH),
+                                                        size = Size(size.width, totalH),
+                                                        cornerRadius = corner
+                                                    )
+                                                    if (watchedInEra > 0 && totalInEra > 0) {
+                                                        val watchedH = totalH * (watchedInEra.toFloat() / totalInEra.toFloat()).coerceIn(0f, 1f)
+                                                        drawRoundRect(
+                                                            color = if (isSelectedEra) barActiveColor else barWatchedColor,
+                                                            topLeft = Offset(0f, size.height - watchedH),
+                                                            size = Size(size.width, watchedH),
+                                                            cornerRadius = corner
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            Spacer(modifier = Modifier.height(3.dp))
+                                            Text(
+                                                text = bucket.shortLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1,
+                                                color = if (isSelectedEra) barActiveColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontWeight = if (isSelectedEra) FontWeight.Bold else FontWeight.Normal
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    FilterChip(
+                                        selected = ancientPre1940Mode,
+                                        onClick = { ancientPre1940Mode = !ancientPre1940Mode },
+                                        label = { Text("<1940 Origins", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                    Slider(
+                                        value = selectedYearAnchor,
+                                        onValueChange = {
+                                            ancientPre1940Mode = false
+                                            selectedYearAnchor = it
+                                        },
+                                        valueRange = 1942f..2029f,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+
+                                HorizontalDivider()
+
+                                if (nearYearEntries.isEmpty()) {
+                                    Text(
+                                        text = "No catalog blocks set in Year $targetYr ± 1. Slide or tap an era column above.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                } else {
+                                    nearYearEntries.take(10).forEach { e ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { onOpenWatchLog(e) }
+                                                .padding(vertical = 3.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "[${e.catalog.inUniverseYearStart}] ${e.catalog.title}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                                Text(
+                                                    text = "${e.catalog.earthId.canonicalName} • ${e.catalog.productionStudio}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = e.catalog.earthId.badgeColor()
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = { onToggleWatched(e.catalog.tmdbId, !e.isWatched) },
+                                                modifier = Modifier.size(32.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (e.isWatched) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                                                    contentDescription = "Toggle Watched",
+                                                    tint = if (e.isWatched) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (nearYearEntries.size > 10) {
+                                        Text(
+                                            text = "+ ${nearYearEntries.size - 10} more blocks in this window",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
 
-                    // Wave 6 #7: Curated Timeline Discrepancy & Retcon Field Notes
+                    // Wave 6 #7: 12 Curated TVA Timeline Discrepancy & Retcon Field Notes
                     item {
-                        Text(
-                            text = "Curated Timeline Discrepancy & Retcon Field Notes",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "TVA Continuity & Retcon Dossiers (${MultiverseCodexCatalog.TIMELINE_DISCREPANCY_NOTES.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Tap any dossier to inspect official chronology resolutions and jump to linked projects.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                     items(MultiverseCodexCatalog.TIMELINE_DISCREPANCY_NOTES, key = { it.id }) { note ->
+                        val isExpanded = expandedRetconId == note.id
+                        val relatedEntries = note.relatedTmdbIds.mapNotNull { byId[it] }
+
                         Card(
                             shape = RoundedCornerShape(14.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    expandedRetconId = if (isExpanded) null else note.id
+                                }
                         ) {
                             Column(
                                 modifier = Modifier.padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text(note.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                Text(note.eraTag, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
-                                Text("Puzzle: ${note.puzzleSummary}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("Official Resolution: ${note.officialResolution}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(note.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                        Text(note.eraTag, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+                                    }
+                                    Icon(
+                                        imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                        contentDescription = null
+                                    )
+                                }
+                                if (isExpanded) {
+                                    HorizontalDivider()
+                                    Text(
+                                        text = "Continuity Puzzle: ${note.puzzleSummary}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = "Official Resolution: ${note.officialResolution}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    if (relatedEntries.isNotEmpty()) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            relatedEntries.forEach { entry ->
+                                                AssistChip(
+                                                    onClick = { onOpenWatchLog(entry) },
+                                                    label = {
+                                                        Text(
+                                                            (if (entry.isWatched) "✓ " else "") + entry.catalog.title,
+                                                            style = MaterialTheme.typography.labelSmall
+                                                        )
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

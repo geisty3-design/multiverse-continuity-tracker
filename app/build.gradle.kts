@@ -14,8 +14,8 @@ android {
         applicationId = "com.multiverse.continuity"
         minSdk = 26
         targetSdk = 35
-        versionCode = 60500
-        versionName = "6.5.0"
+        versionCode = 60600
+        versionName = "6.6.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

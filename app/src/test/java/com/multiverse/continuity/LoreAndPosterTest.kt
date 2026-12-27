@@ -41,31 +41,51 @@ class LoreAndPosterTest {
             .map { it.jsonObject.getValue("tmdbId").jsonPrimitive.content }
             .toSet()
 
-        assertTrue("Expected >= 75 Codex entries in Wave 6", MultiverseCodexCatalog.CODEX_ENTRIES.size >= 75)
+        assertTrue("Expected >= 100 Codex entries in Wave 6", MultiverseCodexCatalog.CODEX_ENTRIES.size >= 100)
+        assertEquals(
+            "All Codex entry IDs must be unique",
+            MultiverseCodexCatalog.CODEX_ENTRIES.size,
+            MultiverseCodexCatalog.CODEX_ENTRIES.map { it.id }.toSet().size
+        )
         assertTrue(
             MultiverseCodexCatalog.CODEX_ENTRIES.count {
                 it.category == CodexCategory.ORGANIZATION_TEAM
-            } >= 12
+            } >= 20
         )
         assertTrue(
             MultiverseCodexCatalog.CODEX_ENTRIES.count {
                 it.category == CodexCategory.NEXUS_LOCATION
-            } >= 10
+            } >= 13
         )
         for (entry in MultiverseCodexCatalog.CODEX_ENTRIES) {
             assertTrue("Codex ${entry.id} has empty appearances", entry.appearanceTmdbIds.isNotEmpty())
             for (id in entry.appearanceTmdbIds) {
                 assertTrue("Codex ${entry.id} references unknown tmdbId $id", id in seedIds)
             }
+            for (ms in entry.milestones) {
+                assertTrue(
+                    "Codex ${entry.id} milestone '${ms.chapterTitle}' references unknown tmdbId ${ms.unlockAfterTmdbId}",
+                    ms.unlockAfterTmdbId in seedIds
+                )
+                assertTrue(
+                    "Codex ${entry.id} milestone '${ms.chapterTitle}' must be one of entry.appearanceTmdbIds",
+                    ms.unlockAfterTmdbId in entry.appearanceTmdbIds
+                )
+            }
         }
 
+        assertTrue("Expected >= 24 Actor Variant profiles", MultiverseCodexCatalog.ACTOR_VARIANT_DIRECTORY.size >= 24)
         for (actor in MultiverseCodexCatalog.ACTOR_VARIANT_DIRECTORY) {
             assertTrue("Actor ${actor.id} has empty featuredTmdbIds", actor.featuredTmdbIds.isNotEmpty())
             for (id in actor.featuredTmdbIds) {
                 assertTrue("Actor ${actor.id} references unknown tmdbId $id", id in seedIds)
             }
+            actor.twistGateTmdbId?.let { gateId ->
+                assertTrue("Actor ${actor.id} twistGateTmdbId $gateId not in seedIds", gateId in seedIds)
+            }
         }
 
+        assertTrue("Expected >= 12 Continuity Discrepancy Notes", MultiverseCodexCatalog.TIMELINE_DISCREPANCY_NOTES.size >= 12)
         for (note in MultiverseCodexCatalog.TIMELINE_DISCREPANCY_NOTES) {
             assertTrue("Discrepancy ${note.id} has empty relatedTmdbIds", note.relatedTmdbIds.isNotEmpty())
             for (id in note.relatedTmdbIds) {
@@ -1060,6 +1080,107 @@ class LoreAndPosterTest {
             today = java.time.LocalDate.of(2026, 12, 26)
         )
         assertEquals(3, streak)
+    }
+
+    @Test
+    fun `Wave 6 multi-stage progressiveReport shields downstream spoilers and StingerVaultAnalysis classifies payoffs`() {
+        val ironManCodex = MultiverseCodexCatalog.CODEX_ENTRIES.first { it.id == "iron_man_stark" }
+
+        fun appEntry(
+            id: String,
+            title: String,
+            watched: Boolean,
+            pcCount: Int = 0,
+            midVerified: Boolean = false,
+            postVerified: Boolean = false
+        ) = TimelineEntryRelation(
+            catalog = MediaCatalogEntity(
+                tmdbId = id,
+                mediaType = MediaType.MOVIE,
+                title = title,
+                posterUrl = null,
+                releaseDate = "2008-05-02",
+                productionStudio = "Marvel Studios",
+                earthId = EarthId.EARTH_616,
+                inUniverseYearStart = 2008,
+                chronologicalSortKey = 10.0,
+                narrativeMultiverseSortKey = 10.0,
+                placementSource = PlacementSource.CURATED,
+                placementReasoning = "Test",
+                postCreditsCount = pcCount
+            ),
+            watchState = if (watched || midVerified || postVerified) {
+                UserWatchStateEntity(
+                    tmdbId = id,
+                    isWatched = watched,
+                    midCreditsWatched = midVerified,
+                    postCreditsWatched = postVerified
+                )
+            } else {
+                null
+            }
+        )
+
+        // 0 watched -> Unstarted Arc, shields all milestones
+        val unstartedApps = ironManCodex.appearanceTmdbIds.map { appEntry(it, it, watched = false) }
+        val unstartedReport = MultiverseCodexCatalog.progressiveReport(ironManCodex, unstartedApps, spoilerShieldOn = true)
+        assertTrue(unstartedReport.statusLine.startsWith("Unstarted Arc"))
+        assertTrue(unstartedReport.isPartiallyShielded)
+        assertTrue(unstartedReport.unlockedChapters.isEmpty())
+        assertFalse(unstartedReport.visibleBio.contains("Time Heist"))
+        assertFalse(unstartedReport.visibleBio.contains("Nano Gauntlet"))
+
+        // Only Iron Man (2008) watched -> unlocks 2008 Mark I Awakening, strictly shields Endgame snap!
+        val oneWatchedApps = ironManCodex.appearanceTmdbIds.map { id ->
+            appEntry(id, if (id == "movie:1726") "Iron Man" else id, watched = id == "movie:1726")
+        }
+        val partialReport = MultiverseCodexCatalog.progressiveReport(ironManCodex, oneWatchedApps, spoilerShieldOn = true)
+        assertTrue(partialReport.isPartiallyShielded)
+        assertEquals(1, partialReport.unlockedChapters.size)
+        assertEquals("2008 Mark I Awakening", partialReport.unlockedChapters.first().chapterTitle)
+        assertTrue(partialReport.lockedChaptersCount >= 4)
+        assertTrue(partialReport.visibleBio.contains("Afghanistan"))
+        assertFalse("Partial watch must NOT leak Endgame Time-Heist", partialReport.visibleBio.contains("Time-Heist"))
+        assertFalse("Partial watch must NOT leak Nano Gauntlet", partialReport.visibleBio.contains("Nano Gauntlet"))
+
+        // Spoiler Shield toggled off ("Peek") or 100% complete -> unlocks full loreSummary
+        val peekReport = MultiverseCodexCatalog.progressiveReport(ironManCodex, oneWatchedApps, spoilerShieldOn = false)
+        assertFalse(peekReport.isPartiallyShielded)
+        assertEquals(0, peekReport.lockedChaptersCount)
+        assertTrue(peekReport.visibleBio.contains("Time Heist"))
+
+        // Non-milestone entry partially watched -> still shields full loreSummary behind safe ledger
+        val sentryCodex = MultiverseCodexCatalog.CODEX_ENTRIES.first { it.id == "sentry_bob_void" }
+        val sentryPartialApps = listOf(
+            appEntry("movie:986056", "Thunderbolts*", watched = true),
+            appEntry("movie:1003596", "Avengers: Doomsday", watched = false),
+            appEntry("movie:1003598", "Avengers: Secret Wars", watched = false)
+        )
+        val sentryPartialReport = MultiverseCodexCatalog.progressiveReport(sentryCodex, sentryPartialApps, spoilerShieldOn = true)
+        assertTrue(sentryPartialReport.isPartiallyShielded)
+        assertTrue(sentryPartialReport.visibleBio.contains("remain spoiler-shielded"))
+
+        // Stinger Vault Payoff Tracker 2.0 classification & verification checks
+        val f4Unverified = appEntry("movie:617126", "The Fantastic Four: First Steps", watched = true, pcCount = 2)
+        val f4Analysis = MultiverseCodexCatalog.resolveStingerVaultAnalysis(f4Unverified, sentryPartialApps)
+        assertEquals(com.multiverse.continuity.domain.lore.StingerPayoffStatus.PENDING_DOOMSDAY_CLIMAX, f4Analysis.status)
+        assertTrue("movie:1003596" in f4Analysis.payoffTmdbIds)
+        assertFalse(f4Analysis.isFullyVerifiedByViewer)
+
+        val f4Verified = appEntry(
+            "movie:617126",
+            "The Fantastic Four: First Steps",
+            watched = true,
+            pcCount = 2,
+            midVerified = true,
+            postVerified = true
+        )
+        assertTrue(MultiverseCodexCatalog.resolveStingerVaultAnalysis(f4Verified, sentryPartialApps).isFullyVerifiedByViewer)
+
+        val im1Verified = appEntry("movie:1726", "Iron Man", watched = true, pcCount = 1, midVerified = true, postVerified = false)
+        val im1Analysis = MultiverseCodexCatalog.resolveStingerVaultAnalysis(im1Verified, oneWatchedApps)
+        assertEquals(com.multiverse.continuity.domain.lore.StingerPayoffStatus.PAID_OFF, im1Analysis.status)
+        assertTrue(im1Analysis.isFullyVerifiedByViewer)
     }
 }
 

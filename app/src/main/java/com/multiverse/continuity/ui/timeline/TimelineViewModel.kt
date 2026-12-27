@@ -435,6 +435,29 @@ class TimelineViewModel(
         }
     }
 
+    fun verifyPostCreditsStinger(tmdbId: String, verified: Boolean) {
+        val currentEntry = uiState.value.activeEntries.firstOrNull { it.catalog.tmdbId == tmdbId } ?: return
+        val priorState = currentEntry.watchState
+        val priorMap = mapOf(tmdbId to priorState)
+        val updated = (priorState ?: UserWatchStateEntity(tmdbId = tmdbId, isWatched = verified)).copy(
+            isWatched = if (verified) true else (priorState?.isWatched ?: false),
+            midCreditsWatched = verified,
+            postCreditsWatched = verified
+        )
+        viewModelScope.launch {
+            repository.saveUserWatchState(updated)
+            latestUndoMutation.value = UndoWatchMutation(
+                actionId = System.currentTimeMillis(),
+                message = if (verified) {
+                    "Verified post-credits stinger(s) for \"${currentEntry.catalog.title}\""
+                } else {
+                    "Unchecked post-credits stinger(s) for \"${currentEntry.catalog.title}\""
+                },
+                priorStates = priorMap
+            )
+        }
+    }
+
     fun createCustomCatalogEntry(entry: MediaCatalogEntity) {
         viewModelScope.launch {
             repository.insertCustomUserEntry(entry)

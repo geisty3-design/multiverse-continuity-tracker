@@ -429,8 +429,13 @@ class WatcherContinuityEngine(
             val watchedArc = arcItems.filter { it.isWatched }
             val nextUnwatchedArc = arcItems.firstOrNull { !it.isWatched }
 
+            val report = MultiverseCodexCatalog.progressiveReport(
+                codex = matchedCodex,
+                appearances = arcItems,
+                spoilerShieldOn = enforceSpoilerShield
+            )
             val body = buildString {
-                appendLine(matchedCodex.loreSummary)
+                appendLine(report.visibleBio)
                 appendLine()
                 appendLine("Your Arc Progress: ${watchedArc.size} / ${arcItems.size} chapters watched.")
                 if (watchedArc.isNotEmpty()) {

@@ -805,6 +805,7 @@ private fun MultiverseAppShell(
                                         bestAllTimeQuizStreak = settingsState.savedSettings.bestAllTimeQuizStreak,
                                         onOpenWatchLog = handleEntryTap,
                                         onToggleWatched = timelineViewModel::toggleWatched,
+                                        onVerifyStingers = timelineViewModel::verifyPostCreditsStinger,
                                         onSaveCustomWatchlist = timelineViewModel::saveCustomWatchlist,
                                         onDeleteCustomWatchlist = timelineViewModel::deleteCustomWatchlist,
                                         onSaveWatcherThread = timelineViewModel::saveWatcherThread,
