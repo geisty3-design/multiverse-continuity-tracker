@@ -745,7 +745,7 @@ fun MultiverseGraphScreen(
                                             createdAtEpochMs = System.currentTimeMillis()
                                         )
                                         onSaveCustomWatchlist(wl)
-                                        pathSavedBanner = "Saved \"${wl.name}\" to Lore → Tracks!"
+                                        pathSavedBanner = "Saved \"${wl.name}\" to Plan → Playlists!"
                                     }
                                 ) {
                                     Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -773,7 +773,8 @@ fun MultiverseGraphScreen(
             }
         }
 
-        // Cluster + Causal Edge Type Filter Row
+        // Clean Focus Cluster Row (+ optional expandable Arc Type filter)
+        var showArcTypeFilters by remember { mutableStateOf(false) }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -792,19 +793,45 @@ fun MultiverseGraphScreen(
                     label = { Text(mode.label, style = MaterialTheme.typography.labelSmall) }
                 )
             }
-            CausalEdgeType.entries.forEach { cType ->
-                FilterChip(
-                    selected = edgeTypeFilter == cType,
-                    onClick = {
-                        edgeTypeFilter = if (edgeTypeFilter == cType) null else cType
-                    },
-                    label = {
-                        Text(
-                            text = "Arc: ${cType.shortTag}",
-                            style = MaterialTheme.typography.labelSmall
-                        )
+            FilterChip(
+                selected = showArcTypeFilters || edgeTypeFilter != null,
+                onClick = {
+                    if (edgeTypeFilter != null && !showArcTypeFilters) {
+                        edgeTypeFilter = null
+                    } else {
+                        showArcTypeFilters = !showArcTypeFilters
                     }
+                },
+                label = {
+                    Text(
+                        text = edgeTypeFilter?.let { "Arc: ${it.shortTag}" } ?: "Filter Arcs",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            )
+        }
+
+        if (showArcTypeFilters) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilterChip(
+                    selected = edgeTypeFilter == null,
+                    onClick = { edgeTypeFilter = null },
+                    label = { Text("All Arcs", style = MaterialTheme.typography.labelSmall) }
                 )
+                CausalEdgeType.entries.forEach { cType ->
+                    FilterChip(
+                        selected = edgeTypeFilter == cType,
+                        onClick = {
+                            edgeTypeFilter = if (edgeTypeFilter == cType) null else cType
+                        },
+                        label = { Text(cType.shortTag, style = MaterialTheme.typography.labelSmall) }
+                    )
+                }
             }
         }
 

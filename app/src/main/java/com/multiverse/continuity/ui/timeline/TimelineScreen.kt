@@ -9,6 +9,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,14 +30,15 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.DragHandle
@@ -43,30 +47,34 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MovieFilter
 import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircleOutline
+import androidx.compose.material.icons.filled.PlusOne
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.filled.UnfoldMore
-import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -74,9 +82,11 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -95,6 +105,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -112,6 +123,7 @@ import com.multiverse.continuity.core.model.TimelineViewMode
 import com.multiverse.continuity.data.local.entity.MediaCatalogEntity
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
 import com.multiverse.continuity.ui.components.MultiversePosterThumbnail
+import com.multiverse.continuity.ui.components.StreamerDeepLinker
 import com.multiverse.continuity.ui.theme.badgeColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -122,7 +134,21 @@ private data class PendingBatchCatchUp(
     val unwatchedTmdbIds: List<String>
 )
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+private val PRIMARY_STATUS_FILTERS = listOf(
+    QuickFilterMode.ALL,
+    QuickFilterMode.UNWATCHED,
+    QuickFilterMode.IN_PROGRESS,
+    QuickFilterMode.WATCHED
+)
+
+private val SPECIAL_DRAWER_FILTERS = listOf(
+    QuickFilterMode.EPISODE_SPLITS,
+    QuickFilterMode.OWNED_MEDIA,
+    QuickFilterMode.AUTO_PLACED,
+    QuickFilterMode.PINNED
+)
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun TimelineScreen(
     state: TimelineUiState,
@@ -151,7 +177,7 @@ fun TimelineScreen(
     val earthListState = rememberLazyListState()
     val flatListState = rememberLazyListState()
 
-    var showEraStripManual by remember { mutableStateOf(false) }
+    var showFiltersSheet by remember { mutableStateOf(false) }
     var expandCurrentlyWatchingShelf by remember { mutableStateOf(true) }
     var pendingBatchCatchUp by remember { mutableStateOf<PendingBatchCatchUp?>(null) }
     var showCustomEntryCreator by remember { mutableStateOf(false) }
@@ -172,7 +198,6 @@ fun TimelineScreen(
         }
     }
 
-    // Hydrate persisted open Organization sections from DataStore once on initial load
     LaunchedEffect(state.savedExpandedOrgsCsv) {
         if (!didHydrateSavedOrgs && state.savedExpandedOrgsCsv.isNotBlank()) {
             val savedNames = state.savedExpandedOrgsCsv.split(",").map { it.trim() }.toSet()
@@ -188,16 +213,14 @@ fun TimelineScreen(
         onPersistExpandedOrganizations(openSet)
     }
 
-    // Auto-expand when user explicitly selects a single organization, Era, Episode Splits filter, or enters a search query
     LaunchedEffect(state.selectedOrganization, state.selectedEra, state.searchQuery, state.filterMode) {
         if (state.selectedOrganization != null) {
             expandedOrgs[state.selectedOrganization] = true
         } else if (
             state.searchQuery.isNotBlank() ||
             state.selectedEra != null ||
-            state.filterMode == QuickFilterMode.EPISODE_SPLITS ||
-            state.filterMode == QuickFilterMode.IN_PROGRESS ||
-            state.filterMode == QuickFilterMode.OWNED_MEDIA
+            state.filterMode in SPECIAL_DRAWER_FILTERS ||
+            state.filterMode == QuickFilterMode.IN_PROGRESS
         ) {
             MarvelOrganization.entries.forEach { expandedOrgs[it] = true }
             EarthId.entries.forEach { expandedEarths[it] = true }
@@ -210,6 +233,42 @@ fun TimelineScreen(
     val anyOrgExpanded = state.groupedByOrganization.keys.any { expandedOrgs[it] == true }
     val anyEarthExpanded = state.groupedByEarth.keys.any { expandedEarths[it] == true }
 
+    val spotlightUpNext = remember(
+        state.upNextEntry,
+        state.filterMode,
+        state.searchQuery,
+        state.selectedOrganization,
+        state.selectedEra
+    ) {
+        val isCleanDefaultFeed = (state.filterMode == QuickFilterMode.ALL || state.filterMode == QuickFilterMode.UNWATCHED) &&
+            state.searchQuery.isBlank() &&
+            state.selectedOrganization == null &&
+            state.selectedEra == null
+        if (isCleanDefaultFeed) state.upNextEntry else null
+    }
+
+    val activeShelfSeries = remember(state.currentlyWatchingEntries, spotlightUpNext?.catalog?.tmdbId) {
+        state.currentlyWatchingEntries.filter { it.catalog.tmdbId != spotlightUpNext?.catalog?.tmdbId }
+    }
+
+    val topHeaderItemCount = (if (spotlightUpNext != null) 1 else 0) + (if (activeShelfSeries.isNotEmpty()) 1 else 0)
+
+    val activeDrawerFilterCount = remember(
+        state.selectedOrganization,
+        state.selectedEra,
+        state.filterMode,
+        state.kidSafeFamilyMode,
+        state.includeExpandedLegacyLayer
+    ) {
+        var count = 0
+        if (state.selectedOrganization != null) count++
+        if (state.selectedEra != null) count++
+        if (state.filterMode in SPECIAL_DRAWER_FILTERS) count++
+        if (state.kidSafeFamilyMode) count++
+        if (!state.includeExpandedLegacyLayer) count++
+        count
+    }
+
     fun jumpToUpNext() {
         val upNext = state.upNextEntry ?: return
         val targetId = upNext.catalog.tmdbId
@@ -219,7 +278,7 @@ fun TimelineScreen(
                     val targetEarth = upNext.catalog.earthId
                     expandedEarths[targetEarth] = true
                     delay(60)
-                    var lazyIndex = if (state.currentlyWatchingEntries.isNotEmpty()) 1 else 0
+                    var lazyIndex = topHeaderItemCount
                     for ((earth, items) in state.groupedByEarth) {
                         val pos = items.indexOfFirst { it.catalog.tmdbId == targetId }
                         if (earth == targetEarth && pos >= 0) {
@@ -236,7 +295,7 @@ fun TimelineScreen(
                     expandedOrgs[targetOrg] = true
                     persistCurrentOpenOrgs()
                     delay(60)
-                    var lazyIndex = if (state.currentlyWatchingEntries.isNotEmpty()) 1 else 0
+                    var lazyIndex = topHeaderItemCount
                     for ((org, items) in state.groupedByOrganization) {
                         val pos = items.indexOfFirst { it.catalog.tmdbId == targetId }
                         if (org == targetOrg && pos >= 0) {
@@ -251,8 +310,7 @@ fun TimelineScreen(
                 else -> {
                     val idx = state.orderedEntries.indexOfFirst { it.catalog.tmdbId == targetId }
                     if (idx >= 0) {
-                        val offset = if (state.currentlyWatchingEntries.isNotEmpty()) 1 else 0
-                        flatListState.animateScrollToItem(idx + offset)
+                        flatListState.animateScrollToItem(idx + topHeaderItemCount)
                     }
                 }
             }
@@ -261,13 +319,14 @@ fun TimelineScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
+            // Calm, Focused 2-Row Timeline Header
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                // 1. Top Segmented View Switcher
+                // Row 1: Primary Sort Order
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     val modes = TimelineViewMode.entries
                     modes.forEachIndexed { index, mode ->
@@ -295,7 +354,7 @@ fun TimelineScreen(
                     OutlinedTextField(
                         value = state.searchQuery,
                         onValueChange = onSearchQueryChange,
-                        placeholder = { Text("Filter by title, episode block, organization, Saga, 4K UHD, or Earth...") },
+                        placeholder = { Text("Search movies, series, episode splits, or Earths...") },
                         singleLine = true,
                         trailingIcon = {
                             if (state.searchQuery.isNotEmpty()) {
@@ -308,235 +367,125 @@ fun TimelineScreen(
                     )
                 }
 
-                // 2. Organization Quick-Jump & Isolation Strip
-                if (state.organizationSummaries.isNotEmpty()) {
+                // Row 2: 4 Clean Status Pills + 1 Unified "Filters & View" Button + Expand/Collapse Toggle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
                     Row(
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .weight(1f)
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         FilterChip(
-                            selected = state.selectedOrganization == null,
-                            onClick = { onSelectOrganization(null) },
-                            label = {
-                                Text(
-                                    text = "All Orgs (${state.totalCatalogCount})",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        )
-                        state.organizationSummaries.forEach { summary ->
-                            val org = summary.organization
-                            val accent = org.badgeColor()
-                            val isSelected = state.selectedOrganization == org
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { onSelectOrganization(org) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = accent.copy(alpha = 0.22f),
-                                    selectedLabelColor = accent
-                                ),
-                                label = {
-                                    Text(
-                                        text = "${org.shortBadge} (${summary.watchedCount}/${summary.totalCount})",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (isSelected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                    )
-                                }
-                            )
-                        }
-                    }
-                }
-
-                // 3. Layout & Filter Controls Row
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (!isEarthMode) {
-                        FilterChip(
-                            selected = state.sectionedByOrganization,
-                            onClick = { onToggleSectionedByOrganization(!state.sectionedByOrganization) },
+                            selected = activeDrawerFilterCount > 0 || showFiltersSheet,
+                            onClick = { showFiltersSheet = true },
                             leadingIcon = {
                                 Icon(
-                                    imageVector = Icons.Default.ViewAgenda,
+                                    imageVector = Icons.Default.Tune,
                                     contentDescription = null,
                                     modifier = Modifier.size(15.dp)
                                 )
                             },
                             label = {
                                 Text(
-                                    text = if (state.sectionedByOrganization) {
-                                        "Org Sections: ON"
+                                    text = if (activeDrawerFilterCount > 0) {
+                                        "Filters ($activeDrawerFilterCount)"
                                     } else {
-                                        "Interleaved Order"
+                                        "Filters"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
                         )
-                    }
 
-                    if (isSectionedMode && state.groupedByOrganization.size > 1) {
-                        AssistChip(
-                            onClick = {
-                                val nextState = !anyOrgExpanded
-                                MarvelOrganization.entries.forEach { expandedOrgs[it] = nextState }
-                                persistCurrentOpenOrgs()
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = if (anyOrgExpanded) Icons.Default.UnfoldLess else Icons.Default.UnfoldMore,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = if (anyOrgExpanded) "Collapse All" else "Expand All",
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                            }
-                        )
-                    } else if (isEarthMode && state.groupedByEarth.size > 1) {
-                        AssistChip(
-                            onClick = {
-                                val nextState = !anyEarthExpanded
-                                EarthId.entries.forEach { expandedEarths[it] = nextState }
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = if (anyEarthExpanded) Icons.Default.UnfoldLess else Icons.Default.UnfoldMore,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = if (anyEarthExpanded) "Collapse All" else "Expand All",
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                            }
-                        )
-                    }
-
-                    FilterChip(
-                        selected = showEraStripManual || state.selectedEra != null || state.viewMode == TimelineViewMode.STRICT_CHRONOLOGICAL,
-                        onClick = {
-                            if (state.selectedEra != null) {
-                                onSelectEra(null)
-                            } else {
-                                showEraStripManual = !showEraStripManual
-                            }
-                        },
-                        label = {
-                            Text(
-                                text = state.selectedEra?.shortChipLabel ?: "Eras",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    )
-
-                    QuickFilterMode.entries.forEach { filter ->
-                        FilterChip(
-                            selected = state.filterMode == filter,
-                            onClick = { onSelectFilterMode(filter) },
-                            label = {
-                                val text = if (filter == QuickFilterMode.AUTO_PLACED && state.unconfirmedAutoPlacedCount > 0) {
-                                    "${filter.label} (${state.unconfirmedAutoPlacedCount})"
-                                } else {
-                                    filter.label
+                        PRIMARY_STATUS_FILTERS.forEach { statusFilter ->
+                            FilterChip(
+                                selected = state.filterMode == statusFilter,
+                                onClick = { onSelectFilterMode(statusFilter) },
+                                label = {
+                                    Text(
+                                        text = statusFilter.label,
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
                                 }
-                                Text(text, style = MaterialTheme.typography.labelSmall)
-                            }
-                        )
+                            )
+                        }
                     }
 
-                    // Wave 8 #3: Kid-Safe Family Mode toggle hiding R & TV-MA entries
-                    FilterChip(
-                        selected = state.kidSafeFamilyMode,
-                        onClick = { onToggleKidSafeFamilyMode(!state.kidSafeFamilyMode) },
-                        leadingIcon = {
+                    if ((isSectionedMode && state.groupedByOrganization.size > 1) ||
+                        (isEarthMode && state.groupedByEarth.size > 1)
+                    ) {
+                        val anyOpen = if (isEarthMode) anyEarthExpanded else anyOrgExpanded
+                        IconButton(
+                            onClick = {
+                                if (isEarthMode) {
+                                    val next = !anyEarthExpanded
+                                    EarthId.entries.forEach { expandedEarths[it] = next }
+                                } else {
+                                    val next = !anyOrgExpanded
+                                    MarvelOrganization.entries.forEach { expandedOrgs[it] = next }
+                                    persistCurrentOpenOrgs()
+                                }
+                            },
+                            modifier = Modifier.size(34.dp)
+                        ) {
                             Icon(
-                                Icons.Default.ChildCare,
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = if (state.kidSafeFamilyMode) "Family ≤PG-13: ON" else "Family Filter",
-                                style = MaterialTheme.typography.labelSmall
+                                imageVector = if (anyOpen) Icons.Default.UnfoldLess else Icons.Default.UnfoldMore,
+                                contentDescription = if (anyOpen) "Collapse All Sections" else "Expand All Sections",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(19.dp)
                             )
                         }
-                    )
-
-                    FilterChip(
-                        selected = state.includeExpandedLegacyLayer,
-                        onClick = { onToggleExpandedLegacyLayer(!state.includeExpandedLegacyLayer) },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Default.Layers,
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = if (state.includeExpandedLegacyLayer) "Legacy + SSU: ON" else "Core Only",
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                        }
-                    )
-
-                    // Wave 10 #6: Custom Fan-Edit / Web-Series Entry Creator
-                    AssistChip(
-                        onClick = { showCustomEntryCreator = true },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Default.Add,
-                                contentDescription = "Add Custom Fan-Edit or Web-Series",
-                                modifier = Modifier.size(15.dp)
-                            )
-                        },
-                        label = {
-                            Text("Custom Entry", style = MaterialTheme.typography.labelSmall)
-                        }
-                    )
+                    }
                 }
 
-                // 4. Collapsible Historical Era Jump Bar
-                if (showEraStripManual || state.selectedEra != null || state.viewMode == TimelineViewMode.STRICT_CHRONOLOGICAL) {
+                // Dismissible Active-Filter Summary Strip (Only visible when secondary filters are active!)
+                if (activeDrawerFilterCount > 0) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        FilterChip(
-                            selected = state.selectedEra == null,
-                            onClick = { onSelectEra(null) },
-                            label = { Text("All Eras", style = MaterialTheme.typography.labelSmall) }
-                        )
-                        McuHistoricalEra.entries.forEach { era ->
-                            FilterChip(
-                                selected = state.selectedEra == era,
-                                onClick = { onSelectEra(era) },
-                                label = {
-                                    Text(
-                                        text = era.shortChipLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = if (state.selectedEra == era) FontWeight.Bold else FontWeight.Normal
-                                    )
-                                }
+                        state.selectedOrganization?.let { org ->
+                            InputChip(
+                                selected = true,
+                                onClick = { onSelectOrganization(null) },
+                                label = { Text("${org.shortBadge} ✕", style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                        state.selectedEra?.let { era ->
+                            InputChip(
+                                selected = true,
+                                onClick = { onSelectEra(null) },
+                                label = { Text("${era.shortChipLabel} ✕", style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                        if (state.filterMode in SPECIAL_DRAWER_FILTERS) {
+                            InputChip(
+                                selected = true,
+                                onClick = { onSelectFilterMode(QuickFilterMode.ALL) },
+                                label = { Text("${state.filterMode.label} ✕", style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                        if (state.kidSafeFamilyMode) {
+                            InputChip(
+                                selected = true,
+                                onClick = { onToggleKidSafeFamilyMode(false) },
+                                label = { Text("Family ≤PG-13 ✕", style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                        if (!state.includeExpandedLegacyLayer) {
+                            InputChip(
+                                selected = true,
+                                onClick = { onToggleExpandedLegacyLayer(true) },
+                                label = { Text("Core MCU Only ✕", style = MaterialTheme.typography.labelSmall) }
                             )
                         }
                     }
@@ -584,17 +533,19 @@ fun TimelineScreen(
                 when {
                     isEarthMode -> ByEarthGroupedList(
                         listState = earthListState,
-                        currentlyWatching = state.currentlyWatchingEntries,
+                        spotlightUpNext = spotlightUpNext,
+                        currentlyWatching = activeShelfSeries,
                         expandCurrentlyWatching = expandCurrentlyWatchingShelf,
                         onToggleCurrentlyWatching = { expandCurrentlyWatchingShelf = !expandCurrentlyWatchingShelf },
                         groupedEntries = state.groupedByEarth,
                         expandedEarths = expandedEarths,
                         swipeEnabled = state.swipeActionsEnabled,
-                        onToggleEarthExpanded = { earth ->
-                            expandedEarths[earth] = !(expandedEarths[earth] ?: false)
-                        },
+                        onJumpToUpNextInList = ::jumpToUpNext,
                         onRequestBatchCatchUp = { title, ids ->
                             pendingBatchCatchUp = PendingBatchCatchUp(title, ids)
+                        },
+                        onToggleEarthExpanded = { earth ->
+                            expandedEarths[earth] = !(expandedEarths[earth] ?: false)
                         },
                         onCardClick = onOpenWatchLog,
                         onToggleWatched = onToggleWatched,
@@ -604,12 +555,14 @@ fun TimelineScreen(
 
                     isSectionedMode -> ByOrganizationSectionedList(
                         listState = orgListState,
-                        currentlyWatching = state.currentlyWatchingEntries,
+                        spotlightUpNext = spotlightUpNext,
+                        currentlyWatching = activeShelfSeries,
                         expandCurrentlyWatching = expandCurrentlyWatchingShelf,
                         onToggleCurrentlyWatching = { expandCurrentlyWatchingShelf = !expandCurrentlyWatchingShelf },
                         groupedByOrganization = state.groupedByOrganization,
                         expandedOrgs = expandedOrgs,
                         swipeEnabled = state.swipeActionsEnabled,
+                        onJumpToUpNextInList = ::jumpToUpNext,
                         onToggleOrgExpanded = { org ->
                             expandedOrgs[org] = !(expandedOrgs[org] ?: false)
                             persistCurrentOpenOrgs()
@@ -625,12 +578,14 @@ fun TimelineScreen(
 
                     else -> ReorderableTimelineLazyList(
                         listState = flatListState,
-                        currentlyWatching = state.currentlyWatchingEntries,
+                        spotlightUpNext = spotlightUpNext,
+                        currentlyWatching = activeShelfSeries,
                         expandCurrentlyWatching = expandCurrentlyWatchingShelf,
                         onToggleCurrentlyWatching = { expandCurrentlyWatchingShelf = !expandCurrentlyWatchingShelf },
                         entries = state.orderedEntries,
                         isDragEnabled = state.isDragReorderSupported,
                         swipeEnabled = state.swipeActionsEnabled && !state.isDragReorderSupported,
+                        onJumpToUpNextInList = ::jumpToUpNext,
                         onCommitReorder = onCommitReorder,
                         onCardClick = onOpenWatchLog,
                         onToggleWatched = onToggleWatched,
@@ -641,35 +596,68 @@ fun TimelineScreen(
             }
         }
 
-        // Wave 1 #1: 1-Tap "Jump to Up Next" Floating Action Pill
-        state.upNextEntry?.let { upNext ->
-            ExtendedFloatingActionButton(
-                onClick = { jumpToUpNext() },
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                icon = {
-                    Icon(
-                        imageVector = Icons.Default.ArrowDownward,
-                        contentDescription = "Jump to Up Next"
-                    )
-                },
-                text = {
-                    Text(
-                        text = "Up Next: ${upNext.catalog.title}",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = 14.dp)
-            )
+        // Show floating "Up Next" jump FAB only after scrolling down past the top spotlight card
+        val activeScrollIndex = when {
+            isEarthMode -> earthListState.firstVisibleItemIndex
+            isSectionedMode -> orgListState.firstVisibleItemIndex
+            else -> flatListState.firstVisibleItemIndex
+        }
+        val showFloatingJumpFab = state.upNextEntry != null && (spotlightUpNext == null || activeScrollIndex >= 2)
+        if (showFloatingJumpFab) {
+            state.upNextEntry?.let { upNext ->
+                ExtendedFloatingActionButton(
+                    onClick = { jumpToUpNext() },
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.ArrowDownward,
+                            contentDescription = "Jump to Up Next"
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = "Up Next: ${upNext.catalog.title}",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 16.dp, bottom = 14.dp)
+                )
+            }
         }
     }
 
-    // Wave 1 #2: Batch Mark-Watched Confirmation Dialog
+    // Categorized "Filters & View" Sheet replacing the 3-row wall of scattered chips
+    if (showFiltersSheet) {
+        TimelineFiltersBottomSheet(
+            state = state,
+            isEarthMode = isEarthMode,
+            onDismiss = { showFiltersSheet = false },
+            onToggleSectionedByOrganization = onToggleSectionedByOrganization,
+            onSelectFilterMode = onSelectFilterMode,
+            onSelectOrganization = onSelectOrganization,
+            onSelectEra = onSelectEra,
+            onToggleKidSafeFamilyMode = onToggleKidSafeFamilyMode,
+            onToggleExpandedLegacyLayer = onToggleExpandedLegacyLayer,
+            onOpenCustomEntryCreator = {
+                showFiltersSheet = false
+                showCustomEntryCreator = true
+            },
+            onResetAllFilters = {
+                onSelectOrganization(null)
+                onSelectEra(null)
+                onSelectFilterMode(QuickFilterMode.ALL)
+                if (state.kidSafeFamilyMode) onToggleKidSafeFamilyMode(false)
+                if (!state.includeExpandedLegacyLayer) onToggleExpandedLegacyLayer(true)
+            }
+        )
+    }
+
     pendingBatchCatchUp?.let { batch ->
         AlertDialog(
             onDismissRequest = { pendingBatchCatchUp = null },
@@ -702,7 +690,6 @@ fun TimelineScreen(
         )
     }
 
-    // Wave 10 #6: Custom Fan-Edit / Web-Series Entry Creator Dialog
     if (showCustomEntryCreator) {
         CustomCatalogEntryDialog(
             defaultSortKey = (state.upNextEntry?.effectiveNarrativeSortKey ?: 100.0) - 0.1,
@@ -715,11 +702,386 @@ fun TimelineScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun TimelineFiltersBottomSheet(
+    state: TimelineUiState,
+    isEarthMode: Boolean,
+    onDismiss: () -> Unit,
+    onToggleSectionedByOrganization: (Boolean) -> Unit,
+    onSelectFilterMode: (QuickFilterMode) -> Unit,
+    onSelectOrganization: (MarvelOrganization?) -> Unit,
+    onSelectEra: (McuHistoricalEra?) -> Unit,
+    onToggleKidSafeFamilyMode: (Boolean) -> Unit,
+    onToggleExpandedLegacyLayer: (Boolean) -> Unit,
+    onOpenCustomEntryCreator: () -> Unit,
+    onResetAllFilters: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Timeline Filters & Layout",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                TextButton(onClick = onResetAllFilters) {
+                    Text("Reset All")
+                }
+            }
+
+            if (!isEarthMode) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Group by Marvel Studio / Division",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = if (state.sectionedByOrganization) {
+                                    "Collapsible Bento sections for MCU, ABC, Netflix, Fox & Sony"
+                                } else {
+                                    "Single continuous interleaved watch stream (supports drag-pinning)"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = state.sectionedByOrganization,
+                            onCheckedChange = onToggleSectionedByOrganization
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider()
+
+            Text(
+                text = "Marvel Studio / Division",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilterChip(
+                    selected = state.selectedOrganization == null,
+                    onClick = { onSelectOrganization(null) },
+                    label = { Text("All Studios (${state.totalCatalogCount})") }
+                )
+                state.organizationSummaries.forEach { summary ->
+                    val org = summary.organization
+                    val accent = org.badgeColor()
+                    val isSelected = state.selectedOrganization == org
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = { onSelectOrganization(if (isSelected) null else org) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = accent.copy(alpha = 0.22f),
+                            selectedLabelColor = accent
+                        ),
+                        label = {
+                            Text(
+                                text = "${org.shortBadge} (${summary.watchedCount}/${summary.totalCount})",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    )
+                }
+            }
+
+            HorizontalDivider()
+
+            Text(
+                text = "Historical In-Universe Era",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilterChip(
+                    selected = state.selectedEra == null,
+                    onClick = { onSelectEra(null) },
+                    label = { Text("All Eras") }
+                )
+                McuHistoricalEra.entries.forEach { era ->
+                    val isSelected = state.selectedEra == era
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = { onSelectEra(if (isSelected) null else era) },
+                        label = { Text(era.shortChipLabel, style = MaterialTheme.typography.labelSmall) }
+                    )
+                }
+            }
+
+            HorizontalDivider()
+
+            Text(
+                text = "Special Continuity Views",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                SPECIAL_DRAWER_FILTERS.forEach { filter ->
+                    val isSelected = state.filterMode == filter
+                    val text = if (filter == QuickFilterMode.AUTO_PLACED && state.unconfirmedAutoPlacedCount > 0) {
+                        "${filter.label} (${state.unconfirmedAutoPlacedCount})"
+                    } else {
+                        filter.label
+                    }
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            onSelectFilterMode(if (isSelected) QuickFilterMode.ALL else filter)
+                        },
+                        label = { Text(text, style = MaterialTheme.typography.labelSmall) }
+                    )
+                }
+            }
+
+            HorizontalDivider()
+
+            Text(
+                text = "Catalog Scope & Family Safety",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Kid-Safe Family Mode (≤ PG-13)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text("Hides R and TV-MA entries (Deadpool, Punisher, Blade, Logan)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = state.kidSafeFamilyMode, onCheckedChange = onToggleKidSafeFamilyMode)
+                    }
+                    HorizontalDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Include Expanded Legacy & SSU", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text("Includes Sony SSU, Classic Animated Series, and 1990s/2000s Marvel films", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = state.includeExpandedLegacyLayer, onCheckedChange = onToggleExpandedLegacyLayer)
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onOpenCustomEntryCreator,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Add Custom Entry")
+                }
+                Button(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Done")
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+    }
+}
+
 /**
- * Wave 2 #1, #4, #6 & #7: Collapsible "Currently Watching" Active Shelf surfacing in-progress TV
- * blocks with exact next episode title, per-episode remaining minutes, crossover tie-in callout,
- * 1-tap native streamer launch, and 1-tap `+1 Ep` logging.
+ * Hero Spotlight Card pinned at the top of the Timeline so your exact next watch step is
+ * front-and-center the moment you open the app.
  */
+@Composable
+private fun UpNextSpotlightCard(
+    entry: TimelineEntryRelation,
+    onOpenDetails: () -> Unit,
+    onQuickAdvance: () -> Unit,
+    onJumpInTimeline: () -> Unit
+) {
+    val context = LocalContext.current
+    val nextEpMeta = entry.nextUnwatchedEpisodeMeta
+    val canStepEp = entry.isTvMultiEpisode && (entry.effectiveWatchedEpisodes + 1) < entry.totalEpisodes
+    val streamer = remember(entry.catalog.tmdbId) { StreamerDeepLinker.resolvePrimaryTarget(entry.catalog) }
+
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                width = 1.5.dp,
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                shape = RoundedCornerShape(18.dp)
+            )
+            .clickable(onClick = onOpenDetails)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "UP NEXT IN CONTINUITY",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "Locate in list ↓",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.clickable(onClick = onJumpInTimeline)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MultiversePosterThumbnail(
+                    catalog = entry.catalog,
+                    modifier = Modifier
+                        .width(62.dp)
+                        .height(92.dp)
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = entry.catalog.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = buildString {
+                            append(entry.catalog.earthId.canonicalName)
+                            append(" • Year ${entry.catalog.inUniverseYearStart}")
+                            append(" • ${entry.remainingRuntimeMinutes}m left")
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (entry.isTvMultiEpisode) {
+                        val sub = if (nextEpMeta != null) {
+                            "Ep ${nextEpMeta.first}/${entry.totalEpisodes}: ${nextEpMeta.second.title}"
+                        } else {
+                            val prefix = entry.catalog.episodeRangeLabel.takeIf { it.isNotBlank() }?.let { "$it • " }.orEmpty()
+                            "${prefix}Ep ${entry.effectiveWatchedEpisodes}/${entry.totalEpisodes}"
+                        }
+                        Text(
+                            text = sub,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.secondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else if (entry.catalog.postCreditsCount > 0) {
+                        Text(
+                            text = "${entry.catalog.postCreditsCount} Post-Credits Stinger${if (entry.catalog.postCreditsCount == 1) "" else "s"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onQuickAdvance,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = if (canStepEp) Icons.Default.PlusOne else Icons.Default.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (canStepEp) "Log Ep ${entry.effectiveWatchedEpisodes + 1}" else "Mark Watched")
+                }
+                FilledTonalButton(
+                    onClick = { StreamerDeepLinker.launchForCatalog(context, entry.catalog) },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(streamer.label)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun CurrentlyWatchingShelfCard(
     entries: List<TimelineEntryRelation>,
@@ -729,18 +1091,18 @@ private fun CurrentlyWatchingShelfCard(
     onIncrementEpisode: (String) -> Unit
 ) {
     if (entries.isEmpty()) return
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
 
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
         ),
         modifier = Modifier
             .fillMaxWidth()
             .border(
                 1.dp,
-                MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f),
+                MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f),
                 RoundedCornerShape(16.dp)
             )
     ) {
@@ -764,16 +1126,14 @@ private fun CurrentlyWatchingShelfCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Currently Watching (${entries.size} Active Series)",
+                        text = "In-Progress Series (${entries.size})",
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                        fontWeight = FontWeight.Bold
                     )
                 }
                 Icon(
                     imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    contentDescription = if (expanded) "Collapse Currently Watching" else "Expand Currently Watching",
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                    contentDescription = if (expanded) "Collapse" else "Expand"
                 )
             }
 
@@ -792,14 +1152,12 @@ private fun CurrentlyWatchingShelfCard(
                         } else {
                             "${remMins}m left"
                         }
-                        val isNextCrossover = nextMeta?.second?.pacingTag ==
-                            com.multiverse.continuity.data.repository.EpisodePacingTag.CROSSOVER_TIE_IN
 
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier
-                                .width(278.dp)
+                                .width(268.dp)
                                 .clickable { onOpenEntry(item) }
                         ) {
                             Row(
@@ -810,8 +1168,8 @@ private fun CurrentlyWatchingShelfCard(
                                 MultiversePosterThumbnail(
                                     catalog = item.catalog,
                                     modifier = Modifier
-                                        .width(44.dp)
-                                        .height(66.dp)
+                                        .width(42.dp)
+                                        .height(62.dp)
                                 )
                                 Column(
                                     modifier = Modifier.weight(1f),
@@ -832,34 +1190,15 @@ private fun CurrentlyWatchingShelfCard(
                                         },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Text(
-                                            text = "${item.effectiveWatchedEpisodes}/${item.totalEpisodes} • $remLabel",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.secondary,
-                                            maxLines = 1
-                                        )
-                                        if (isNextCrossover) {
-                                            Surface(
-                                                color = MaterialTheme.colorScheme.tertiaryContainer,
-                                                shape = RoundedCornerShape(4.dp)
-                                            ) {
-                                                Text(
-                                                    text = "⚡ Crossover",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                                                )
-                                            }
-                                        }
-                                    }
+                                    Text(
+                                        text = "${item.effectiveWatchedEpisodes}/${item.totalEpisodes} • $remLabel",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.secondary,
+                                        maxLines = 1
+                                    )
                                     LinearProgressIndicator(
                                         progress = { item.episodeProgressFraction },
                                         color = MaterialTheme.colorScheme.secondary,
@@ -878,21 +1217,18 @@ private fun CurrentlyWatchingShelfCard(
                                     ) {
                                         Icon(
                                             Icons.Default.AddCircleOutline,
-                                            contentDescription = "+1 Episode for ${item.catalog.title}",
+                                            contentDescription = "+1 Episode",
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }
                                     IconButton(
-                                        onClick = {
-                                            com.multiverse.continuity.ui.components.StreamerDeepLinker
-                                                .launchForCatalog(context, item.catalog)
-                                        },
+                                        onClick = { StreamerDeepLinker.launchForCatalog(context, item.catalog) },
                                         modifier = Modifier.size(26.dp)
                                     ) {
                                         Icon(
                                             Icons.Default.OpenInNew,
-                                            contentDescription = "Open ${item.catalog.title} in Streamer",
+                                            contentDescription = "Open Streamer",
                                             tint = MaterialTheme.colorScheme.secondary,
                                             modifier = Modifier.size(16.dp)
                                         )
@@ -910,12 +1246,14 @@ private fun CurrentlyWatchingShelfCard(
 @Composable
 private fun ByOrganizationSectionedList(
     listState: LazyListState,
+    spotlightUpNext: TimelineEntryRelation?,
     currentlyWatching: List<TimelineEntryRelation>,
     expandCurrentlyWatching: Boolean,
     onToggleCurrentlyWatching: () -> Unit,
     groupedByOrganization: Map<MarvelOrganization, List<TimelineEntryRelation>>,
     expandedOrgs: Map<MarvelOrganization, Boolean>,
     swipeEnabled: Boolean,
+    onJumpToUpNextInList: () -> Unit,
     onToggleOrgExpanded: (MarvelOrganization) -> Unit,
     onRequestBatchCatchUp: (String, List<String>) -> Unit,
     onCardClick: (TimelineEntryRelation) -> Unit,
@@ -925,10 +1263,27 @@ private fun ByOrganizationSectionedList(
 ) {
     LazyColumn(
         state = listState,
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 82.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 82.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxSize()
     ) {
+        if (spotlightUpNext != null) {
+            item(key = "up_next_org_spotlight") {
+                UpNextSpotlightCard(
+                    entry = spotlightUpNext,
+                    onOpenDetails = { onCardClick(spotlightUpNext) },
+                    onQuickAdvance = {
+                        if (spotlightUpNext.isTvMultiEpisode && (spotlightUpNext.effectiveWatchedEpisodes + 1) < spotlightUpNext.totalEpisodes) {
+                            onIncrementEpisode(spotlightUpNext.catalog.tmdbId)
+                        } else {
+                            onToggleWatched(spotlightUpNext.catalog.tmdbId, true)
+                        }
+                    },
+                    onJumpInTimeline = onJumpToUpNextInList
+                )
+            }
+        }
+
         if (currentlyWatching.isNotEmpty()) {
             item(key = "currently_watching_shelf") {
                 CurrentlyWatchingShelfCard(
@@ -1051,8 +1406,8 @@ private fun CollapsibleSectionHeaderCard(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1066,12 +1421,11 @@ private fun CollapsibleSectionHeaderCard(
                             fontWeight = FontWeight.Bold,
                             color = accentColor
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = subtitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -1096,11 +1450,11 @@ private fun CollapsibleSectionHeaderCard(
                             shape = RoundedCornerShape(8.dp)
                         ) {
                             Text(
-                                text = "$watchedCount/$totalCount • $pct%",
+                                text = "$watchedCount/$totalCount",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = accentColor,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
                         Spacer(modifier = Modifier.width(4.dp))
@@ -1129,12 +1483,14 @@ private fun CollapsibleSectionHeaderCard(
 @Composable
 private fun ReorderableTimelineLazyList(
     listState: LazyListState,
+    spotlightUpNext: TimelineEntryRelation?,
     currentlyWatching: List<TimelineEntryRelation>,
     expandCurrentlyWatching: Boolean,
     onToggleCurrentlyWatching: () -> Unit,
     entries: List<TimelineEntryRelation>,
     isDragEnabled: Boolean,
     swipeEnabled: Boolean,
+    onJumpToUpNextInList: () -> Unit,
     onCommitReorder: (fromIndex: Int, toIndex: Int) -> Unit,
     onCardClick: (TimelineEntryRelation) -> Unit,
     onToggleWatched: (String, Boolean) -> Unit,
@@ -1144,14 +1500,31 @@ private fun ReorderableTimelineLazyList(
     var draggedIndex by remember { mutableIntStateOf(-1) }
     var targetIndex by remember { mutableIntStateOf(-1) }
     var draggedOffsetY by remember { mutableFloatStateOf(0f) }
-    val shelfOffset = if (currentlyWatching.isNotEmpty()) 1 else 0
+    val shelfOffset = (if (spotlightUpNext != null) 1 else 0) + (if (currentlyWatching.isNotEmpty()) 1 else 0)
 
     LazyColumn(
         state = listState,
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 82.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 82.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxSize()
     ) {
+        if (spotlightUpNext != null) {
+            item(key = "up_next_flat_spotlight") {
+                UpNextSpotlightCard(
+                    entry = spotlightUpNext,
+                    onOpenDetails = { onCardClick(spotlightUpNext) },
+                    onQuickAdvance = {
+                        if (spotlightUpNext.isTvMultiEpisode && (spotlightUpNext.effectiveWatchedEpisodes + 1) < spotlightUpNext.totalEpisodes) {
+                            onIncrementEpisode(spotlightUpNext.catalog.tmdbId)
+                        } else {
+                            onToggleWatched(spotlightUpNext.catalog.tmdbId, true)
+                        }
+                    },
+                    onJumpInTimeline = onJumpToUpNextInList
+                )
+            }
+        }
+
         if (currentlyWatching.isNotEmpty()) {
             item(key = "currently_watching_flat_shelf") {
                 CurrentlyWatchingShelfCard(
@@ -1292,12 +1665,14 @@ private fun ReorderableTimelineLazyList(
 @Composable
 private fun ByEarthGroupedList(
     listState: LazyListState,
+    spotlightUpNext: TimelineEntryRelation?,
     currentlyWatching: List<TimelineEntryRelation>,
     expandCurrentlyWatching: Boolean,
     onToggleCurrentlyWatching: () -> Unit,
     groupedEntries: Map<EarthId, List<TimelineEntryRelation>>,
     expandedEarths: Map<EarthId, Boolean>,
     swipeEnabled: Boolean,
+    onJumpToUpNextInList: () -> Unit,
     onToggleEarthExpanded: (EarthId) -> Unit,
     onRequestBatchCatchUp: (String, List<String>) -> Unit,
     onCardClick: (TimelineEntryRelation) -> Unit,
@@ -1307,10 +1682,27 @@ private fun ByEarthGroupedList(
 ) {
     LazyColumn(
         state = listState,
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 82.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 82.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxSize()
     ) {
+        if (spotlightUpNext != null) {
+            item(key = "up_next_earth_spotlight") {
+                UpNextSpotlightCard(
+                    entry = spotlightUpNext,
+                    onOpenDetails = { onCardClick(spotlightUpNext) },
+                    onQuickAdvance = {
+                        if (spotlightUpNext.isTvMultiEpisode && (spotlightUpNext.effectiveWatchedEpisodes + 1) < spotlightUpNext.totalEpisodes) {
+                            onIncrementEpisode(spotlightUpNext.catalog.tmdbId)
+                        } else {
+                            onToggleWatched(spotlightUpNext.catalog.tmdbId, true)
+                        }
+                    },
+                    onJumpInTimeline = onJumpToUpNextInList
+                )
+            }
+        }
+
         if (currentlyWatching.isNotEmpty()) {
             item(key = "currently_watching_earth_shelf") {
                 CurrentlyWatchingShelfCard(
@@ -1382,12 +1774,6 @@ private fun ByEarthGroupedList(
     }
 }
 
-/**
- * Wave 1 #6: Non-destructive quick-swipe wrapper:
- * - Swipe Right (StartToEnd): Haptic `+1 Ep` (on active multi-episode TV) or toggle `✓ Watched`
- * - Swipe Left (EndToStart): Haptic open WatchLogBottomSheet
- * Always returns `false` from `confirmValueChange` so the card snaps cleanly back into place.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SwipeableTimelineEntryWrapper(
@@ -1403,8 +1789,8 @@ private fun SwipeableTimelineEntryWrapper(
     }
     val haptic = LocalHapticFeedback.current
     val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = { targetValue ->
-            when (targetValue) {
+        confirmValueChange = { target ->
+            when (target) {
                 SwipeToDismissBoxValue.StartToEnd -> {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     onSwipeQuickProgress()
@@ -1423,28 +1809,33 @@ private fun SwipeableTimelineEntryWrapper(
     SwipeToDismissBox(
         state = dismissState,
         backgroundContent = {
-            val direction = dismissState.dismissDirection
-            val bgColor = when (direction) {
-                SwipeToDismissBoxValue.StartToEnd -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
-                SwipeToDismissBoxValue.EndToStart -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+            val dir = dismissState.dismissDirection
+            val bgColor = when (dir) {
+                SwipeToDismissBoxValue.StartToEnd -> MaterialTheme.colorScheme.primaryContainer
+                SwipeToDismissBoxValue.EndToStart -> MaterialTheme.colorScheme.secondaryContainer
                 SwipeToDismissBoxValue.Settled -> Color.Transparent
+            }
+            val align = when (dir) {
+                SwipeToDismissBoxValue.StartToEnd -> Alignment.CenterStart
+                else -> Alignment.CenterEnd
             }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(RoundedCornerShape(16.dp))
                     .background(bgColor)
-                    .padding(horizontal = 20.dp),
-                contentAlignment = when (direction) {
-                    SwipeToDismissBoxValue.StartToEnd -> Alignment.CenterStart
-                    else -> Alignment.CenterEnd
-                }
+                    .padding(horizontal = 18.dp),
+                contentAlignment = align
             ) {
-                when (direction) {
+                when (dir) {
                     SwipeToDismissBoxValue.StartToEnd -> {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Default.CheckCircle,
+                                imageVector = if (entry.isTvMultiEpisode && !entry.isWatched) {
+                                    Icons.Default.AddCircleOutline
+                                } else {
+                                    Icons.Default.CheckCircle
+                                },
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer
                             )
@@ -1482,6 +1873,12 @@ private fun SwipeableTimelineEntryWrapper(
     }
 }
 
+/**
+ * Clean, Scannable Timeline Card — replaces 8+ competing colored boxes with a calm 3-line hierarchy:
+ * 1. Eyebrow: `#12 • Earth-616 • 2012` (+ Studio tag only when not inside a Studio section)
+ * 2. Title: Bold `titleMedium`
+ * 3. Subtitle: `Movie • 143m • PG-13 • 2 Stingers` (or `S1 • Eps 1–7 • 3/7 watched`) + inline `★ 4.5`
+ */
 @Composable
 private fun TimelineEntryCard(
     positionNumber: Int?,
@@ -1500,7 +1897,6 @@ private fun TimelineEntryCard(
 ) {
     val earthAccent = entry.catalog.earthId.badgeColor()
     val org = MarvelOrganization.fromCatalog(entry.catalog)
-    val orgAccent = org.badgeColor()
     val contentRating = remember(entry.catalog.tmdbId, entry.catalog.contentRating) {
         ContentAdvisoryCatalog.ratingFor(entry.catalog)
     }
@@ -1516,7 +1912,11 @@ private fun TimelineEntryCard(
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
+            containerColor = if (entry.isWatched) {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            } else {
+                MaterialTheme.colorScheme.surfaceContainer
+            }
         ),
         modifier = modifier
             .fillMaxWidth()
@@ -1537,171 +1937,122 @@ private fun TimelineEntryCard(
                         .fillMaxWidth()
                         .padding(bottom = 10.dp)
                 ) {
-                    Column(modifier = Modifier.padding(10.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.tertiary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "New / ${entry.catalog.placementSource.badgeLabel}",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onTertiaryContainer
-                                )
-                            }
-                            TextButton(onClick = onConfirmAutoPlacement) {
-                                Text("Confirm", fontWeight = FontWeight.Bold)
-                            }
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "New • ${entry.catalog.placementSource.badgeLabel}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        Text(
-                            text = entry.catalog.placementReasoning,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer
-                        )
+                        TextButton(
+                            onClick = onConfirmAutoPlacement,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        ) {
+                            Text("Confirm", fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // Wave 1 #4: Stylized Offline Marvel Multiverse Emblem Poster Thumbnail
                 MultiversePosterThumbnail(
                     catalog = entry.catalog,
                     modifier = Modifier
-                        .width(64.dp)
-                        .height(94.dp)
+                        .width(58.dp)
+                        .height(86.dp)
                 )
 
                 Spacer(modifier = Modifier.width(12.dp))
 
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    // Line 1: Calm, single-line continuity eyebrow
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        if (positionNumber != null) {
-                            Text(
-                                text = "#$positionNumber",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold
-                            )
+                        val eyebrow = buildString {
+                            if (positionNumber != null) append("#$positionNumber • ")
+                            if (showOrganizationBadge) append("${org.shortBadge} • ")
+                            append(entry.catalog.earthId.canonicalName)
+                            append(" • ${entry.catalog.inUniverseYearStart}")
                         }
-                        if (showOrganizationBadge) {
-                            Surface(
-                                color = orgAccent.copy(alpha = 0.16f),
-                                shape = RoundedCornerShape(6.dp)
-                            ) {
-                                Text(
-                                    text = org.shortBadge,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = orgAccent,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-                        Surface(
-                            color = earthAccent.copy(alpha = 0.16f),
-                            shape = RoundedCornerShape(6.dp)
-                        ) {
-                            Text(
-                                text = entry.catalog.earthId.canonicalName,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = earthAccent,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            shape = RoundedCornerShape(6.dp)
-                        ) {
-                            Text(
-                                text = "${entry.catalog.inUniverseYearStart}",
-                                style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            shape = RoundedCornerShape(6.dp)
-                        ) {
-                            Text(
-                                text = contentRating,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (contentRating == "R" || contentRating == "TV-MA") {
-                                    MaterialTheme.colorScheme.error
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                            )
-                        }
+                        Text(
+                            text = eyebrow,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = earthAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
                         if (entry.isUserPinned) {
                             Icon(
                                 imageVector = Icons.Default.PushPin,
                                 contentDescription = "User Pinned",
                                 tint = MaterialTheme.colorScheme.tertiary,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(13.dp)
                             )
                         }
                     }
 
+                    // Line 2: Primary Title
                     Text(
                         text = entry.catalog.title,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
+                        color = if (entry.isWatched) {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
 
+                    // Line 3: Concise format, runtime/episodes, rating & stingers
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        if (entry.catalog.episodeRangeLabel.isNotBlank()) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.tertiaryContainer,
-                                shape = RoundedCornerShape(6.dp)
-                            ) {
-                                Text(
-                                    text = entry.catalog.episodeRangeLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        } else {
-                            Text(
-                                text = "${entry.catalog.mediaType.displayLabel} • ${entry.catalog.releaseDate?.take(4) ?: "TBA"}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
                         if (entry.isTvMultiEpisode) {
+                            val epBadge = buildString {
+                                if (entry.catalog.episodeRangeLabel.isNotBlank()) {
+                                    append("${entry.catalog.episodeRangeLabel} • ")
+                                }
+                                append("${entry.effectiveWatchedEpisodes}/${entry.totalEpisodes} eps")
+                            }
                             Surface(
-                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f),
                                 shape = RoundedCornerShape(6.dp)
                             ) {
                                 Text(
-                                    text = "Watched ${entry.effectiveWatchedEpisodes}/${entry.totalEpisodes}",
+                                    text = epBadge,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                                     fontWeight = FontWeight.SemiBold,
@@ -1709,41 +2060,60 @@ private fun TimelineEntryCard(
                                 )
                             }
                         } else {
+                            val filmMeta = buildString {
+                                append(entry.catalog.mediaType.displayLabel)
+                                append(" • ${entry.catalog.runtimeMinutes}m")
+                                append(" • $contentRating")
+                            }
                             Text(
-                                text = "${entry.catalog.runtimeMinutes}m",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = filmMeta,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
-                        if (entry.catalog.postCreditsCount > 0) {
-                            val checkedBoth = entry.watchState?.midCreditsWatched == true &&
-                                (entry.catalog.postCreditsCount == 1 || entry.watchState?.postCreditsWatched == true)
-                            Surface(
-                                color = if (checkedBoth) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                },
-                                shape = RoundedCornerShape(6.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.MovieFilter,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.tertiary,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Text(
-                                        text = "${entry.catalog.postCreditsCount}",
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
-                                }
+                        if (!entry.isTvMultiEpisode && entry.catalog.postCreditsCount > 0) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.MovieFilter,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = "${entry.catalog.postCreditsCount}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.tertiary
+                                )
                             }
+                        }
+
+                        entry.watchState?.personalRating?.let { rating ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Default.Star,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(13.dp),
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                                Text(
+                                    text = "%.1f".format(rating),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+                        }
+
+                        if (entry.watchState?.ownedFormats?.isNotEmpty() == true) {
+                            Icon(
+                                Icons.Default.Album,
+                                contentDescription = "Owned Media",
+                                modifier = Modifier.size(13.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
                         }
                     }
 
@@ -1758,101 +2128,13 @@ private fun TimelineEntryCard(
                     }
 
                     if (entry.catalog.crossoverHandoffNote.isNotBlank()) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = entry.catalog.crossoverHandoffNote,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.tertiary,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-                            )
-                        }
-                    } else if (!entry.showNewAutoPlacedBadge) {
                         Text(
-                            text = entry.catalog.placementReasoning,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                            text = "⚡ ${entry.catalog.crossoverHandoffNote}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.tertiary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                    }
-
-                    entry.watchState?.let { ws ->
-                        val hasMeta = ws.personalRating != null ||
-                            ws.watchedWithTags.isNotEmpty() ||
-                            ws.rewatchCount > 0 ||
-                            ws.ownedFormats.isNotEmpty() ||
-                            ws.starredEpisodeNumbers.isNotEmpty()
-                        if (hasMeta) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                ws.personalRating?.let { rating ->
-                                    AssistChip(
-                                        onClick = onCardClick,
-                                        label = { Text("${"%.1f".format(rating)}★") },
-                                        leadingIcon = {
-                                            Icon(
-                                                Icons.Default.Star,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(14.dp),
-                                                tint = MaterialTheme.colorScheme.tertiary
-                                            )
-                                        },
-                                        colors = AssistChipDefaults.assistChipColors()
-                                    )
-                                }
-                                if (ws.rewatchCount > 0) {
-                                    Text(
-                                        text = "↻ ${ws.rewatchCount}×",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.tertiary
-                                    )
-                                }
-                                if (ws.ownedFormats.isNotEmpty()) {
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                                        shape = RoundedCornerShape(6.dp)
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Default.Album,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(11.dp),
-                                                tint = MaterialTheme.colorScheme.onPrimaryContainer
-                                            )
-                                            Spacer(modifier = Modifier.width(3.dp))
-                                            Text(
-                                                text = ws.ownedFormats.first(),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                                            )
-                                        }
-                                    }
-                                }
-                                if (ws.watchedWithTags.isNotEmpty()) {
-                                    Text(
-                                        text = ws.watchedWithTags.take(2).joinToString(" • "),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.secondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
 
@@ -1895,12 +2177,12 @@ private fun TimelineEntryCard(
                         Box(
                             modifier = dragHandleModifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .padding(6.dp),
+                                .padding(4.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Default.DragHandle,
-                                contentDescription = "Long-press and drag to reposition (sets USER_PINNED)",
+                                contentDescription = "Long-press and drag to reposition",
                                 tint = Color.White.copy(alpha = 0.65f)
                             )
                         }
@@ -1937,10 +2219,6 @@ private fun TimelineEntryCard(
     }
 }
 
-/**
- * Wave 10 #6: Power-user Custom Fan-Edit / Web-Series Entry Creator (`isCustomUserEntry = true`,
- * `placementSource = USER_PINNED`) so custom entries survive all future seed & TMDB syncs.
- */
 @Composable
 private fun CustomCatalogEntryDialog(
     defaultSortKey: Double,

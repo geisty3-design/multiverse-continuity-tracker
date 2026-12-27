@@ -87,9 +87,9 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
 private enum class StatsSubView(val label: String) {
-    ANALYTICS("Analytics"),
+    ANALYTICS("Overview"),
     RANKINGS("Rankings"),
-    DIARY("Diary")
+    DIARY("Watch Diary")
 }
 
 private data class DiarySessionItem(
@@ -122,16 +122,16 @@ fun StatsDashboardScreen(
     onQuickRateEntry: ((TimelineEntryRelation, Float) -> Unit)? = null
 ) {
     var activeSubView by rememberSaveable { mutableStateOf(StatsSubView.ANALYTICS) }
-    var expandOrganizations by rememberSaveable { mutableStateOf(true) }
+    var expandOrganizations by rememberSaveable { mutableStateOf(false) }
     var expandSagas by rememberSaveable { mutableStateOf(false) }
     var expandEarths by rememberSaveable { mutableStateOf(false) }
     var expandFormats by rememberSaveable { mutableStateOf(false) }
     var expandTagLeaderboards by rememberSaveable { mutableStateOf(false) }
     var expandAchievements by rememberSaveable { mutableStateOf(false) }
-    var expandCreators by rememberSaveable { mutableStateOf(true) }
+    var expandCreators by rememberSaveable { mutableStateOf(false) }
     var expandSyncChangelog by rememberSaveable { mutableStateOf(false) }
     var expandUndatedDiary by rememberSaveable { mutableStateOf(false) }
-    var expandUnratedQuickTier by rememberSaveable { mutableStateOf(true) }
+    var expandUnratedQuickTier by rememberSaveable { mutableStateOf(false) }
     val expandedDiaryMonths = remember { mutableStateMapOf<String, Boolean>() }
     val expandedTiers = remember { mutableStateMapOf<String, Boolean>() }
 

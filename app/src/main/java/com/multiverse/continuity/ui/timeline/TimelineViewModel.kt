@@ -28,6 +28,7 @@ enum class QuickFilterMode(val label: String) {
     ALL("All"),
     UNWATCHED("Unwatched"),
     IN_PROGRESS("In Progress"),
+    WATCHED("Watched"),
     EPISODE_SPLITS("Episode Splits"),
     OWNED_MEDIA("Owned Disc/4K"),
     AUTO_PLACED("New / Auto"),
@@ -174,6 +175,7 @@ class TimelineViewModel(
                 QuickFilterMode.ALL -> true
                 QuickFilterMode.UNWATCHED -> !entry.isWatched
                 QuickFilterMode.IN_PROGRESS -> !entry.isWatched && entry.effectiveWatchedEpisodes > 0
+                QuickFilterMode.WATCHED -> entry.isWatched
                 QuickFilterMode.EPISODE_SPLITS ->
                     entry.catalog.episodeRangeLabel.isNotBlank() ||
                         entry.catalog.crossoverHandoffNote.isNotBlank()

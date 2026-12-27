@@ -121,6 +121,7 @@ import com.multiverse.continuity.domain.lore.WatcherReply
 import com.multiverse.continuity.ui.components.MultiversePosterThumbnail
 import com.multiverse.continuity.ui.graph.MultiverseGraphScreen
 import com.multiverse.continuity.ui.lore.LoreHubScreen
+import com.multiverse.continuity.ui.prep.PlanHubSection
 import com.multiverse.continuity.ui.prep.PrepPlannerScreen
 import com.multiverse.continuity.ui.settings.SettingsScreen
 import com.multiverse.continuity.ui.settings.SettingsViewModel
@@ -140,9 +141,9 @@ private enum class MainTab(
     val icon: ImageVector
 ) {
     TIMELINE("Timeline", Icons.Default.ViewTimeline),
-    PREP("Prep", Icons.Default.PlaylistAddCheck),
+    PREP("Plan", Icons.Default.PlaylistAddCheck),
     GRAPH("Graph", Icons.Default.Hub),
-    LORE("Watcher", Icons.Default.AutoAwesome),
+    LORE("Lore & AI", Icons.Default.AutoAwesome),
     STATS("Stats", Icons.Default.Insights)
 }
 
@@ -240,6 +241,7 @@ private fun MultiverseAppShell(
     var showOtaUpdateDialog by rememberSaveable { mutableStateOf(false) }
     var showQuickProfileDialog by rememberSaveable { mutableStateOf(false) }
     var prepTargetOverrideId by rememberSaveable { mutableStateOf<String?>(null) }
+    var requestedPlanSection by rememberSaveable { mutableStateOf<PlanHubSection?>(null) }
     var focusedInspectorTmdbId by rememberSaveable { mutableStateOf<String?>(null) }
     var activeWatchLogEntry by remember { mutableStateOf<TimelineEntryRelation?>(null) }
     var activeHandoffTarget by remember { mutableStateOf<TimelineEntryRelation?>(null) }
@@ -408,26 +410,25 @@ private fun MultiverseAppShell(
                                 )
                             }
                         }
-                        IconButton(
-                            onClick = {
-                                showOtaUpdateDialog = true
-                                settingsViewModel.checkForAppUpdate(
-                                    githubRepoDraft = settingsState.savedSettings.githubUpdateRepo,
-                                    silentIfNoReleaseYet = false
+                        if (updateAvailable) {
+                            IconButton(
+                                onClick = {
+                                    showOtaUpdateDialog = true
+                                    settingsViewModel.checkForAppUpdate(
+                                        githubRepoDraft = settingsState.savedSettings.githubUpdateRepo,
+                                        silentIfNoReleaseYet = false
+                                    )
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.SystemUpdate,
+                                    contentDescription = "App Update Available",
+                                    tint = Color(0xFFFFB951)
                                 )
                             }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.SystemUpdate,
-                                contentDescription = "App Updates",
-                                tint = if (updateAvailable) Color(0xFFFFB951) else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        IconButton(onClick = { timelineViewModel.pullToRefresh() }) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Sync Now")
                         }
                         IconButton(onClick = { showSettingsScreen = true }) {
-                            Icon(Icons.Default.Settings, contentDescription = "Settings & Updates")
+                            Icon(Icons.Default.Settings, contentDescription = "Settings & Vault")
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -767,6 +768,17 @@ private fun MultiverseAppShell(
                                     MainTab.PREP -> PrepPlannerScreen(
                                         activeEntries = state.activeEntries,
                                         initialTargetTmdbId = prepTargetOverrideId,
+                                        requestedSection = requestedPlanSection,
+                                        onConsumeRequestedSection = { requestedPlanSection = null },
+                                        customWatchlists = customWatchlists,
+                                        onSaveCustomWatchlist = timelineViewModel::saveCustomWatchlist,
+                                        onDeleteCustomWatchlist = timelineViewModel::deleteCustomWatchlist,
+                                        myCoWatchPairingCode = settingsState.myCoWatchPairingCode,
+                                        coWatchReport = settingsState.coWatchReport,
+                                        onGenerateCoWatchCode = settingsViewModel::generateMyCoWatchCode,
+                                        onComparePartnerCode = settingsViewModel::comparePartnerPairingCode,
+                                        onComparePartnerJsonUri = settingsViewModel::comparePartnerWatchLog,
+                                        onClearCoWatchReport = settingsViewModel::clearCoWatchReport,
                                         onSelectEntryForSheet = handleEntryTap,
                                         onToggleWatched = timelineViewModel::toggleWatched,
                                         onIncrementEpisode = timelineViewModel::incrementEpisode
@@ -777,6 +789,7 @@ private fun MultiverseAppShell(
                                         onOpenWatchLog = { activeWatchLogEntry = it },
                                         onOpenInPrepPlanner = { targetId ->
                                             prepTargetOverrideId = targetId
+                                            requestedPlanSection = PlanHubSection.EVENT_PREP
                                             focusedInspectorTmdbId = targetId
                                             currentTab = MainTab.PREP
                                         },
@@ -799,7 +812,13 @@ private fun MultiverseAppShell(
                                         onRecordQuizProgress = timelineViewModel::recordQuizProgress,
                                         onJumpToPrepPlanner = { targetId ->
                                             prepTargetOverrideId = targetId
+                                            requestedPlanSection = PlanHubSection.EVENT_PREP
                                             focusedInspectorTmdbId = targetId
+                                            currentTab = MainTab.PREP
+                                        },
+                                        onNavigateToPlaylists = {
+                                            prepTargetOverrideId = null
+                                            requestedPlanSection = PlanHubSection.PLAYLISTS
                                             currentTab = MainTab.PREP
                                         }
                                     )

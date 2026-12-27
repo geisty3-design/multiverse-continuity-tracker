@@ -110,11 +110,9 @@ import java.util.UUID
 import kotlin.math.roundToInt
 
 enum class LoreSectionTab(val label: String) {
-    WATCHER_AI("Watcher"),
+    WATCHER_AI("Ask Watcher"),
     CODEX("Codex"),
-    INTERCUTS("Archives"),
-    TRACKS("Tracks"),
-    PREMIERES("Premieres")
+    INTERCUTS("Vault & Guides")
 }
 
 private enum class WatcherSubMode(val label: String) {
@@ -125,8 +123,8 @@ private enum class WatcherSubMode(val label: String) {
 }
 
 private enum class ArchiveSubView(val label: String) {
-    INTERCUTS("Scene Intercuts"),
     STINGER_VAULT("Stinger Vault"),
+    INTERCUTS("Scene Intercuts"),
     ACTOR_VARIANTS("Actor Variants"),
     CHRONOLOGY_RETCONS("Years & Retcons")
 }
@@ -155,7 +153,8 @@ fun LoreHubScreen(
     onSaveWatcherThread: (SavedWatcherThreadEntity) -> Unit = {},
     onDeleteWatcherThread: (String) -> Unit = {},
     onRecordQuizProgress: (String, Int) -> Unit = { _, _ -> },
-    onJumpToPrepPlanner: (String) -> Unit
+    onJumpToPrepPlanner: (String) -> Unit,
+    onNavigateToPlaylists: () -> Unit = {}
 ) {
     var selectedTab by rememberSaveable(initialSubTab) { mutableStateOf(initialSubTab) }
 
@@ -175,7 +174,7 @@ fun LoreHubScreen(
                     label = {
                         Text(
                             text = tab.label,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -194,7 +193,7 @@ fun LoreHubScreen(
                 onOpenWatchLog = onOpenWatchLog,
                 onSaveCustomWatchlist = { wl ->
                     onSaveCustomWatchlist(wl)
-                    selectedTab = LoreSectionTab.TRACKS
+                    onNavigateToPlaylists()
                 },
                 onSaveWatcherThread = onSaveWatcherThread,
                 onDeleteWatcherThread = onDeleteWatcherThread,
@@ -215,28 +214,13 @@ fun LoreHubScreen(
                             createdAtEpochMs = System.currentTimeMillis()
                         )
                     )
-                    selectedTab = LoreSectionTab.TRACKS
+                    onNavigateToPlaylists()
                 }
             )
 
             LoreSectionTab.INTERCUTS -> MultiverseArchivesSection(
                 activeEntries = activeEntries,
                 onOpenWatchLog = onOpenWatchLog
-            )
-
-            LoreSectionTab.TRACKS -> ThematicTracksSection(
-                activeEntries = activeEntries,
-                customWatchlists = customWatchlists,
-                onOpenWatchLog = onOpenWatchLog,
-                onToggleWatched = onToggleWatched,
-                onSaveCustomWatchlist = onSaveCustomWatchlist,
-                onDeleteCustomWatchlist = onDeleteCustomWatchlist
-            )
-
-            LoreSectionTab.PREMIERES -> PremieresCountdownSection(
-                activeEntries = activeEntries,
-                onOpenWatchLog = onOpenWatchLog,
-                onJumpToPrepPlanner = onJumpToPrepPlanner
             )
         }
     }
@@ -1768,7 +1752,7 @@ private fun MultiverseArchivesSection(
 }
 
 @Composable
-private fun ThematicTracksSection(
+fun ThematicTracksSection(
     activeEntries: List<TimelineEntryRelation>,
     customWatchlists: List<CustomWatchlistEntity>,
     onOpenWatchLog: (TimelineEntryRelation) -> Unit,
@@ -2171,7 +2155,7 @@ private fun CreateCustomWatchlistDialog(
 }
 
 @Composable
-private fun PremieresCountdownSection(
+fun PremieresCountdownSection(
     activeEntries: List<TimelineEntryRelation>,
     onOpenWatchLog: (TimelineEntryRelation) -> Unit,
     onJumpToPrepPlanner: (String) -> Unit
