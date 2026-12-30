@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -101,6 +102,7 @@ import com.multiverse.continuity.domain.lore.CodexCategory
 import com.multiverse.continuity.domain.lore.CodexEntry
 import com.multiverse.continuity.domain.lore.MicroChronologyCatalog
 import com.multiverse.continuity.domain.lore.MultiverseCodexCatalog
+import com.multiverse.continuity.domain.lore.QuizFocusCategory
 import com.multiverse.continuity.domain.lore.StingerPayoffStatus
 import com.multiverse.continuity.domain.lore.TrialOfTheWatcherCatalog
 import com.multiverse.continuity.domain.lore.WatcherContinuityEngine
@@ -286,33 +288,61 @@ private fun WatcherAiSection(
     onDeleteWatcherThread: (String) -> Unit,
     onRecordQuizProgress: (String, Int) -> Unit
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var subMode by rememberSaveable { mutableStateOf(WatcherSubMode.QA) }
     var questionDraft by rememberSaveable { mutableStateOf("") }
     var enforceSpoilerShield by rememberSaveable { mutableStateOf(true) }
     var isAsking by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf<List<Pair<String, WatcherReply>>>(emptyList()) }
-    var savedSearchQuery by remember { mutableStateOf("") }
+    var savedSearchQuery by rememberSaveable { mutableStateOf("") }
+    var pinnedSavedOnly by rememberSaveable { mutableStateOf(false) }
 
-    // Wave 7 #4: Mood & Available-Time Recommender state
-    var selectedMood by remember { mutableStateOf(WatcherMoodVibe.ANY) }
-    var maxTimeBudgetMinutes by remember { mutableIntStateOf(120) }
+    // Wave 7 #3: Multi-item Time-Gap Refresher carousel state
+    var timeGapIndex by rememberSaveable { mutableIntStateOf(0) }
+    var dismissedTimeGapBanner by rememberSaveable { mutableStateOf(false) }
 
-    // Wave 7 #5: Natural-Language Watchlist Builder state
-    var nlWatchlistPrompt by remember { mutableStateOf("") }
+    // Wave 7 #4: Mood & Available-Time Recommender state (Chip + Natural-Language Bar)
+    var selectedMood by rememberSaveable { mutableStateOf(WatcherMoodVibe.ANY) }
+    var maxTimeBudgetMinutes by rememberSaveable { mutableIntStateOf(120) }
+    var moodNaturalQuery by rememberSaveable { mutableStateOf("") }
+
+    // Wave 7 #5: Hybrid AI + Offline Natural-Language Watchlist Builder state
+    var nlWatchlistPrompt by rememberSaveable { mutableStateOf("") }
+    var nlUnwatchedOnly by rememberSaveable { mutableStateOf(false) }
+    var isBuildingWatchlist by remember { mutableStateOf(false) }
     var previewBuiltWatchlist by remember { mutableStateOf<CustomWatchlistEntity?>(null) }
 
-    // Wave 7 #3: Automatic >180-day Time-Gap Refreshers
     val timeGapRefreshers = remember(activeEntries) {
         WatcherContinuityEngine.detectTimeGapRefreshers(activeEntries)
     }
     val byId = remember(activeEntries) { activeEntries.associateBy { it.catalog.tmdbId } }
+    val upNextEntry = remember(activeEntries) {
+        activeEntries
+            .filter { !it.isWatched }
+            .minByOrNull { it.effectiveNarrativeSortKey }
+    }
     val recommendations = remember(selectedMood, maxTimeBudgetMinutes, activeEntries) {
-        WatcherContinuityEngine.recommendByMoodAndRuntime(
+        WatcherContinuityEngine.recommendWithReasons(
             mood = selectedMood,
             maxMinutesBudget = maxTimeBudgetMinutes,
             activeEntries = activeEntries
         )
+    }
+    val filteredSavedThreads = remember(savedWatcherThreads, savedSearchQuery, pinnedSavedOnly) {
+        savedWatcherThreads.filter { thread ->
+            val matchesPin = !pinnedSavedOnly || thread.isPinned
+            val matchesQuery = savedSearchQuery.isBlank() ||
+                thread.question.contains(savedSearchQuery, ignoreCase = true) ||
+                thread.headline.contains(savedSearchQuery, ignoreCase = true) ||
+                thread.answerMarkdown.contains(savedSearchQuery, ignoreCase = true)
+            matchesPin && matchesQuery
+        }
+    }
+
+    fun copyBriefingToClipboard(title: String, body: String) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText("Watcher Briefing", "$title\n\n$body"))
     }
 
     fun submitPrompt(promptText: String) {
@@ -320,14 +350,45 @@ private fun WatcherAiSection(
         if (clean.isEmpty() || isAsking) return
         subMode = WatcherSubMode.QA
         isAsking = true
+        val priorTurns = history.take(3).reversed().map { (q, r) -> q to r.answerMarkdown }
         scope.launch {
             val reply = watcherEngine.askTheWatcher(
                 userQuestion = clean,
                 activeEntries = activeEntries,
-                enforceSpoilerShield = enforceSpoilerShield
+                enforceSpoilerShield = enforceSpoilerShield,
+                conversationHistory = priorTurns
             )
             history = listOf(clean to reply) + history
             questionDraft = ""
+            isAsking = false
+        }
+    }
+
+    fun summonBeforeYouPressPlayPrimer(target: TimelineEntryRelation) {
+        if (isAsking) return
+        subMode = WatcherSubMode.QA
+        isAsking = true
+        scope.launch {
+            val reply = watcherEngine.generateBeforeYouPressPlayPrimer(
+                targetEntry = target,
+                activeEntries = activeEntries
+            )
+            history = listOf("Before You Press Play: ${target.catalog.title}" to reply) + history
+            isAsking = false
+        }
+    }
+
+    fun summonTimeGapRecap(index: Int) {
+        val gap = timeGapRefreshers.getOrNull(index) ?: return
+        if (isAsking) return
+        subMode = WatcherSubMode.QA
+        isAsking = true
+        scope.launch {
+            val reply = watcherEngine.generateTimeGapRefresher(
+                gap = gap,
+                activeEntries = activeEntries
+            )
+            history = listOf("${gap.daysSinceWatched}d Refresher: ${gap.priorWatchedEntry.catalog.title}" to reply) + history
             isAsking = false
         }
     }
@@ -354,50 +415,86 @@ private fun WatcherAiSection(
             }
         }
 
-        // Wave 7 #3: Automatic >6-Month Time-Gap Refresher Banner
-        if (subMode == WatcherSubMode.QA && timeGapRefreshers.isNotEmpty()) {
-            val gap = timeGapRefreshers.first()
+        // Wave 7 #3: Automatic >180-Day Time-Gap Refresher Banner (Rewatch-Aware + Multi-Item Cycle)
+        if (subMode == WatcherSubMode.QA && !dismissedTimeGapBanner && timeGapRefreshers.isNotEmpty()) {
+            val safeIdx = timeGapIndex % timeGapRefreshers.size
+            val gap = timeGapRefreshers[safeIdx]
             item(key = "time_gap_refresher_card") {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.tertiaryContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                            Icon(
-                                Icons.Default.History,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column {
-                                Text(
-                                    text = "Time-Gap Refresher (${gap.daysSinceWatched}d since ${gap.priorWatchedEntry.catalog.title})",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Icon(
+                                    Icons.Default.History,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.size(20.dp)
                                 )
-                                Text(
-                                    text = "Want a 60s spoiler-safe recap before starting ${gap.upcomingEntry.catalog.title}?",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    Text(
+                                        text = "Time-Gap Refresher • ${gap.daysSinceWatched}d since ${gap.priorWatchedEntry.catalog.title}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                    Text(
+                                        text = "${gap.connectionReason} before starting ${gap.upcomingEntry.catalog.title}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = { dismissedTimeGapBanner = true },
+                                modifier = Modifier.size(26.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Dismiss refresher banner",
+                                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
-                        TextButton(
-                            onClick = {
-                                submitPrompt(
-                                    "I watched ${gap.priorWatchedEntry.catalog.title} ${gap.daysSinceWatched} days ago. Give me a spoiler-safe recap of its ending and key threads before I start ${gap.upcomingEntry.catalog.title}."
-                                )
-                            }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Recap →", fontWeight = FontWeight.Bold)
+                            if (timeGapRefreshers.size > 1) {
+                                TextButton(
+                                    onClick = { timeGapIndex = (safeIdx + 1) % timeGapRefreshers.size },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                ) {
+                                    Text(
+                                        text = "Gap ${safeIdx + 1}/${timeGapRefreshers.size} • Next ↻",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                }
+                            } else {
+                                Spacer(modifier = Modifier.width(4.dp))
+                            }
+                            Button(
+                                onClick = { summonTimeGapRecap(safeIdx) },
+                                enabled = !isAsking,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                modifier = Modifier.height(32.dp)
+                            ) {
+                                Text("60s Season Recap →", style = MaterialTheme.typography.labelMedium)
+                            }
                         }
                     }
                 }
@@ -412,6 +509,7 @@ private fun WatcherAiSection(
                         watcherEngine = watcherEngine,
                         completedQuizIds = completedQuizIds,
                         persistedBestStreak = bestAllTimeQuizStreak,
+                        onOpenWatchLog = onOpenWatchLog,
                         onRecordQuizProgress = onRecordQuizProgress
                     )
                 }
@@ -434,10 +532,37 @@ private fun WatcherAiSection(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Ranks your best unwatched Marvel continuity blocks (prioritizing Ready-Next entries whose prerequisites are 100% watched).",
+                                text = "Type what you're in the mood for or tap vibe + runtime chips to rank Ready-Next unwatched blocks.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = moodNaturalQuery,
+                                    onValueChange = { text ->
+                                        moodNaturalQuery = text
+                                        if (text.isNotBlank()) {
+                                            val parsed = WatcherContinuityEngine.parseMoodAndRuntimePrompt(text)
+                                            selectedMood = parsed.mood
+                                            maxTimeBudgetMinutes = parsed.maxMinutesBudget
+                                        }
+                                    },
+                                    placeholder = { Text("e.g. I have 90 minutes and want street-level espionage") },
+                                    singleLine = true,
+                                    trailingIcon = {
+                                        if (moodNaturalQuery.isNotEmpty()) {
+                                            IconButton(onClick = { moodNaturalQuery = "" }) {
+                                                Icon(Icons.Default.Close, contentDescription = "Clear")
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -450,7 +575,10 @@ private fun WatcherAiSection(
                                     )
                                 }
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 listOf(45 to "≤45m Ep", 95 to "≤95m", 140 to "≤140m Film", 0 to "Any Time").forEach { (mins, lbl) ->
                                     FilterChip(
                                         selected = maxTimeBudgetMinutes == mins,
@@ -462,7 +590,18 @@ private fun WatcherAiSection(
                         }
                     }
                 }
-                items(recommendations, key = { "rec_${it.catalog.tmdbId}" }) { rec ->
+                if (recommendations.isEmpty()) {
+                    item {
+                        Text(
+                            text = "No unwatched blocks match that exact vibe + time budget. Try widening to 'Any Time' or 'Any Vibe'.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                    }
+                }
+                items(recommendations, key = { "rec_${it.entry.catalog.tmdbId}" }) { recItem ->
+                    val rec = recItem.entry
                     Card(
                         shape = RoundedCornerShape(14.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
@@ -470,26 +609,37 @@ private fun WatcherAiSection(
                             .fillMaxWidth()
                             .clickable { onOpenWatchLog(rec) }
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(rec.catalog.title, fontWeight = FontWeight.Bold)
-                                Text(
-                                    text = "${rec.catalog.earthId.canonicalName} • ${rec.catalog.runtimeMinutes}m • ${rec.catalog.sagaName}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    text = rec.catalog.placementReasoning,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(rec.catalog.title, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = "${rec.catalog.earthId.canonicalName} • ${recItem.matchReason}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (recItem.prereqsMet) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary
+                                    )
+                                }
+                                TextButton(
+                                    onClick = { summonBeforeYouPressPlayPrimer(rec) },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    Text("60s Primer →", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                }
                             }
+                            Text(
+                                text = rec.catalog.placementReasoning,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -512,7 +662,7 @@ private fun WatcherAiSection(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Describe any character, artifact, organization, or theme and The Watcher will assemble an ordered custom watchlist straight into Tracks.",
+                                text = "Describe any character, actor, relic, organization, or theme — The Watcher uses Gemini AI (or all 111 Codex entries offline) to assemble an ordered playlist.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -521,23 +671,54 @@ private fun WatcherAiSection(
                                 onValueChange = { nlWatchlistPrompt = it },
                                 label = { Text("Describe arc (e.g. Every Darkhold & Agatha appearance)") },
                                 singleLine = true,
+                                trailingIcon = {
+                                    if (nlWatchlistPrompt.isNotEmpty()) {
+                                        IconButton(onClick = { nlWatchlistPrompt = "" }) {
+                                            Icon(Icons.Default.Close, contentDescription = "Clear")
+                                        }
+                                    }
+                                },
                                 modifier = Modifier.fillMaxWidth()
                             )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                FilterChip(
+                                    selected = nlUnwatchedOnly,
+                                    onClick = {
+                                        nlUnwatchedOnly = !nlUnwatchedOnly
+                                        if (nlWatchlistPrompt.isNotBlank()) {
+                                            previewBuiltWatchlist = WatcherContinuityEngine.buildWatchlistFromNaturalPrompt(
+                                                nlWatchlistPrompt,
+                                                activeEntries,
+                                                unwatchedOnly = nlUnwatchedOnly
+                                            )
+                                        }
+                                    },
+                                    label = { Text("Unwatched Blocks Only", style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 listOf(
-                                    "Every Darkhold appearance",
+                                    "Every Darkhold & Agatha appearance",
                                     "All HYDRA & Winter Soldier blocks",
                                     "Punisher & Daredevil NYC arc",
-                                    "Vibranium, Wakanda & Talokan",
+                                    "Adamantium, Tiamut & Weapon X",
                                     "Doctor Doom & Fantastic Four"
                                 ).forEach { sample ->
                                     AssistChip(
                                         onClick = {
                                             nlWatchlistPrompt = sample
-                                            previewBuiltWatchlist = WatcherContinuityEngine.buildWatchlistFromNaturalPrompt(sample, activeEntries)
+                                            previewBuiltWatchlist = WatcherContinuityEngine.buildWatchlistFromNaturalPrompt(
+                                                sample,
+                                                activeEntries,
+                                                unwatchedOnly = nlUnwatchedOnly
+                                            )
                                         },
                                         label = { Text(sample, style = MaterialTheme.typography.labelSmall) }
                                     )
@@ -545,17 +726,29 @@ private fun WatcherAiSection(
                             }
                             Button(
                                 onClick = {
-                                    previewBuiltWatchlist = WatcherContinuityEngine.buildWatchlistFromNaturalPrompt(
-                                        nlWatchlistPrompt,
-                                        activeEntries
-                                    )
+                                    if (isBuildingWatchlist) return@Button
+                                    isBuildingWatchlist = true
+                                    scope.launch {
+                                        previewBuiltWatchlist = watcherEngine.buildSmartWatchlist(
+                                            naturalPrompt = nlWatchlistPrompt,
+                                            activeEntries = activeEntries,
+                                            unwatchedOnly = nlUnwatchedOnly
+                                        )
+                                        isBuildingWatchlist = false
+                                    }
                                 },
-                                enabled = nlWatchlistPrompt.isNotBlank(),
+                                enabled = nlWatchlistPrompt.isNotBlank() && !isBuildingWatchlist,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Icon(Icons.Default.AutoAwesome, contentDescription = null)
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Assemble Continuity Watchlist")
+                                if (isBuildingWatchlist) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Assembling...")
+                                } else {
+                                    Icon(Icons.Default.AutoAwesome, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Assemble Continuity Watchlist")
+                                }
                             }
 
                             previewBuiltWatchlist?.let { built ->
@@ -566,26 +759,54 @@ private fun WatcherAiSection(
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary
                                 )
-                                built.tmdbIds.take(8).forEachIndexed { i, id ->
-                                    Text(
-                                        text = "${i + 1}. ${byId[id]?.catalog?.title ?: id}",
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
+                                Text(
+                                    text = built.description,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                built.tmdbIds.take(10).forEachIndexed { i, id ->
+                                    val itemEntry = byId[id]
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "${i + 1}. ${(if (itemEntry?.isWatched == true) "✓ " else "")}${itemEntry?.catalog?.title ?: id}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable(enabled = itemEntry != null) {
+                                                    itemEntry?.let(onOpenWatchLog)
+                                                }
+                                        )
+                                        if (built.tmdbIds.size > 1) {
+                                            IconButton(
+                                                onClick = {
+                                                    previewBuiltWatchlist = built.copy(tmdbIds = built.tmdbIds - id)
+                                                },
+                                                modifier = Modifier.size(24.dp)
+                                            ) {
+                                                Icon(Icons.Default.Close, contentDescription = "Remove from list", modifier = Modifier.size(14.dp))
+                                            }
+                                        }
+                                    }
                                 }
-                                if (built.tmdbIds.size > 8) {
+                                if (built.tmdbIds.size > 10) {
                                     Text(
-                                        text = "+ ${built.tmdbIds.size - 8} more ordered blocks...",
+                                        text = "+ ${built.tmdbIds.size - 10} more ordered blocks...",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 Button(
                                     onClick = { onSaveCustomWatchlist(built) },
+                                    enabled = built.tmdbIds.isNotEmpty(),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Icon(Icons.Default.PlaylistAdd, contentDescription = null)
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Save to Custom Watchlists")
+                                    Text("Save & Open in Playlists")
                                 }
                             }
                         }
@@ -615,14 +836,31 @@ private fun WatcherAiSection(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Ask The Watcher (Continuity Q&A)",
+                                        text = "Ask The Watcher 2.0 (Multi-Turn Q&A)",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = "Grounded in your ${activeEntries.count { it.isWatched }} watched Room entries (Gemini AI or 76-entry offline archive)",
+                                        text = "Grounded in your ${activeEntries.count { it.isWatched }} watched entries (Gemini AI or ${MultiverseCodexCatalog.CODEX_ENTRIES.size}-entry offline archive)",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            // Wave 7 #1: 1-Tap "Before You Press Play" Primer for active Up Next block
+                            upNextEntry?.let { next ->
+                                OutlinedButton(
+                                    onClick = { summonBeforeYouPressPlayPrimer(next) },
+                                    enabled = !isAsking,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "60s Primer Before Up Next: ${next.catalog.title}",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -651,6 +889,27 @@ private fun WatcherAiSection(
                                 )
                             }
 
+                            if (history.isNotEmpty()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Active conversation context (${history.size} turn${if (history.size == 1) "" else "s"})",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.tertiary
+                                    )
+                                    TextButton(
+                                        onClick = { history = emptyList() },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                        modifier = Modifier.height(24.dp)
+                                    ) {
+                                        Text("Reset Thread", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -659,7 +918,15 @@ private fun WatcherAiSection(
                                 OutlinedTextField(
                                     value = questionDraft,
                                     onValueChange = { questionDraft = it },
-                                    placeholder = { Text("Ask about any character, artifact, or nexus event...") },
+                                    placeholder = {
+                                        Text(
+                                            if (history.isEmpty()) {
+                                                "Ask about any character, artifact, or nexus event..."
+                                            } else {
+                                                "Ask a follow-up question in this thread..."
+                                            }
+                                        )
+                                    },
                                     modifier = Modifier.weight(1f)
                                 )
                                 IconButton(
@@ -703,12 +970,16 @@ private fun WatcherAiSection(
                     }
                 }
 
-                // Live Session Replies with Wave 7 #2 "Save Thread to Room" action
+                // Live Session Replies with Citations, Follow-Up Chips, Copy & Save/Pin to Room
                 items(
                     items = history,
                     key = { (q, r) -> "live_${q}_${r.title}_${history.indexOf(q to r)}" }
                 ) { (question, reply) ->
-                    val alreadySaved = savedWatcherThreads.any { it.question == question && it.headline == reply.title }
+                    val existingSaved = savedWatcherThreads.firstOrNull {
+                        it.question == question && it.headline == reply.title
+                    }
+                    val citedEntries = reply.citedTmdbIds.mapNotNull { byId[it] }
+
                     Card(
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(
@@ -731,73 +1002,154 @@ private fun WatcherAiSection(
                                     color = MaterialTheme.colorScheme.secondary,
                                     modifier = Modifier.weight(1f)
                                 )
-                                IconButton(
-                                    onClick = {
-                                        if (!alreadySaved) {
-                                            onSaveWatcherThread(
-                                                SavedWatcherThreadEntity(
-                                                    threadId = "wt_${System.currentTimeMillis()}",
-                                                    question = question,
-                                                    headline = reply.title,
-                                                    answerMarkdown = reply.answerMarkdown,
-                                                    isPoweredByGemini = reply.isPoweredByGemini,
-                                                    createdAtEpochMs = System.currentTimeMillis(),
-                                                    isPinned = false
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = { copyBriefingToClipboard(reply.title, reply.answerMarkdown) },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ContentCopy,
+                                            contentDescription = "Copy Briefing",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            if (existingSaved == null) {
+                                                onSaveWatcherThread(
+                                                    SavedWatcherThreadEntity(
+                                                        threadId = "wt_${System.currentTimeMillis()}",
+                                                        question = question,
+                                                        headline = reply.title,
+                                                        answerMarkdown = reply.answerMarkdown,
+                                                        isPoweredByGemini = reply.isPoweredByGemini,
+                                                        createdAtEpochMs = System.currentTimeMillis(),
+                                                        isPinned = false
+                                                    )
                                                 )
-                                            )
-                                        }
-                                    },
-                                    modifier = Modifier.size(28.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (alreadySaved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                                        contentDescription = "Save Watcher Thread Offline",
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
+                                            } else {
+                                                onSaveWatcherThread(existingSaved.copy(isPinned = !existingSaved.isPinned))
+                                            }
+                                        },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (existingSaved != null) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                                            contentDescription = "Save Watcher Thread Offline",
+                                            tint = if (existingSaved?.isPinned == true) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                 }
                             }
-                            Text(
-                                text = reply.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = reply.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = if (reply.isPoweredByGemini) "✨ Gemini AI" else "📚 Offline Archive",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.tertiary
+                                )
+                            }
+
                             Text(
                                 text = reply.answerMarkdown,
                                 style = MaterialTheme.typography.bodySmall
                             )
+
+                            if (citedEntries.isNotEmpty()) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    citedEntries.forEach { cited ->
+                                        AssistChip(
+                                            onClick = { onOpenWatchLog(cited) },
+                                            label = {
+                                                Text(
+                                                    text = (if (cited.isWatched) "✓ " else "") + cited.catalog.title,
+                                                    style = MaterialTheme.typography.labelSmall
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (reply.suggestedFollowUps.isNotEmpty()) {
+                                HorizontalDivider()
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    reply.suggestedFollowUps.forEach { followUp ->
+                                        AssistChip(
+                                            onClick = { submitPrompt(followUp) },
+                                            label = {
+                                                Text(
+                                                    text = "↳ $followUp",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
 
-                // Wave 7 #2: Persistent Saved Watcher Q&A Threads in Room
+                // Wave 7 #2: Persistent Saved Watcher Q&A Threads in Room (Pin, Search, Copy & Resume)
                 if (savedWatcherThreads.isNotEmpty()) {
                     item(key = "saved_threads_header") {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "Saved Watcher Briefings (${savedWatcherThreads.size})",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Saved Watcher Briefings (${savedWatcherThreads.size})",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                FilterChip(
+                                    selected = pinnedSavedOnly,
+                                    onClick = { pinnedSavedOnly = !pinnedSavedOnly },
+                                    label = { Text("Pinned Only", style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
                             if (savedWatcherThreads.size > 2) {
                                 OutlinedTextField(
                                     value = savedSearchQuery,
                                     onValueChange = { savedSearchQuery = it },
                                     placeholder = { Text("Search saved briefings...") },
                                     singleLine = true,
+                                    trailingIcon = {
+                                        if (savedSearchQuery.isNotEmpty()) {
+                                            IconButton(onClick = { savedSearchQuery = "" }) {
+                                                Icon(Icons.Default.Close, contentDescription = "Clear")
+                                            }
+                                        }
+                                    },
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
                         }
                     }
-                    val filteredSaved = savedWatcherThreads.filter {
-                        savedSearchQuery.isBlank() ||
-                            it.question.contains(savedSearchQuery, ignoreCase = true) ||
-                            it.headline.contains(savedSearchQuery, ignoreCase = true) ||
-                            it.answerMarkdown.contains(savedSearchQuery, ignoreCase = true)
-                    }
-                    items(filteredSaved, key = { "saved_${it.threadId}" }) { saved ->
+                    items(filteredSavedThreads, key = { "saved_${it.threadId}" }) { saved ->
                         Card(
                             shape = RoundedCornerShape(14.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -813,12 +1165,23 @@ private fun WatcherAiSection(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = saved.headline,
+                                        text = (if (saved.isPinned) "📌 " else "") + saved.headline,
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.weight(1f)
                                     )
+                                    IconButton(
+                                        onClick = { copyBriefingToClipboard(saved.headline, saved.answerMarkdown) },
+                                        modifier = Modifier.size(26.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.ContentCopy,
+                                            contentDescription = "Copy Briefing",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
                                     IconButton(
                                         onClick = { onSaveWatcherThread(saved.copy(isPinned = !saved.isPinned)) },
                                         modifier = Modifier.size(26.dp)
@@ -843,10 +1206,30 @@ private fun WatcherAiSection(
                                     }
                                 }
                                 Text(
+                                    text = "Q: ${saved.question}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                                Text(
                                     text = saved.answerMarkdown,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                TextButton(
+                                    onClick = {
+                                        val restored = WatcherReply(
+                                            title = saved.headline,
+                                            answerMarkdown = saved.answerMarkdown,
+                                            isPoweredByGemini = saved.isPoweredByGemini,
+                                            spoilerShieldActive = enforceSpoilerShield
+                                        )
+                                        history = listOf(saved.question to restored) + history
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(26.dp)
+                                ) {
+                                    Text("Continue Thread in Q&A →", style = MaterialTheme.typography.labelSmall)
+                                }
                             }
                         }
                     }
@@ -856,21 +1239,33 @@ private fun WatcherAiSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TrialOfTheWatcherQuizCard(
     activeEntries: List<TimelineEntryRelation>,
     watcherEngine: WatcherContinuityEngine,
     completedQuizIds: Set<String>,
     persistedBestStreak: Int,
+    onOpenWatchLog: (TimelineEntryRelation) -> Unit,
     onRecordQuizProgress: (String, Int) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val byId = remember(activeEntries) { activeEntries.associateBy { it.catalog.tmdbId } }
     val watchedIds = remember(activeEntries) {
         activeEntries.filter { it.isWatched }.map { it.catalog.tmdbId }.toSet()
     }
-    // Wave 7 #6: Prioritize unmastered questions first so questions don't repeat until bank is mastered!
-    val eligiblePool = remember(watchedIds, completedQuizIds) {
-        val raw = TrialOfTheWatcherCatalog.eligibleQuestions(watchedIds)
+    var selectedFocus by rememberSaveable { mutableStateOf(QuizFocusCategory.ALL) }
+
+    // Wave 7 #6: Prioritize unmastered questions first so questions never repeat until bank is mastered!
+    val totalUnlockedCount = remember(watchedIds) {
+        TrialOfTheWatcherCatalog.eligibleQuestions(watchedIds).size
+    }
+    val eligiblePool = remember(watchedIds, completedQuizIds, selectedFocus) {
+        val raw = TrialOfTheWatcherCatalog.eligibleQuestions(
+            watchedTmdbIds = watchedIds,
+            focus = selectedFocus,
+            completedIds = completedQuizIds
+        )
         val unseen = raw.filter { it.id !in completedQuizIds }
         val seen = raw.filter { it.id in completedQuizIds }
         unseen + seen
@@ -887,12 +1282,18 @@ private fun TrialOfTheWatcherQuizCard(
     var aiStatusNote by remember { mutableStateOf<String?>(null) }
 
     val effectiveBest = maxOf(localBestStreak, persistedBestStreak)
-    val masteryTitle = WatcherContinuityEngine.computeQuizMasteryTitle(completedQuizIds.size, effectiveBest)
+    val masteryProgress = remember(completedQuizIds.size, effectiveBest) {
+        WatcherContinuityEngine.computeQuizMasteryProgress(completedQuizIds.size, effectiveBest)
+    }
 
     val activeQuestion = customAiQuestion
         ?: eligiblePool.getOrElse(questionCursor % eligiblePool.size.coerceAtLeast(1)) {
             TrialOfTheWatcherCatalog.QUESTIONS.first()
         }
+    val isQuestionAlreadyMastered = activeQuestion.id in completedQuizIds
+    val sourceEntries = remember(activeQuestion.id, byId) {
+        activeQuestion.requiredWatchedTmdbIds.mapNotNull { byId[it] }
+    }
 
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -912,16 +1313,52 @@ private fun TrialOfTheWatcherQuizCard(
                     tint = MaterialTheme.colorScheme.tertiary
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Trial of The Watcher • $masteryTitle",
+                        text = "Trial of The Watcher • ${masteryProgress.currentTitle}",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Mastered ${completedQuizIds.size}/${eligiblePool.size} unlocked (${watchedIds.size} watched blocks)",
+                        text = "Mastered ${completedQuizIds.size}/$totalUnlockedCount unlocked (${TrialOfTheWatcherCatalog.QUESTIONS.size} total archive questions)",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                LinearProgressIndicator(
+                    progress = { masteryProgress.progressFraction },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    text = if (masteryProgress.nextTitle != null) {
+                        "Next Rank (${masteryProgress.currentScore}/${masteryProgress.nextTargetScore}): ${masteryProgress.nextTitle}"
+                    } else {
+                        "Maximum Watcher Mastery Rank Achieved!"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                QuizFocusCategory.entries.forEach { cat ->
+                    FilterChip(
+                        selected = selectedFocus == cat,
+                        onClick = {
+                            selectedFocus = cat
+                            customAiQuestion = null
+                            selectedOptionIdx = -1
+                            questionCursor = 0
+                        },
+                        label = { Text(cat.label, style = MaterialTheme.typography.labelSmall) }
                     )
                 }
             }
@@ -979,17 +1416,30 @@ private fun TrialOfTheWatcherQuizCard(
 
             HorizontalDivider()
 
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.primaryContainer
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = activeQuestion.eraOrSourceBadge,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                )
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Text(
+                        text = activeQuestion.eraOrSourceBadge,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+                if (isQuestionAlreadyMastered) {
+                    Text(
+                        text = "✓ Mastered",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
 
             Text(
@@ -1066,7 +1516,7 @@ private fun TrialOfTheWatcherQuizCard(
                 ) {
                     Column(
                         modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
                             text = if (selectedOptionIdx == activeQuestion.correctIndex) {
@@ -1087,6 +1537,24 @@ private fun TrialOfTheWatcherQuizCard(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        if (sourceEntries.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                sourceEntries.forEach { src ->
+                                    AssistChip(
+                                        onClick = { onOpenWatchLog(src) },
+                                        label = {
+                                            Text(
+                                                text = "Source → ${src.catalog.title}",
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1132,7 +1600,7 @@ private fun TrialOfTheWatcherQuizCard(
                                 aiStatusNote = if (watchedIds.isEmpty()) {
                                     "Mark at least 1 title watched to summon custom AI continuity questions."
                                 } else {
-                                    "Offline Archive Question served (add a Gemini API key in Settings for infinite AI questions)."
+                                    "Offline Archive Question served (add a Gemini API key in Settings → APIs & Trakt for infinite AI questions)."
                                 }
                             }
                             isSummoningAi = false

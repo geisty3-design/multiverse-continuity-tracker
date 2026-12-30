@@ -1358,10 +1358,9 @@ fun WatchLogBottomSheet(
                                                             it.catalog.tmdbId in entry.catalog.prerequisiteTmdbIds && !it.isWatched
                                                         }
                                                         primerMarkdown = if (watcherEngine != null) {
-                                                            watcherEngine.askTheWatcher(
-                                                                userQuestion = "Give me a concise 60-second 'Before You Press Play' spoiler-free continuity primer right before I start watching ${entry.catalog.title} (${entry.catalog.earthId.canonicalName}). Summarize ONLY watched prerequisite threads I should remember without spoiling ${entry.catalog.title} itself.",
-                                                                activeEntries = activeEntries,
-                                                                enforceSpoilerShield = true
+                                                            watcherEngine.generateBeforeYouPressPlayPrimer(
+                                                                targetEntry = entry,
+                                                                activeEntries = activeEntries
                                                             ).answerMarkdown
                                                         } else {
                                                             buildString {

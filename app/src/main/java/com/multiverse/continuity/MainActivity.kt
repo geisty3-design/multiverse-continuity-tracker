@@ -1533,10 +1533,9 @@ private fun TabletContinuityInspectorPane(
                                         if (isLoadingPrimer) return@FilledTonalButton
                                         isLoadingPrimer = true
                                         scope.launch {
-                                            primerReply = watcherEngine.askTheWatcher(
-                                                userQuestion = "Give me a 60-second 'Before You Press Play' spoiler-free continuity primer of the watched backstory threads I should remember right before starting ${entry.catalog.title}.",
-                                                activeEntries = activeEntries,
-                                                enforceSpoilerShield = true
+                                            primerReply = watcherEngine.generateBeforeYouPressPlayPrimer(
+                                                targetEntry = entry,
+                                                activeEntries = activeEntries
                                             )
                                             isLoadingPrimer = false
                                         }
@@ -1549,7 +1548,7 @@ private fun TabletContinuityInspectorPane(
                                         Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                                     }
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text(if (primerReply == null) "Generate Watcher Primer" else "Refresh Watcher Primer")
+                                    Text(if (primerReply == null) "Generate 60s Primer" else "Refresh 60s Primer")
                                 }
 
                                 primerReply?.let { reply ->

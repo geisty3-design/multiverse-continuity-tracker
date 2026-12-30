@@ -429,7 +429,12 @@ class LoreAndPosterTest {
             .toSet()
 
         val allQuestions = com.multiverse.continuity.domain.lore.TrialOfTheWatcherCatalog.QUESTIONS
-        assertTrue("Expected at least 25 quiz questions", allQuestions.size >= 25)
+        assertTrue("Expected at least 50 quiz questions in Wave 7", allQuestions.size >= 50)
+        assertEquals(
+            "All quiz question IDs must be unique",
+            allQuestions.size,
+            allQuestions.map { it.id }.toSet().size
+        )
         for (q in allQuestions) {
             assertEquals("Each quiz question must have 4 options", 4, q.options.size)
             assertTrue("correctIndex must be in 0..3", q.correctIndex in 0..3)
@@ -1181,6 +1186,191 @@ class LoreAndPosterTest {
         val im1Analysis = MultiverseCodexCatalog.resolveStingerVaultAnalysis(im1Verified, oneWatchedApps)
         assertEquals(com.multiverse.continuity.domain.lore.StingerPayoffStatus.PAID_OFF, im1Analysis.status)
         assertTrue(im1Analysis.isFullyVerifiedByViewer)
+    }
+
+    @Test
+    fun `Wave 7 Before You Press Play primer, rewatch-aware Time-Gap Refresher, NL Mood parser, NL Watchlist Builder, and Mastery Ranks work accurately`() = runTest {
+        val stubGemini = object : GeminiInteractionsApiService {
+            override suspend fun createInteraction(
+                apiKey: String,
+                apiRevision: String,
+                body: CreateInteractionRequestDto
+            ): InteractionResponseDto {
+                error("Offline fallback expected when API key is null")
+            }
+        }
+        val engine = WatcherContinuityEngine(
+            geminiApi = stubGemini,
+            apiKeyProvider = { null }
+        )
+
+        fun buildItem(
+            id: String,
+            title: String,
+            mediaType: MediaType = MediaType.MOVIE,
+            runtime: Int = 130,
+            sortKey: Double = 10.0,
+            watched: Boolean = false,
+            watchedDate: String? = null,
+            rewatches: List<String> = emptyList(),
+            note: String = "",
+            stingerHint: String = "",
+            prereqs: List<String> = emptyList(),
+            reasoning: String = "Core Multiverse thread"
+        ) = TimelineEntryRelation(
+            catalog = MediaCatalogEntity(
+                tmdbId = id,
+                mediaType = mediaType,
+                title = title,
+                posterUrl = null,
+                releaseDate = "2026-05-01",
+                productionStudio = "Marvel Studios",
+                earthId = EarthId.EARTH_616,
+                inUniverseYearStart = 2027,
+                chronologicalSortKey = sortKey,
+                narrativeMultiverseSortKey = sortKey,
+                placementSource = PlacementSource.CURATED,
+                placementReasoning = reasoning,
+                runtimeMinutes = runtime,
+                totalEpisodes = if (mediaType == MediaType.TV) 9 else 1,
+                postCreditsCount = if (stingerHint.isNotBlank()) 2 else 0,
+                postCreditsHint = stingerHint,
+                prerequisiteTmdbIds = prereqs
+            ),
+            watchState = if (watched) {
+                UserWatchStateEntity(
+                    tmdbId = id,
+                    isWatched = true,
+                    watchedDate = watchedDate,
+                    rewatchHistoryDates = rewatches,
+                    continuityNotes = note
+                )
+            } else {
+                null
+            }
+        )
+
+        val thunderboltsWatchedStale = buildItem(
+            id = "movie:986056",
+            title = "Thunderbolts*",
+            sortKey = 100.0,
+            watched = true,
+            watchedDate = "2026-03-01",
+            note = "Bob & Yelena at Watchtower",
+            stingerHint = "Watchtower satellite detects the Fantastic Four's ship entering Earth-616 orbit."
+        )
+        val f4RewatchedRecently = buildItem(
+            id = "movie:617126",
+            title = "The Fantastic Four: First Steps",
+            sortKey = 110.0,
+            watched = true,
+            watchedDate = "2025-07-25",
+            rewatches = listOf("2026-12-20"),
+            stingerHint = "Sue Storm discovers Doctor Doom beside Franklin Richards."
+        )
+        val lokiUnwatched = buildItem(
+            id = "tv:84958:s2",
+            title = "Loki (Season 2)",
+            mediaType = MediaType.TV,
+            runtime = 280,
+            sortKey = 90.0,
+            watched = false,
+            reasoning = "TVA Temporal Loom & multiverse Yggdrasil"
+        )
+        val bornAgainS1Stale = buildItem(
+            id = "tv:202555:s1",
+            title = "Daredevil: Born Again (Season 1)",
+            mediaType = MediaType.TV,
+            runtime = 405,
+            sortKey = 115.0,
+            watched = true,
+            watchedDate = "2026-04-01",
+            note = "Mayor Fisk martial law"
+        )
+        val bornAgainS2Upcoming = buildItem(
+            id = "tv:202555:s2",
+            title = "Daredevil: Born Again (Season 2)",
+            mediaType = MediaType.TV,
+            runtime = 360,
+            sortKey = 120.0,
+            watched = false,
+            reasoning = "Daredevil & Punisher street-level Hell's Kitchen resistance"
+        )
+        val doomsdayTarget = buildItem(
+            id = "movie:1003596",
+            title = "Avengers: Doomsday",
+            runtime = 160,
+            sortKey = 150.0,
+            watched = false,
+            prereqs = listOf("movie:986056", "movie:617126", "tv:84958:s2"),
+            reasoning = "Doctor Doom sparks the Multiverse Incursion climax"
+        )
+
+        val catalog = listOf(
+            lokiUnwatched,
+            thunderboltsWatchedStale,
+            f4RewatchedRecently,
+            bornAgainS1Stale,
+            bornAgainS2Upcoming,
+            doomsdayTarget
+        )
+
+        // 1. Wave 7 #1: Dedicated "Before You Press Play" 60s Primer
+        val primer = engine.generateBeforeYouPressPlayPrimer(doomsdayTarget, catalog)
+        assertTrue(primer.spoilerShieldActive)
+        assertTrue(primer.answerMarkdown.contains("Watchtower satellite detects"))
+        assertTrue(primer.answerMarkdown.contains("Bob & Yelena at Watchtower"))
+        assertTrue(primer.answerMarkdown.contains("Loki (Season 2)")) // flags missing direct prereq
+        assertTrue("movie:986056" in primer.citedTmdbIds)
+
+        // 2. Wave 7 #3: Rewatch-aware Time-Gap Refresher (Direct Prereq + Same-Series TV Season)
+        val today = java.time.LocalDate.of(2026, 12, 29)
+        val gaps = WatcherContinuityEngine.detectTimeGapRefreshers(catalog, today = today, minGapDays = 180L)
+        // Thunderbolts* (watched 2026-03-01 -> >300d) triggers for Doomsday, while F4 (rewatched 2026-12-20 -> 9d) does NOT!
+        val doomsdayGap = gaps.first { it.upcomingEntry.catalog.tmdbId == "movie:1003596" }
+        assertEquals("movie:986056", doomsdayGap.priorWatchedEntry.catalog.tmdbId)
+        // Same-series Daredevil: Born Again S1 -> S2 also detected automatically!
+        val ddGap = gaps.first { it.upcomingEntry.catalog.tmdbId == "tv:202555:s2" }
+        assertEquals("tv:202555:s1", ddGap.priorWatchedEntry.catalog.tmdbId)
+        val gapRecap = engine.generateTimeGapRefresher(doomsdayGap, catalog)
+        assertTrue(gapRecap.answerMarkdown.contains("Bob & Yelena at Watchtower"))
+
+        // 3. Wave 7 #4: Natural-Language Mood & Available-Time Parser + Recommender
+        val parsedIntent = WatcherContinuityEngine.parseMoodAndRuntimePrompt(
+            "I have 90 minutes and want street-level daredevil kingpin crime"
+        )
+        assertEquals(com.multiverse.continuity.domain.lore.WatcherMoodVibe.STREET_LEVEL, parsedIntent.mood)
+        assertEquals(90, parsedIntent.maxMinutesBudget)
+        val recs = WatcherContinuityEngine.recommendWithReasons(
+            mood = parsedIntent.mood,
+            maxMinutesBudget = parsedIntent.maxMinutesBudget,
+            activeEntries = catalog
+        )
+        assertEquals("tv:202555:s2", recs.first().entry.catalog.tmdbId)
+        assertTrue(recs.first().prereqsMet)
+
+        // 4. Wave 7 #5: Multi-Codex Offline Q&A & Unwatched-Only NL Watchlist Builder
+        val multiCodexReply = engine.askTheWatcher(
+            userQuestion = "How do Doctor Doom and the Fantastic Four connect?",
+            activeEntries = catalog,
+            enforceSpoilerShield = true
+        )
+        assertTrue(multiCodexReply.title.contains("Fantastic Four") || multiCodexReply.title.contains("Doctor Doom"))
+        assertTrue(multiCodexReply.suggestedFollowUps.isNotEmpty())
+
+        val unwatchedDoomList = WatcherContinuityEngine.buildWatchlistFromNaturalPrompt(
+            naturalPrompt = "Doctor Doom & Fantastic Four",
+            activeEntries = catalog,
+            unwatchedOnly = true
+        )
+        assertTrue("movie:1003596" in unwatchedDoomList.tmdbIds)
+        assertFalse("Watched F4 must be excluded when unwatchedOnly=true", "movie:617126" in unwatchedDoomList.tmdbIds)
+
+        // 5. Wave 7 #6: 6-Tier Quiz Mastery Progress
+        val tierProgress = WatcherContinuityEngine.computeQuizMasteryProgress(uniqueMasteredCount = 8, bestStreak = 5)
+        assertEquals("TVA Senior Continuity Analyst", tierProgress.currentTitle)
+        assertEquals("Guardian of the Multiverse", tierProgress.nextTitle)
+        assertTrue(tierProgress.progressFraction in 0.3f..0.4f)
     }
 }
 
