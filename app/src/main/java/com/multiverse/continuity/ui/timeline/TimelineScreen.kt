@@ -475,10 +475,11 @@ fun TimelineScreen(
                             )
                         }
                         if (state.kidSafeFamilyMode) {
+                            val hiddenNote = if (state.hiddenMatureCount > 0) " (${state.hiddenMatureCount} hidden)" else ""
                             InputChip(
                                 selected = true,
                                 onClick = { onToggleKidSafeFamilyMode(false) },
-                                label = { Text("Family ≤PG-13 ✕", style = MaterialTheme.typography.labelSmall) }
+                                label = { Text("Family ≤PG-13$hiddenNote ✕", style = MaterialTheme.typography.labelSmall) }
                             )
                         }
                         if (!state.includeExpandedLegacyLayer) {

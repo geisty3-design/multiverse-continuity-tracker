@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -48,6 +49,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -81,6 +83,7 @@ import com.multiverse.continuity.ui.theme.YggdrasilEmerald
 import com.multiverse.continuity.ui.theme.badgeColor
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -118,9 +121,14 @@ fun StatsDashboardScreen(
     activeEntries: List<TimelineEntryRelation>,
     includeExpandedLegacyLayer: Boolean,
     syncChangelogs: List<SyncChangelogEntity> = emptyList(),
+    activeProfileName: String = "Primary Canon",
+    activeProfileBadge: String = "616",
     onToggleExpandedLegacyLayer: (Boolean) -> Unit,
+    onOpenWatchLog: ((TimelineEntryRelation) -> Unit)? = null,
     onQuickRateEntry: ((TimelineEntryRelation, Float) -> Unit)? = null
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var activeSubView by rememberSaveable { mutableStateOf(StatsSubView.ANALYTICS) }
     var expandOrganizations by rememberSaveable { mutableStateOf(false) }
     var expandSagas by rememberSaveable { mutableStateOf(false) }
@@ -132,6 +140,8 @@ fun StatsDashboardScreen(
     var expandSyncChangelog by rememberSaveable { mutableStateOf(false) }
     var expandUndatedDiary by rememberSaveable { mutableStateOf(false) }
     var expandUnratedQuickTier by rememberSaveable { mutableStateOf(false) }
+    var showWrappedYearPicker by remember { mutableStateOf(false) }
+    var expandedCoWatchTag by rememberSaveable { mutableStateOf<String?>(null) }
     val expandedDiaryMonths = remember { mutableStateMapOf<String, Boolean>() }
     val expandedTiers = remember { mutableStateMapOf<String, Boolean>() }
 
@@ -518,18 +528,19 @@ fun StatsDashboardScreen(
                                         Text("Progress Poster")
                                     }
                                     OutlinedButton(
-                                        onClick = {
-                                            scope.launch {
-                                                ProgressPosterGenerator.renderAndShareMarvelWrappedStory(context, activeEntries)
-                                            }
-                                        }
+                                        onClick = { showWrappedYearPicker = true }
                                     ) {
                                         Text("Marvel Wrapped Story")
                                     }
                                     OutlinedButton(
                                         onClick = {
                                             scope.launch {
-                                                ProgressPosterGenerator.renderAndShareSpoilerBoundaryCard(context, activeEntries)
+                                                ProgressPosterGenerator.renderAndShareSpoilerBoundaryCard(
+                                                    context = context,
+                                                    activeEntries = activeEntries,
+                                                    profileName = activeProfileName,
+                                                    profileBadge = activeProfileBadge
+                                                )
                                             }
                                         }
                                     ) {
@@ -711,22 +722,22 @@ fun StatsDashboardScreen(
                 )
             }
 
-            // Wave 8 #5: Co-Watcher & Context Tag Leaderboards
+            // Wave 8 #5: Interactive Co-Watcher & Context Tag Leaderboards with Per-Tag Title Drill-Down
             if (tagLeaderboards.isNotEmpty()) {
                 item {
                     Card(
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { expandTagLeaderboards = !expandTagLeaderboards }
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { expandTagLeaderboards = !expandTagLeaderboards },
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -735,7 +746,7 @@ fun StatsDashboardScreen(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Column {
                                         Text("Co-Watcher & Viewing Context Leaderboards", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                        Text("${tagLeaderboards.size} active tags (IMAX, Family, Friends, etc.)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("${tagLeaderboards.size} active tags • Tap any tag to inspect shared titles", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
                                 Icon(if (expandTagLeaderboards) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null)
@@ -743,22 +754,83 @@ fun StatsDashboardScreen(
                             if (expandTagLeaderboards) {
                                 HorizontalDivider()
                                 tagLeaderboards.forEach { row ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                                    val isTagOpen = expandedCoWatchTag == row.tag
+                                    val matchingEntries = remember(activeEntries, row.tag) {
+                                        activeEntries
+                                            .filter { entry ->
+                                                entry.isWatched &&
+                                                    entry.watchState?.watchedWithTags?.any {
+                                                        it.trim().equals(row.tag, ignoreCase = true)
+                                                    } == true
+                                            }
+                                            .sortedWith(
+                                                compareByDescending<TimelineEntryRelation> {
+                                                    it.watchState?.personalRating ?: -1f
+                                                }.thenBy { it.effectiveNarrativeSortKey }
+                                            )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (isTagOpen) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                expandedCoWatchTag = if (isTagOpen) null else row.tag
+                                            }
                                     ) {
-                                        Text(
-                                            text = "🏷️ ${row.tag}",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            text = "${row.sessionCount} titles • ${row.hoursShared}h" +
-                                                (row.averageRating?.let { " • ${"%.1f".format(it)}★" } ?: ""),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = (if (isTagOpen) "▾ " else "▸ ") + "🏷️ ${row.tag}",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                                Text(
+                                                    text = "${row.sessionCount} titles • ${row.hoursShared}h" +
+                                                        (row.averageRating?.let { " • ${"%.1f".format(it)}★" } ?: ""),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                            if (isTagOpen && matchingEntries.isNotEmpty()) {
+                                                HorizontalDivider()
+                                                matchingEntries.forEach { taggedEntry ->
+                                                    val scoreLabel = taggedEntry.watchState?.personalRating
+                                                        ?.let { "${"%.1f".format(it)}★ • " }
+                                                        .orEmpty()
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .clickable(enabled = onOpenWatchLog != null) {
+                                                                onOpenWatchLog?.invoke(taggedEntry)
+                                                            }
+                                                            .padding(vertical = 2.dp),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Text(
+                                                            text = "• ${taggedEntry.catalog.title}",
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                        Text(
+                                                            text = "$scoreLabel${taggedEntry.catalog.earthId.canonicalName}",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.secondary
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1733,6 +1805,84 @@ fun StatsDashboardScreen(
                 }
             }
         }
+    }
+
+    if (showWrappedYearPicker) {
+        val currentYear = remember { LocalDate.now().year }
+        val availableYears = remember(activeEntries, currentYear) {
+            val years = mutableSetOf(currentYear, currentYear - 1)
+            for (entry in activeEntries) {
+                val ws = entry.watchState ?: continue
+                ws.watchedDate?.take(4)?.toIntOrNull()?.let(years::add)
+                ws.rewatchHistoryDates.forEach { rw ->
+                    rw.take(4)?.toIntOrNull()?.let(years::add)
+                }
+            }
+            years.sortedDescending().take(5)
+        }
+
+        AlertDialog(
+            onDismissRequest = { showWrappedYearPicker = false },
+            title = {
+                Text("Marvel Multiverse Wrapped Story", fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Choose a viewing year or generate an All-Time 1080×1920 Story Poster for [$activeProfileBadge] $activeProfileName:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = {
+                            showWrappedYearPicker = false
+                            scope.launch {
+                                ProgressPosterGenerator.renderAndShareMarvelWrappedStory(
+                                    context = context,
+                                    activeEntries = activeEntries,
+                                    yearFilter = null,
+                                    profileName = activeProfileName,
+                                    profileBadge = activeProfileBadge
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("All-Time Multiverse Wrapped ($watchedCount watched)")
+                    }
+                    availableYears.forEach { yr ->
+                        val yrPrefix = yr.toString()
+                        val yrCount = activeEntries.count { e ->
+                            e.watchState?.watchedDate?.startsWith(yrPrefix) == true ||
+                                e.watchState?.rewatchHistoryDates?.any { it.startsWith(yrPrefix) } == true
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                showWrappedYearPicker = false
+                                scope.launch {
+                                    ProgressPosterGenerator.renderAndShareMarvelWrappedStory(
+                                        context = context,
+                                        activeEntries = activeEntries,
+                                        yearFilter = yr,
+                                        profileName = activeProfileName,
+                                        profileBadge = activeProfileBadge
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("$yr Year in Continuity" + if (yrCount > 0) " ($yrCount logged)" else "")
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showWrappedYearPicker = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }
 

@@ -38,11 +38,15 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.IosShare
+import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PlaylistAddCheck
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -73,6 +77,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -86,6 +91,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import com.multiverse.continuity.core.model.ContentAdvisoryCatalog
+import com.multiverse.continuity.core.qr.QrCodeMatrixEncoder
+import com.multiverse.continuity.core.qr.ScannableQrCodeCanvas
 import com.multiverse.continuity.data.local.entity.CustomWatchlistEntity
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
 import com.multiverse.continuity.data.repository.CoWatchComparisonReport
@@ -93,9 +101,12 @@ import com.multiverse.continuity.data.repository.WatchPartyTimeBudget
 import com.multiverse.continuity.data.repository.WatchStateBackupManager
 import com.multiverse.continuity.domain.continuity.BingePaceCalculator
 import com.multiverse.continuity.domain.continuity.ContinuityGraphAnalyzer
+import com.multiverse.continuity.domain.lore.WatcherMoodVibe
+import com.multiverse.continuity.ui.components.StreamerDeepLinker
 import com.multiverse.continuity.ui.lore.PremieresCountdownSection
 import com.multiverse.continuity.ui.lore.ThematicTracksSection
 import com.multiverse.continuity.ui.theme.badgeColor
+import kotlinx.coroutines.launch
 import java.io.File
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -138,6 +149,8 @@ fun PrepPlannerScreen(
     initialTargetTmdbId: String?,
     requestedSection: PlanHubSection? = null,
     onConsumeRequestedSection: () -> Unit = {},
+    kidSafeFamilyMode: Boolean = false,
+    activeProfileName: String = "Primary Canon",
     customWatchlists: List<CustomWatchlistEntity> = emptyList(),
     onSaveCustomWatchlist: (CustomWatchlistEntity) -> Unit = {},
     onDeleteCustomWatchlist: (String) -> Unit = {},
@@ -225,6 +238,8 @@ fun PrepPlannerScreen(
 
             PlanHubSection.WATCH_PARTY -> WatchPartyAndCoWatchSubScreen(
                 activeEntries = activeEntries,
+                initialFamilySafe = kidSafeFamilyMode,
+                activeProfileName = activeProfileName,
                 myCoWatchPairingCode = myCoWatchPairingCode,
                 coWatchReport = coWatchReport,
                 onGenerateCoWatchCode = onGenerateCoWatchCode,
@@ -635,12 +650,15 @@ private fun EventPrepChecklistSubScreen(
 }
 
 /**
- * Tonight's Watch-Party Picker (works immediately solo OR jointly when paired with a friend/family member)
- * + Living-Room MCT1 Pairing Code Matcher (moved out of Settings into Plan -> Watch Party!).
+ * Wave 8 #1, #2 & #3:
+ * - Tonight's Watch-Party Picker 2.0 (Time Budget + Vibe + Family-Safe ≤PG-13 + Streamer Launch + Runner-Ups)
+ * - Instant Living-Room Scannable ISO QR Code Co-Watch Pairing (`multiverse://cowatch?code=MCT2:...`)
  */
 @Composable
 private fun WatchPartyAndCoWatchSubScreen(
     activeEntries: List<TimelineEntryRelation>,
+    initialFamilySafe: Boolean,
+    activeProfileName: String,
     myCoWatchPairingCode: String?,
     coWatchReport: CoWatchComparisonReport?,
     onGenerateCoWatchCode: () -> Unit,
@@ -650,9 +668,21 @@ private fun WatchPartyAndCoWatchSubScreen(
     onOpenEntryDetails: (TimelineEntryRelation) -> Unit
 ) {
     val context = LocalContext.current
-    var partyBudget by remember { mutableStateOf(WatchPartyTimeBudget.ANY) }
-    var partySpinSeed by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    var partyBudget by rememberSaveable { mutableStateOf(WatchPartyTimeBudget.ANY) }
+    var partyVibe by rememberSaveable { mutableStateOf(WatcherMoodVibe.ANY) }
+    var familySafeOnly by rememberSaveable(initialFamilySafe) { mutableStateOf(initialFamilySafe) }
+    var partySpinSeed by rememberSaveable { mutableIntStateOf(0) }
     var partnerCodeInput by remember { mutableStateOf("") }
+    var showFullScreenQrModal by remember { mutableStateOf(false) }
+    var copiedNotice by remember { mutableStateOf(false) }
+
+    // Auto-prepare the live Co-Watch QR code when entering Watch Party so it's immediately scannable
+    LaunchedEffect(myCoWatchPairingCode) {
+        if (myCoWatchPairingCode == null) {
+            onGenerateCoWatchCode()
+        }
+    }
 
     val coWatchSafLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -667,12 +697,24 @@ private fun WatchPartyAndCoWatchSubScreen(
     }
 
     val activeCandidatePool = coWatchReport?.upNextTogetherQueue?.takeIf { it.isNotEmpty() } ?: soloUnwatchedQueue
-    val pickedTonight = remember(activeCandidatePool, partyBudget, partySpinSeed) {
-        WatchStateBackupManager.pickWatchPartyCandidate(
+    val filteredCandidates = remember(activeCandidatePool, partyBudget, partyVibe, familySafeOnly) {
+        WatchStateBackupManager.filterWatchPartyCandidates(
             togetherQueue = activeCandidatePool,
             budget = partyBudget,
-            seedOffset = partySpinSeed
+            vibe = partyVibe,
+            familySafeOnly = familySafeOnly
         )
+    }
+    val pickedIndex = if (filteredCandidates.isEmpty()) 0 else (kotlin.math.abs(partySpinSeed) % filteredCandidates.size)
+    val pickedTonight = filteredCandidates.getOrNull(pickedIndex)
+    val runnerUps = remember(filteredCandidates, pickedIndex) {
+        if (filteredCandidates.size <= 1) {
+            emptyList()
+        } else {
+            (1..minOf(2, filteredCandidates.size - 1)).map { offset ->
+                filteredCandidates[(pickedIndex + offset) % filteredCandidates.size]
+            }
+        }
     }
 
     LazyColumn(
@@ -680,7 +722,7 @@ private fun WatchPartyAndCoWatchSubScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        // Card 1: Instant Tonight's Watch-Party Picker (Solo or Co-Watch!)
+        // Card 1: Tonight's Watch-Party Picker 2.0 (Solo or Co-Watch!)
         item {
             Card(
                 shape = RoundedCornerShape(16.dp),
@@ -706,27 +748,48 @@ private fun WatchPartyAndCoWatchSubScreen(
                             )
                             Text(
                                 text = if (coWatchReport != null) {
-                                    "Picking from ${coWatchReport.upNextTogetherQueue.size} joint unwatched titles"
+                                    "${filteredCandidates.size} matching from ${coWatchReport.upNextTogetherQueue.size} joint unwatched titles"
                                 } else {
-                                    "Picking from your next unwatched continuity queue (pair below for 2+ viewers)"
+                                    "${filteredCandidates.size} matching in your next unwatched queue (scan QR below for 2+ viewers)"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        FilledTonalButton(onClick = { partySpinSeed += 1 }) {
+                        FilledTonalButton(
+                            onClick = { partySpinSeed += 1 },
+                            enabled = filteredCandidates.size > 1
+                        ) {
                             Icon(Icons.Default.Casino, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Spin")
                         }
                     }
 
+                    // Row 1: Time Budget + Family-Safe Guardrail
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        FilterChip(
+                            selected = familySafeOnly,
+                            onClick = {
+                                familySafeOnly = !familySafeOnly
+                                partySpinSeed = 0
+                            },
+                            leadingIcon = {
+                                Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(14.dp))
+                            },
+                            label = {
+                                Text(
+                                    text = "Family ≤PG-13",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (familySafeOnly) FontWeight.Bold else FontWeight.Normal
+                                )
+                            }
+                        )
                         WatchPartyTimeBudget.entries.forEach { b ->
                             FilterChip(
                                 selected = partyBudget == b,
@@ -739,37 +802,147 @@ private fun WatchPartyAndCoWatchSubScreen(
                         }
                     }
 
-                    pickedTonight?.let { winner ->
+                    // Row 2: Mood / Vibe Chips
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        WatcherMoodVibe.entries.forEach { vibe ->
+                            FilterChip(
+                                selected = partyVibe == vibe,
+                                onClick = {
+                                    partyVibe = vibe
+                                    partySpinSeed = 0
+                                },
+                                label = { Text(vibe.label, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+
+                    if (pickedTonight != null) {
+                        val rating = ContentAdvisoryCatalog.ratingFor(pickedTonight.catalog)
+                        val isMature = ContentAdvisoryCatalog.isMatureRestricted(pickedTonight.catalog)
+                        val streamerTarget = remember(pickedTonight.catalog.tmdbId) {
+                            StreamerDeepLinker.resolvePrimaryTarget(pickedTonight.catalog, emptyList())
+                        }
                         Surface(
                             color = MaterialTheme.colorScheme.primaryContainer,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onOpenEntryDetails(winner) }
+                                .clickable { onOpenEntryDetails(pickedTonight) }
                         ) {
                             Column(
                                 modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "🍿 Tonight's Pick (${pickedIndex + 1}/${filteredCandidates.size})",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = if (isMature) Color(0xFF7F1D1D) else MaterialTheme.colorScheme.surface.copy(alpha = 0.25f)
+                                    ) {
+                                        Text(
+                                            text = rating,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isMature) Color(0xFFFECACA) else MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
                                 Text(
-                                    text = "🍿 Tonight's Pick: ${winner.catalog.title}",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
+                                    text = pickedTonight.catalog.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                                 Text(
-                                    text = "${winner.catalog.earthId.canonicalName} • ${winner.remainingRuntimeMinutes}m • ${winner.catalog.sagaName} • Tap for Details",
+                                    text = "${pickedTonight.catalog.earthId.canonicalName} • ${pickedTonight.remainingRuntimeMinutes}m • ${pickedTonight.catalog.sagaName}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = {
+                                            StreamerDeepLinker.launchForCatalog(context, pickedTonight.catalog, emptyList())
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(streamerTarget.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onOpenEntryDetails(pickedTonight) }
+                                    ) {
+                                        Text("Details")
+                                    }
+                                }
                             }
                         }
+
+                        if (runnerUps.isNotEmpty()) {
+                            Text(
+                                text = "Runner-Up Alternatives:",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            runnerUps.forEach { alt ->
+                                val altRating = ContentAdvisoryCatalog.ratingFor(alt.catalog)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onOpenEntryDetails(alt) }
+                                        .padding(vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "↳ ${alt.catalog.title}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = "${alt.remainingRuntimeMinutes}m • $altRating",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = if (familySafeOnly) {
+                                "No unwatched ≤PG-13 titles left in this queue!"
+                            } else {
+                                "All titles in this queue are watched!"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
         }
 
-        // Card 2: Living-Room Co-Watch Pairing Matcher
+        // Card 2: Living-Room Scannable QR Co-Watch Pairing Matcher
         item {
             Card(
                 shape = RoundedCornerShape(16.dp),
@@ -782,96 +955,122 @@ private fun WatchPartyAndCoWatchSubScreen(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Group,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Co-Watch Pairing Matcher",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(
+                                imageVector = Icons.Default.QrCode2,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Living-Room QR Co-Watch Pairing",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        TextButton(onClick = onGenerateCoWatchCode) {
+                            Text("Refresh QR", style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                     Text(
-                        text = "Compare watched Marvel logs with a partner or friend via a compact MCT1 code or JSON backup to find what neither of you has seen yet.",
+                        text = "Have your friend or partner point their native Android Camera or Google Lens at your QR code below — it opens Multiverse Continuity Tracker straight into Watch Party and matches both watch logs automatically!",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        FilledTonalButton(
-                            onClick = onGenerateCoWatchCode,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.QrCode2, contentDescription = null)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("My Pairing Code")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                coWatchSafLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.Group, contentDescription = null)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Compare JSON")
-                        }
-                    }
-
                     myCoWatchPairingCode?.let { myCode ->
+                        val deepLinkUrl = remember(myCode) {
+                            WatchStateBackupManager.buildCoWatchDeepLink(myCode)
+                        }
+                        val watchedTotal = remember(activeEntries) { activeEntries.count { it.isWatched } }
+
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
                                 modifier = Modifier.padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                PairingMatrixBadge(code = myCode)
+                                ScannableQrCodeCanvas(
+                                    payload = deepLinkUrl,
+                                    modifier = Modifier
+                                        .size(106.dp)
+                                        .clickable { showFullScreenQrModal = true }
+                                )
                                 Column(
                                     modifier = Modifier.weight(1f),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = "$activeProfileName ($watchedTotal watched)",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        IconButton(
+                                            onClick = { showFullScreenQrModal = true },
+                                            modifier = Modifier.size(26.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.OpenInFull,
+                                                contentDescription = "Enlarge QR Code",
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
                                     Text(
-                                        text = "Your Co-Watch Code",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold
+                                        text = if (copiedNotice) "✓ Copied $myCode" else "Tap QR for full-screen living-room scan",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (copiedNotice) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                    Text(
-                                        text = myCode,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        AssistChip(
+                                            onClick = { showFullScreenQrModal = true },
+                                            leadingIcon = { Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                                            label = { Text("Big QR", style = MaterialTheme.typography.labelSmall) }
+                                        )
+                                        AssistChip(
+                                            onClick = {
+                                                scope.launch {
+                                                    QrCodeMatrixEncoder.shareQrCardPng(
+                                                        context = context,
+                                                        payload = deepLinkUrl,
+                                                        title = "$activeProfileName's Co-Watch QR",
+                                                        subtitle = "$watchedTotal Marvel Blocks Watched • Scan to Match Continuity",
+                                                        badgeText = "MULTIVERSE CO-WATCH PAIRING",
+                                                        fileNamePrefix = "cowatch_qr"
+                                                    )
+                                                }
+                                            },
+                                            leadingIcon = { Icon(Icons.Default.IosShare, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                                            label = { Text("QR Card", style = MaterialTheme.typography.labelSmall) }
+                                        )
                                         AssistChip(
                                             onClick = {
                                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                                 cm.setPrimaryClip(ClipData.newPlainText("Multiverse Co-Watch Code", myCode))
+                                                copiedNotice = true
                                             },
                                             leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                                            label = { Text("Copy") }
-                                        )
-                                        AssistChip(
-                                            onClick = {
-                                                val send = Intent(Intent.ACTION_SEND).apply {
-                                                    type = "text/plain"
-                                                    putExtra(Intent.EXTRA_TEXT, myCode)
-                                                }
-                                                context.startActivity(Intent.createChooser(send, "Share Co-Watch Code"))
-                                            },
-                                            leadingIcon = { Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                                            label = { Text("Send") }
+                                            label = { Text("Copy", style = MaterialTheme.typography.labelSmall) }
                                         )
                                     }
                                 }
@@ -887,7 +1086,7 @@ private fun WatchPartyAndCoWatchSubScreen(
                         OutlinedTextField(
                             value = partnerCodeInput,
                             onValueChange = { partnerCodeInput = it },
-                            label = { Text("Paste Partner MCT1:... Code") },
+                            label = { Text("Paste Partner MCT2/MCT1 Code or Link") },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
@@ -897,6 +1096,17 @@ private fun WatchPartyAndCoWatchSubScreen(
                         ) {
                             Text("Match")
                         }
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            coWatchSafLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Group, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Or Compare Partner Backup JSON File")
                     }
 
                     coWatchReport?.let { report ->
@@ -980,55 +1190,78 @@ private fun WatchPartyAndCoWatchSubScreen(
             }
         }
     }
-}
 
-@Composable
-private fun PairingMatrixBadge(code: String) {
-    Canvas(
-        modifier = Modifier
-            .size(72.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(Color.White)
-            .padding(6.dp)
-    ) {
-        val grid = 13
-        val cell = size.width / grid
-        fun drawFinder(startCol: Int, startRow: Int) {
-            for (r in 0..3) {
-                for (c in 0..3) {
-                    val border = r == 0 || r == 3 || c == 0 || c == 3 || (r in 1..2 && c in 1..2)
-                    if (border) {
-                        drawRect(
-                            color = Color(0xFF0F172A),
-                            topLeft = Offset((startCol + c) * cell, (startRow + r) * cell),
-                            size = Size(cell * 0.92f, cell * 0.92f)
-                        )
+    if (showFullScreenQrModal && myCoWatchPairingCode != null) {
+        val myCode = myCoWatchPairingCode
+        val deepLinkUrl = remember(myCode) {
+            WatchStateBackupManager.buildCoWatchDeepLink(myCode)
+        }
+        val watchedTotal = remember(activeEntries) { activeEntries.count { it.isWatched } }
+        AlertDialog(
+            onDismissRequest = { showFullScreenQrModal = false },
+            title = {
+                Text(
+                    text = "Scan for Instant Co-Watch Match",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    ScannableQrCodeCanvas(
+                        payload = deepLinkUrl,
+                        quietZoneModules = 4,
+                        modifier = Modifier.size(248.dp)
+                    )
+                    Text(
+                        text = "$activeProfileName • $watchedTotal watched Marvel blocks",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "Point your partner's phone Camera or Google Lens at this screen to automatically launch Watch Party and find what to watch together tonight.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = myCode,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            QrCodeMatrixEncoder.shareQrCardPng(
+                                context = context,
+                                payload = deepLinkUrl,
+                                title = "$activeProfileName's Co-Watch QR",
+                                subtitle = "$watchedTotal Marvel Blocks Watched • Scan to Match Continuity",
+                                badgeText = "MULTIVERSE CO-WATCH PAIRING",
+                                fileNamePrefix = "cowatch_qr"
+                            )
+                        }
                     }
+                ) {
+                    Icon(Icons.Default.IosShare, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Share QR Image")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showFullScreenQrModal = false }) {
+                    Text("Done")
                 }
             }
-        }
-        drawFinder(0, 0)
-        drawFinder(grid - 4, 0)
-        drawFinder(0, grid - 4)
-
-        val bytes = code.encodeToByteArray()
-        for (r in 0 until grid) {
-            for (c in 0 until grid) {
-                val inCorner = (r < 4 && c < 4) || (r < 4 && c >= grid - 4) || (r >= grid - 4 && c < 4)
-                if (!inCorner) {
-                    val bitIdx = (r * grid + c) % (bytes.size * 8).coerceAtLeast(1)
-                    val b = bytes.getOrElse(bitIdx / 8) { 0 }.toInt()
-                    val on = ((b shr (bitIdx % 8)) and 1) == 1
-                    if (on) {
-                        drawRect(
-                            color = Color(0xFF0F172A),
-                            topLeft = Offset(c * cell, r * cell),
-                            size = Size(cell * 0.88f, cell * 0.88f)
-                        )
-                    }
-                }
-            }
-        }
+        )
     }
 }
 

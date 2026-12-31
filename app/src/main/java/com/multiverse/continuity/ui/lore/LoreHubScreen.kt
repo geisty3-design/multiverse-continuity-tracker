@@ -44,12 +44,15 @@ import androidx.compose.material.icons.filled.MovieFilter
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.PlaylistAddCheck
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -93,6 +96,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import com.multiverse.continuity.core.qr.QrCodeMatrixEncoder
+import com.multiverse.continuity.core.qr.ScannableQrCodeCanvas
 import com.multiverse.continuity.data.local.entity.CustomWatchlistEntity
 import com.multiverse.continuity.data.local.entity.SavedWatcherThreadEntity
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
@@ -109,6 +114,7 @@ import com.multiverse.continuity.domain.lore.WatcherContinuityEngine
 import com.multiverse.continuity.domain.lore.WatcherMoodVibe
 import com.multiverse.continuity.domain.lore.WatcherQuizQuestion
 import com.multiverse.continuity.domain.lore.WatcherReply
+import com.multiverse.continuity.ui.components.rememberWatcherSpeechNarrator
 import com.multiverse.continuity.ui.theme.badgeColor
 import kotlinx.coroutines.launch
 import java.io.File
@@ -290,6 +296,7 @@ private fun WatcherAiSection(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val speechNarrator = rememberWatcherSpeechNarrator()
     var subMode by rememberSaveable { mutableStateOf(WatcherSubMode.QA) }
     var questionDraft by rememberSaveable { mutableStateOf("") }
     var enforceSpoilerShield by rememberSaveable { mutableStateOf(true) }
@@ -1003,6 +1010,25 @@ private fun WatcherAiSection(
                                     modifier = Modifier.weight(1f)
                                 )
                                 Row(verticalAlignment = Alignment.CenterVertically) {
+                                    val liveSpeechKey = "live_${question.hashCode()}_${reply.title.hashCode()}"
+                                    val isSpeakingLive = speechNarrator.isSpeaking(liveSpeechKey)
+                                    IconButton(
+                                        onClick = {
+                                            speechNarrator.toggleSpeak(
+                                                key = liveSpeechKey,
+                                                title = reply.title,
+                                                markdownBody = reply.answerMarkdown
+                                            )
+                                        },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isSpeakingLive) Icons.Default.Stop else Icons.Default.VolumeUp,
+                                            contentDescription = if (isSpeakingLive) "Stop Reading" else "Read Briefing Aloud",
+                                            tint = if (isSpeakingLive) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                     IconButton(
                                         onClick = { copyBriefingToClipboard(reply.title, reply.answerMarkdown) },
                                         modifier = Modifier.size(28.dp)
@@ -1110,7 +1136,7 @@ private fun WatcherAiSection(
                     }
                 }
 
-                // Wave 7 #2: Persistent Saved Watcher Q&A Threads in Room (Pin, Search, Copy & Resume)
+                // Wave 7 #2: Persistent Saved Watcher Q&A Threads in Room (Pin, Search, Copy, TTS & Resume)
                 if (savedWatcherThreads.isNotEmpty()) {
                     item(key = "saved_threads_header") {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1150,6 +1176,8 @@ private fun WatcherAiSection(
                         }
                     }
                     items(filteredSavedThreads, key = { "saved_${it.threadId}" }) { saved ->
+                        val savedSpeechKey = "saved_${saved.threadId}"
+                        val isSpeakingSaved = speechNarrator.isSpeaking(savedSpeechKey)
                         Card(
                             shape = RoundedCornerShape(14.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -1171,6 +1199,23 @@ private fun WatcherAiSection(
                                         color = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.weight(1f)
                                     )
+                                    IconButton(
+                                        onClick = {
+                                            speechNarrator.toggleSpeak(
+                                                key = savedSpeechKey,
+                                                title = saved.headline,
+                                                markdownBody = saved.answerMarkdown
+                                            )
+                                        },
+                                        modifier = Modifier.size(26.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isSpeakingSaved) Icons.Default.Stop else Icons.Default.VolumeUp,
+                                            contentDescription = if (isSpeakingSaved) "Stop Reading" else "Read Briefing Aloud",
+                                            tint = if (isSpeakingSaved) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
                                     IconButton(
                                         onClick = { copyBriefingToClipboard(saved.headline, saved.answerMarkdown) },
                                         modifier = Modifier.size(26.dp)
@@ -1255,20 +1300,27 @@ private fun TrialOfTheWatcherQuizCard(
         activeEntries.filter { it.isWatched }.map { it.catalog.tmdbId }.toSet()
     }
     var selectedFocus by rememberSaveable { mutableStateOf(QuizFocusCategory.ALL) }
+    var missedQuestionIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var drillMissedOnly by rememberSaveable { mutableStateOf(false) }
 
-    // Wave 7 #6: Prioritize unmastered questions first so questions never repeat until bank is mastered!
+    // Wave 7 #6 & Wave 7+: Prioritize unmastered questions first, plus 1-tap Missed Review drill mode!
     val totalUnlockedCount = remember(watchedIds) {
         TrialOfTheWatcherCatalog.eligibleQuestions(watchedIds).size
     }
-    val eligiblePool = remember(watchedIds, completedQuizIds, selectedFocus) {
+    val eligiblePool = remember(watchedIds, completedQuizIds, selectedFocus, drillMissedOnly, missedQuestionIds) {
         val raw = TrialOfTheWatcherCatalog.eligibleQuestions(
             watchedTmdbIds = watchedIds,
             focus = selectedFocus,
             completedIds = completedQuizIds
         )
-        val unseen = raw.filter { it.id !in completedQuizIds }
-        val seen = raw.filter { it.id in completedQuizIds }
-        unseen + seen
+        if (drillMissedOnly && missedQuestionIds.isNotEmpty()) {
+            val missedSubset = TrialOfTheWatcherCatalog.QUESTIONS.filter { it.id in missedQuestionIds }
+            missedSubset.ifEmpty { raw }
+        } else {
+            val unseen = raw.filter { it.id !in completedQuizIds }
+            val seen = raw.filter { it.id in completedQuizIds }
+            unseen + seen
+        }
     }
 
     var questionCursor by rememberSaveable { mutableIntStateOf(0) }
@@ -1349,10 +1401,29 @@ private fun TrialOfTheWatcherQuizCard(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                if (missedQuestionIds.isNotEmpty()) {
+                    FilterChip(
+                        selected = drillMissedOnly,
+                        onClick = {
+                            drillMissedOnly = !drillMissedOnly
+                            customAiQuestion = null
+                            selectedOptionIdx = -1
+                            questionCursor = 0
+                        },
+                        label = {
+                            Text(
+                                text = "Missed Review (${missedQuestionIds.size})",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    )
+                }
                 QuizFocusCategory.entries.forEach { cat ->
                     FilterChip(
-                        selected = selectedFocus == cat,
+                        selected = !drillMissedOnly && selectedFocus == cat,
                         onClick = {
+                            drillMissedOnly = false
                             selectedFocus = cat
                             customAiQuestion = null
                             selectedOptionIdx = -1
@@ -1473,8 +1544,16 @@ private fun TrialOfTheWatcherQuizCard(
                                 currentStreak++
                                 if (currentStreak > localBestStreak) localBestStreak = currentStreak
                                 onRecordQuizProgress(activeQuestion.id, currentStreak)
+                                if (activeQuestion.id in missedQuestionIds) {
+                                    val updated = missedQuestionIds - activeQuestion.id
+                                    missedQuestionIds = updated
+                                    if (updated.isEmpty()) drillMissedOnly = false
+                                }
                             } else {
                                 currentStreak = 0
+                                if (!activeQuestion.id.startsWith("gemini_live_")) {
+                                    missedQuestionIds = missedQuestionIds + activeQuestion.id
+                                }
                             }
                         }
                 ) {
@@ -2866,12 +2945,15 @@ fun ThematicTracksSection(
     onDeleteCustomWatchlist: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val byId = remember(activeEntries) { activeEntries.associateBy { it.catalog.tmdbId } }
     var expandedTrackId by rememberSaveable { mutableStateOf<String?>("track_road_to_doomsday") }
     var showCreateDialog by remember { mutableStateOf(false) }
     var showImportCodeDialog by remember { mutableStateOf(false) }
     var importCodeInput by remember { mutableStateOf("") }
     var importCodeError by remember { mutableStateOf<String?>(null) }
+    var activeQrShareWatchlist by remember { mutableStateOf<CustomWatchlistEntity?>(null) }
+    var qrCopiedNotice by remember { mutableStateOf(false) }
 
     LazyColumn(
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
@@ -2918,14 +3000,8 @@ fun ThematicTracksSection(
                         expandedTrackId = if (expandedTrackId == custom.listId) null else custom.listId
                     },
                     onShareCode = {
-                        val code = WatchStateBackupManager.encodeCustomWatchlistShareCode(custom)
-                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cm.setPrimaryClip(ClipData.newPlainText("Multiverse Watchlist Code", code))
-                        val send = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, code)
-                        }
-                        context.startActivity(Intent.createChooser(send, "Share Custom Watchlist Code"))
+                        qrCopiedNotice = false
+                        activeQrShareWatchlist = custom
                     },
                     onDelete = { onDeleteCustomWatchlist(custom.listId) },
                     onOpenWatchLog = onOpenWatchLog,
@@ -2947,12 +3023,123 @@ fun ThematicTracksSection(
                 onToggleExpand = {
                     expandedTrackId = if (expandedTrackId == track.id) null else track.id
                 },
-                onShareCode = null,
+                onShareCode = {
+                    qrCopiedNotice = false
+                    activeQrShareWatchlist = CustomWatchlistEntity(
+                        listId = track.id,
+                        name = track.title,
+                        description = track.subtitle,
+                        tmdbIds = track.tmdbIds,
+                        createdAtEpochMs = System.currentTimeMillis()
+                    )
+                },
                 onDelete = null,
                 onOpenWatchLog = onOpenWatchLog,
                 onToggleWatched = onToggleWatched
             )
         }
+    }
+
+    activeQrShareWatchlist?.let { shareList ->
+        val shareCode = remember(shareList) {
+            WatchStateBackupManager.encodeCustomWatchlistShareCode(shareList)
+        }
+        val deepLinkUrl = remember(shareCode) {
+            WatchStateBackupManager.buildWatchlistDeepLink(shareCode)
+        }
+        AlertDialog(
+            onDismissRequest = { activeQrShareWatchlist = null },
+            title = {
+                Text(
+                    text = "Share Watchlist QR • ${shareList.name}",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    ScannableQrCodeCanvas(
+                        payload = deepLinkUrl,
+                        modifier = Modifier.size(216.dp)
+                    )
+                    Text(
+                        text = "${shareList.tmdbIds.size} ordered blocks • Point a friend's Camera or Google Lens to auto-import into Plan → Playlists.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (qrCopiedNotice) {
+                        Text(
+                            text = "✓ Copied Watchlist Share Code to clipboard!",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("Multiverse Watchlist Code", shareCode))
+                                qrCopiedNotice = true
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Copy Code", style = MaterialTheme.typography.labelSmall)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val send = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(
+                                        Intent.EXTRA_TEXT,
+                                        "${shareList.name} (${shareList.tmdbIds.size} blocks)\nScan or paste in Multiverse Continuity Tracker:\n$shareCode"
+                                    )
+                                }
+                                context.startActivity(Intent.createChooser(send, "Share Watchlist Code"))
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Send Text", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            QrCodeMatrixEncoder.shareQrCardPng(
+                                context = context,
+                                payload = deepLinkUrl,
+                                title = shareList.name,
+                                subtitle = "${shareList.tmdbIds.size} Marvel Blocks • ${shareList.description.ifBlank { "Custom Continuity Track" }}",
+                                badgeText = "MULTIVERSE WATCHLIST QR",
+                                fileNamePrefix = "watchlist_qr"
+                            )
+                        }
+                    }
+                ) {
+                    Icon(Icons.Default.IosShare, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Share QR Image")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { activeQrShareWatchlist = null }) {
+                    Text("Done")
+                }
+            }
+        )
     }
 
     if (showCreateDialog) {
@@ -2979,7 +3166,7 @@ fun ThematicTracksSection(
                             importCodeInput = it
                             importCodeError = null
                         },
-                        label = { Text("Paste MWL1:... Share Code") },
+                        label = { Text("Paste MWL2:... / MWL1:... or multiverse:// link") },
                         modifier = Modifier.fillMaxWidth()
                     )
                     importCodeError?.let { err ->
@@ -3000,7 +3187,7 @@ fun ThematicTracksSection(
                                 showImportCodeDialog = false
                             },
                             onFailure = { err ->
-                                importCodeError = err.localizedMessage ?: "Invalid MWL1 code"
+                                importCodeError = err.localizedMessage ?: "Invalid Watchlist share code"
                             }
                         )
                     },
@@ -3064,8 +3251,8 @@ private fun TrackChecklistCard(
                 if (onShareCode != null) {
                     IconButton(onClick = onShareCode) {
                         Icon(
-                            Icons.Default.Share,
-                            contentDescription = "Share Watchlist Code",
+                            Icons.Default.QrCode2,
+                            contentDescription = "Share Watchlist QR & Code",
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }

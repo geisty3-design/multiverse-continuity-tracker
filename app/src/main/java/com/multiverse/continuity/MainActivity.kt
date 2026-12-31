@@ -115,6 +115,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.multiverse.continuity.core.model.ContentAdvisoryCatalog
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
 import com.multiverse.continuity.data.local.entity.UserWatchStateEntity
+import com.multiverse.continuity.data.repository.WatchStateBackupManager
 import com.multiverse.continuity.domain.continuity.ContinuityGraphAnalyzer
 import com.multiverse.continuity.domain.lore.WatcherContinuityEngine
 import com.multiverse.continuity.domain.lore.WatcherReply
@@ -157,12 +158,16 @@ class MainActivity : ComponentActivity() {
 
     private var requestedShortcutTab by mutableStateOf<String?>(null)
     private var requestedPrepTargetId by mutableStateOf<String?>(null)
+    private var incomingDeepLinkUri by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         requestedShortcutTab = intent?.getStringExtra("shortcut_tab")
         requestedPrepTargetId = intent?.getStringExtra("shortcut_prep_target_id")
+        incomingDeepLinkUri = intent?.dataString?.takeIf {
+            it.startsWith("multiverse://", ignoreCase = true)
+        }
 
         val appContainer = (application as MultiverseApplication).container
         WearSyncBridge.ensureSessionLoaded(applicationContext)
@@ -181,9 +186,13 @@ class MainActivity : ComponentActivity() {
                     container = appContainer,
                     shortcutTab = requestedShortcutTab,
                     shortcutPrepTargetId = requestedPrepTargetId,
+                    incomingDeepLinkUri = incomingDeepLinkUri,
                     onConsumeShortcut = {
                         requestedShortcutTab = null
                         requestedPrepTargetId = null
+                    },
+                    onConsumeDeepLink = {
+                        incomingDeepLinkUri = null
                     }
                 )
             }
@@ -192,8 +201,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         requestedShortcutTab = intent.getStringExtra("shortcut_tab")
         requestedPrepTargetId = intent.getStringExtra("shortcut_prep_target_id")
+        intent.dataString?.takeIf { it.startsWith("multiverse://", ignoreCase = true) }?.let {
+            incomingDeepLinkUri = it
+        }
     }
 }
 
@@ -203,7 +216,9 @@ private fun MultiverseAppShell(
     container: AppContainer,
     shortcutTab: String?,
     shortcutPrepTargetId: String?,
-    onConsumeShortcut: () -> Unit
+    incomingDeepLinkUri: String? = null,
+    onConsumeShortcut: () -> Unit,
+    onConsumeDeepLink: () -> Unit = {}
 ) {
     val appContext = LocalContext.current.applicationContext
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -345,6 +360,43 @@ private fun MultiverseAppShell(
         }
         if (consumed) {
             onConsumeShortcut()
+        }
+    }
+
+    // Wave 8: Living-Room Camera & Google Lens QR Deep-Link Router (multiverse://cowatch & multiverse://watchlist)
+    LaunchedEffect(incomingDeepLinkUri) {
+        val rawUri = incomingDeepLinkUri ?: return@LaunchedEffect
+        onConsumeDeepLink()
+        showSettingsScreen = false
+        val normalized = rawUri.trim()
+        when {
+            normalized.startsWith("multiverse://cowatch", ignoreCase = true) -> {
+                prepTargetOverrideId = null
+                requestedPlanSection = PlanHubSection.WATCH_PARTY
+                currentTab = MainTab.PREP
+                settingsViewModel.comparePartnerPairingCode(normalized)
+                snackbarHostState.showSnackbar("Matched Co-Watch QR code in Watch Party!")
+            }
+            normalized.startsWith("multiverse://watchlist", ignoreCase = true) -> {
+                runCatching {
+                    WatchStateBackupManager.decodeCustomWatchlistShareCode(normalized)
+                }.fold(
+                    onSuccess = { imported ->
+                        timelineViewModel.saveCustomWatchlist(imported)
+                        prepTargetOverrideId = null
+                        requestedPlanSection = PlanHubSection.PLAYLISTS
+                        currentTab = MainTab.PREP
+                        snackbarHostState.showSnackbar(
+                            "Imported shared watchlist: ${imported.name} (${imported.tmdbIds.size} blocks)!"
+                        )
+                    },
+                    onFailure = { err ->
+                        snackbarHostState.showSnackbar(
+                            "Invalid Watchlist QR link: ${err.localizedMessage ?: "unable to decode"}"
+                        )
+                    }
+                )
+            }
         }
     }
 
@@ -770,6 +822,8 @@ private fun MultiverseAppShell(
                                         initialTargetTmdbId = prepTargetOverrideId,
                                         requestedSection = requestedPlanSection,
                                         onConsumeRequestedSection = { requestedPlanSection = null },
+                                        kidSafeFamilyMode = state.kidSafeFamilyMode,
+                                        activeProfileName = state.activeProfileName,
                                         customWatchlists = customWatchlists,
                                         onSaveCustomWatchlist = timelineViewModel::saveCustomWatchlist,
                                         onDeleteCustomWatchlist = timelineViewModel::deleteCustomWatchlist,
@@ -828,10 +882,13 @@ private fun MultiverseAppShell(
                                         activeEntries = state.activeEntries,
                                         includeExpandedLegacyLayer = state.includeExpandedLegacyLayer,
                                         syncChangelogs = syncChangelogs,
+                                        activeProfileName = state.activeProfileName,
+                                        activeProfileBadge = settingsState.savedSettings.activeViewerProfileBadge,
                                         onToggleExpandedLegacyLayer = { enabled ->
                                             timelineViewModel.setIncludeExpandedLegacyLayer(enabled)
                                             MultiverseUpNextWidgetProvider.refreshAllWidgets(appContext)
                                         },
+                                        onOpenWatchLog = handleEntryTap,
                                         onQuickRateEntry = { entry, newRating ->
                                             val base = entry.watchState ?: UserWatchStateEntity(
                                                 tmdbId = entry.catalog.tmdbId,
@@ -1158,6 +1215,7 @@ private fun MultiverseAppShell(
                 focusedInspectorTmdbId = targetId
                 currentTab = MainTab.PREP
             },
+            onSaveWatcherThread = timelineViewModel::saveWatcherThread,
             loadStreamingProviders = timelineViewModel::loadStreamingProviders,
             loadBlockEpisodes = timelineViewModel::loadBlockEpisodes
         )

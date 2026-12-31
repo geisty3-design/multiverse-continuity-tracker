@@ -1372,6 +1372,141 @@ class LoreAndPosterTest {
         assertEquals("Guardian of the Multiverse", tierProgress.nextTitle)
         assertTrue(tierProgress.progressFraction in 0.3f..0.4f)
     }
+
+    @Test
+    fun `Wave 8 ISO QR encoder, MCT2 bitset deep-links, MWL2 watchlist QR, and Family-Safe Watch-Party Picker 2_0 work end-to-end`() {
+        val qrEncoder = com.multiverse.continuity.core.qr.QrCodeMatrixEncoder
+
+        // 1. Verify ISO/IEC 18004 Annex C Format Info & Reed-Solomon reference vector ("HELLO WORLD")
+        assertEquals(0x77C4, qrEncoder.computeFormatBits(0b01, 0))
+        assertEquals(0x72F3, qrEncoder.computeFormatBits(0b01, 1))
+        assertEquals(0x6976, qrEncoder.computeFormatBits(0b01, 7))
+
+        val helloWorldCw = intArrayOf(32, 91, 11, 120, 209, 114, 220, 77, 67, 64, 236, 17, 236, 17, 236, 17)
+        val ec = qrEncoder.reedSolomonComputeRemainder(helloWorldCw, qrEncoder.reedSolomonComputeDivisor(10))
+        assertEquals(
+            listOf(196, 35, 39, 119, 235, 215, 231, 226, 93, 23),
+            ec.toList()
+        )
+
+        // 2. Verify CanonicalSeedQrIndex matches 100% of multiverse_seed.json
+        val seedFile = listOf(
+            File("src/main/assets/multiverse_seed.json"),
+            File("app/src/main/assets/multiverse_seed.json")
+        ).first { it.exists() }
+        val root = Json.parseToJsonElement(seedFile.readText()).jsonObject
+        val seedItems = root.getValue("items").jsonArray
+        val seedIds = seedItems.map { it.jsonObject.getValue("tmdbId").jsonPrimitive.content }.sorted()
+        assertEquals(seedIds, com.multiverse.continuity.core.qr.CanonicalSeedQrIndex.SEED_TMDB_IDS)
+
+        // 3. Verify compact MCT2 Co-Watch Pairing Code + multiverse://cowatch deep-link QR round-trip
+        val watchedSample = seedIds.filterIndexed { index, _ -> index % 2 == 0 }
+        val compactCode = com.multiverse.continuity.data.repository.WatchStateBackupManager
+            .encodeCoWatchPairingCode(watchedSample)
+        assertTrue("Expected MCT2: prefix, got $compactCode", compactCode.startsWith("MCT2:"))
+        assertTrue("Pure seed bitset MCT2 code should be <= 38 chars (was ${compactCode.length})", compactCode.length <= 38)
+
+        val coWatchDeepLink = com.multiverse.continuity.data.repository.WatchStateBackupManager
+            .buildCoWatchDeepLink(compactCode)
+        val coWatchQr = qrEncoder.encode(coWatchDeepLink)
+        assertEquals(17 + 4 * coWatchQr.version, coWatchQr.size)
+        // Verify 7x7 Finder corners & fixed Dark Module
+        assertTrue(coWatchQr.get(0, 0) && coWatchQr.get(3, 3) && coWatchQr.get(6, 6))
+        assertTrue(coWatchQr.get(coWatchQr.size - 1, 0) && coWatchQr.get(0, coWatchQr.size - 1))
+        assertTrue(coWatchQr.get(8, coWatchQr.size - 8))
+        assertEquals(coWatchDeepLink, qrEncoder.decodeByteModeForVerification(coWatchQr))
+        assertEquals(
+            watchedSample.toSet(),
+            com.multiverse.continuity.data.repository.WatchStateBackupManager.decodeCoWatchPairingCode(coWatchDeepLink)
+        )
+
+        // Verify MCT2 hybrid bitset + non-seed TMDB extra IDs round-trip seamlessly
+        val withExtras = watchedSample + listOf("movie:999888", "tv:777666:s1")
+        val hybridCode = com.multiverse.continuity.data.repository.WatchStateBackupManager
+            .encodeCoWatchPairingCode(withExtras)
+        assertEquals(
+            withExtras.toSet(),
+            com.multiverse.continuity.data.repository.WatchStateBackupManager.decodeCoWatchPairingCode(hybridCode)
+        )
+
+        // 4. Verify compact MWL2 Watchlist Share Code + multi-block Version 7+ QR round-trip
+        val sharedWatchlist = com.multiverse.continuity.data.local.entity.CustomWatchlistEntity(
+            listId = "wl_doomsday_party",
+            name = "Doomsday Living-Room Marathon",
+            description = "Ordered incursion & Earth-828 prep list",
+            tmdbIds = listOf(
+                "tv:84958:s1", "tv:84958:s2", "movie:533535", "movie:986056",
+                "movie:617126", "movie:969681", "movie:1003596", "movie:1003598", "movie:999888"
+            ),
+            createdAtEpochMs = 1_767_000_000_000L
+        )
+        val wlCode = com.multiverse.continuity.data.repository.WatchStateBackupManager
+            .encodeCustomWatchlistShareCode(sharedWatchlist)
+        assertTrue(wlCode.startsWith("MWL2:"))
+        val wlDeepLink = com.multiverse.continuity.data.repository.WatchStateBackupManager
+            .buildWatchlistDeepLink(wlCode)
+        val wlQr = qrEncoder.encode(wlDeepLink)
+        assertEquals(wlDeepLink, qrEncoder.decodeByteModeForVerification(wlQr))
+        val decodedWl = com.multiverse.continuity.data.repository.WatchStateBackupManager
+            .decodeCustomWatchlistShareCode(wlDeepLink)
+        assertEquals(sharedWatchlist.name, decodedWl.name)
+        assertEquals(sharedWatchlist.description, decodedWl.description)
+        assertEquals(sharedWatchlist.tmdbIds, decodedWl.tmdbIds)
+
+        // 5. Verify all 5 audited mature content IDs in ContentAdvisoryCatalog & Family-Safe Watch-Party Picker
+        fun makeEntry(id: String, title: String, mediaType: MediaType, mins: Int) = TimelineEntryRelation(
+            catalog = MediaCatalogEntity(
+                tmdbId = id,
+                mediaType = mediaType,
+                title = title,
+                posterUrl = null,
+                releaseDate = "2025-10-01",
+                productionStudio = "Marvel",
+                earthId = EarthId.EARTH_616,
+                inUniverseYearStart = 2025,
+                chronologicalSortKey = 10.0,
+                narrativeMultiverseSortKey = 10.0,
+                placementSource = PlacementSource.CURATED,
+                placementReasoning = "Street-level Daredevil & Spider-Man test",
+                runtimeMinutes = mins
+            ),
+            watchState = null
+        )
+
+        val punisher89 = makeEntry("movie:8867", "The Punisher (1989)", MediaType.MOVIE, 89)
+        val zombies = makeEntry("tv:138504:s1", "Marvel Zombies", MediaType.TV, 120)
+        val modok = makeEntry("tv:93289:s1", "Marvel's M.O.D.O.K.", MediaType.TV, 220)
+        val hitMonkey = makeEntry("tv:93288:s1", "Marvel's Hit-Monkey", MediaType.TV, 220)
+        val helstrom = makeEntry("tv:88987:s1", "Helstrom", MediaType.TV, 480)
+        val spidey = makeEntry("movie:969681", "Spider-Man: Brand New Day", MediaType.MOVIE, 130)
+
+        listOf(punisher89, zombies, modok, hitMonkey, helstrom).forEach { matureItem ->
+            assertTrue(
+                "Expected ${matureItem.catalog.tmdbId} (${matureItem.catalog.title}) to be mature restricted",
+                com.multiverse.continuity.core.model.ContentAdvisoryCatalog.isMatureRestricted(matureItem.catalog)
+            )
+        }
+        assertFalse(com.multiverse.continuity.core.model.ContentAdvisoryCatalog.isMatureRestricted(spidey.catalog))
+
+        val familyFiltered = com.multiverse.continuity.data.repository.WatchStateBackupManager
+            .filterWatchPartyCandidates(
+                togetherQueue = listOf(punisher89, zombies, spidey),
+                budget = com.multiverse.continuity.data.repository.WatchPartyTimeBudget.MOVIE_NIGHT,
+                vibe = com.multiverse.continuity.domain.lore.WatcherMoodVibe.STREET_LEVEL,
+                familySafeOnly = true
+            )
+        assertEquals(listOf("movie:969681"), familyFiltered.map { it.catalog.tmdbId })
+
+        // 6. Verify Wave 7+ TTS Markdown Sanitizer strips bullets & bold markers cleanly
+        val spoken = com.multiverse.continuity.ui.components.WatcherSpeechNarrator.sanitizeMarkdownForSpeech(
+            title = "60s Primer: Thunderbolts*",
+            markdownBody = "• **Continuity Slot**: Follows **Black Widow** → *Brave New World* ✓"
+        )
+        assertFalse(spoken.contains("**"))
+        assertFalse(spoken.contains("•"))
+        assertTrue(spoken.startsWith("60s Primer: Thunderbolts*."))
+    }
 }
+
 
 

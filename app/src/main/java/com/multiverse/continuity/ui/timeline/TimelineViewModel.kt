@@ -58,6 +58,7 @@ data class TimelineUiState(
     val searchQuery: String = "",
     val includeExpandedLegacyLayer: Boolean = true,
     val kidSafeFamilyMode: Boolean = false,
+    val hiddenMatureCount: Int = 0,
     val swipeActionsEnabled: Boolean = true,
     val activeProfileName: String = "Primary Canon",
     val savedExpandedOrgsCsv: String = "",
@@ -137,10 +138,18 @@ class TimelineViewModel(
         selectedViewMode,
         controlsFlow
     ) { allDbEntries, settings, mode, ctrl ->
-        val layerFiltered = allDbEntries.filter { entry ->
-            val layerOk = settings.includeExpandedLegacyLayer || !entry.catalog.isExpandedLegacyLayer
-            val familyOk = !settings.kidSafeFamilyMode || !ContentAdvisoryCatalog.isMatureRestricted(entry.catalog)
-            layerOk && familyOk
+        val layerEligible = allDbEntries.filter { entry ->
+            settings.includeExpandedLegacyLayer || !entry.catalog.isExpandedLegacyLayer
+        }
+        val matureHidden = if (settings.kidSafeFamilyMode) {
+            layerEligible.count { ContentAdvisoryCatalog.isMatureRestricted(it.catalog) }
+        } else {
+            0
+        }
+        val layerFiltered = if (settings.kidSafeFamilyMode) {
+            layerEligible.filter { !ContentAdvisoryCatalog.isMatureRestricted(it.catalog) }
+        } else {
+            layerEligible
         }
 
         val orgSummaries = MarvelOrganization.entries
@@ -223,6 +232,7 @@ class TimelineViewModel(
             searchQuery = ctrl.query,
             includeExpandedLegacyLayer = settings.includeExpandedLegacyLayer,
             kidSafeFamilyMode = settings.kidSafeFamilyMode,
+            hiddenMatureCount = matureHidden,
             swipeActionsEnabled = settings.swipeActionsEnabled,
             activeProfileName = settings.activeViewerProfileName,
             savedExpandedOrgsCsv = settings.expandedOrganizationsCsv,

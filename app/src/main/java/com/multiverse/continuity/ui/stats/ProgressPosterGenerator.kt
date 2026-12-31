@@ -89,12 +89,15 @@ object ProgressPosterGenerator {
     }
 
     /**
-     * Wave 8 #6: Annual "Marvel Wrapped" 1080x1920 Vertical Story Poster.
+     * Wave 8 #6: Annual or All-Time "Marvel Wrapped" 1080x1920 Vertical Story Poster 2.0.
+     * Pass `yearFilter = null` for an All-Time Multiverse Wrapped Story, or a 4-digit year (e.g. 2026).
      */
     suspend fun renderAndShareMarvelWrappedStory(
         context: Context,
         activeEntries: List<TimelineEntryRelation>,
-        yearFilter: Int = LocalDate.now().year
+        yearFilter: Int? = LocalDate.now().year,
+        profileName: String = "Primary Canon",
+        profileBadge: String = "616"
     ) = withContext(Dispatchers.IO) {
         val width = 1080
         val height = 1920
@@ -115,27 +118,39 @@ object ProgressPosterGenerator {
         }
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
 
-        val yearPrefix = yearFilter.toString()
-        val yearEntries = activeEntries.filter { e ->
-            e.watchState?.watchedDate?.startsWith(yearPrefix) == true ||
-                e.watchState?.rewatchHistoryDates?.any { it.startsWith(yearPrefix) } == true
-        }.ifEmpty { activeEntries.filter { it.isWatched } }
+        val periodHeadline = if (yearFilter != null) "$yearFilter YEAR IN CONTINUITY" else "ALL-TIME MULTIVERSE WRAPPED"
+        val periodShort = yearFilter?.toString() ?: "All-Time"
+        val scopedEntries = if (yearFilter != null) {
+            val yearPrefix = yearFilter.toString()
+            activeEntries.filter { e ->
+                e.watchState?.watchedDate?.startsWith(yearPrefix) == true ||
+                    e.watchState?.rewatchHistoryDates?.any { it.startsWith(yearPrefix) } == true
+            }.ifEmpty { activeEntries.filter { it.isWatched } }
+        } else {
+            activeEntries.filter { it.isWatched }
+        }
 
-        val totalHours = yearEntries.sumOf { it.watchedRuntimeMinutes } / 60
-        val rewatches = yearEntries.sumOf { it.watchState?.rewatchCount ?: 0 }
-        val topEarth = yearEntries.groupBy { it.catalog.earthId }
+        val totalHours = scopedEntries.sumOf { it.watchedRuntimeMinutes } / 60
+        val tvEpisodesLogged = scopedEntries.sumOf { if (it.isTvMultiEpisode) it.effectiveWatchedEpisodes else 0 }
+        val stingersVerified = scopedEntries.count {
+            it.watchState?.midCreditsWatched == true || it.watchState?.postCreditsWatched == true
+        }
+        val rewatches = scopedEntries.sumOf { it.watchState?.rewatchCount ?: 0 }
+        val topEarth = scopedEntries.groupBy { it.catalog.earthId }
             .maxByOrNull { it.value.size }?.key?.canonicalName ?: "Earth-616"
-        val topPick = yearEntries
+        val topPick = scopedEntries
             .filter { it.watchState?.personalRating != null }
             .maxByOrNull { it.watchState?.personalRating ?: 0f }
-        val topCreator = MultiverseAnalyticsCalculator.computeCreatorAffinity(activeEntries)
+        val topCreator = MultiverseAnalyticsCalculator.computeCreatorAffinity(scopedEntries.ifEmpty { activeEntries })
             .firstOrNull { it.watchedCount > 0 }
+        val topCoWatchTag = MultiverseAnalyticsCalculator.computeWatchTagLeaderboards(scopedEntries)
+            .firstOrNull()
 
-        val busiestMonth = yearEntries
+        val busiestMonth = scopedEntries
             .mapNotNull { it.watchState?.watchedDate?.take(7) }
             .groupingBy { it }
             .eachCount()
-            .maxByOrNull { it.value }?.key ?: yearPrefix
+            .maxByOrNull { it.value }?.key ?: periodShort
 
         val plaquePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(190, 24, 45) }
         val goldStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -143,116 +158,136 @@ object ProgressPosterGenerator {
             strokeWidth = 4f
             color = Color.rgb(251, 191, 36)
         }
-        canvas.drawRoundRect(RectF(68f, 84f, 1012f, 300f), 32f, 32f, plaquePaint)
-        canvas.drawRoundRect(RectF(68f, 84f, 1012f, 300f), 32f, 32f, goldStroke)
+        canvas.drawRoundRect(RectF(68f, 76f, 1012f, 308f), 32f, 32f, plaquePaint)
+        canvas.drawRoundRect(RectF(68f, 76f, 1012f, 308f), 32f, 32f, goldStroke)
 
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = 54f
+            textSize = 52f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val goldSubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(254, 240, 138)
-            textSize = 32f
+            textSize = 30f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        canvas.drawText("MARVEL MULTIVERSE WRAPPED", 104f, 174f, titlePaint)
-        canvas.drawText("$yearFilter YEAR IN CONTINUITY", 104f, 242f, goldSubPaint)
+        val profilePillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(253, 224, 71)
+            textSize = 25f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        canvas.drawText("MARVEL MULTIVERSE WRAPPED", 104f, 154f, titlePaint)
+        canvas.drawText(periodHeadline, 104f, 212f, goldSubPaint)
+        canvas.drawText("VIEWER PROFILE: [$profileBadge] ${profileName.take(28).uppercase()}", 104f, 268f, profilePillPaint)
 
         val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(20, 27, 46) }
         val bigValuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(94, 234, 212)
-            textSize = 74f
+            textSize = 68f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(148, 163, 184)
-            textSize = 26f
+            textSize = 25f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = 36f
+            textSize = 35f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
 
-        // Big Hero Stat Tiles
-        canvas.drawRoundRect(RectF(68f, 344f, 520f, 590f), 28f, 28f, cardPaint)
-        canvas.drawText("HOURS LOGGED", 104f, 408f, labelPaint)
-        canvas.drawText("${totalHours}h", 104f, 514f, bigValuePaint)
+        // Big Hero Stat Tiles (Hours + Projects + Episodes/Stingers sublines)
+        canvas.drawRoundRect(RectF(68f, 340f, 520f, 594f), 28f, 28f, cardPaint)
+        canvas.drawText("HOURS LOGGED", 104f, 398f, labelPaint)
+        canvas.drawText("${totalHours}h", 104f, 494f, bigValuePaint)
+        canvas.drawText("$tvEpisodesLogged TV Eps Logged", 104f, 554f, labelPaint)
 
-        canvas.drawRoundRect(RectF(560f, 344f, 1012f, 590f), 28f, 28f, cardPaint)
-        canvas.drawText("PROJECTS WATCHED", 596f, 408f, labelPaint)
-        canvas.drawText("${yearEntries.size}", 596f, 514f, bigValuePaint)
+        canvas.drawRoundRect(RectF(560f, 340f, 1012f, 594f), 28f, 28f, cardPaint)
+        canvas.drawText("BLOCKS WATCHED", 596f, 398f, labelPaint)
+        canvas.drawText("${scopedEntries.size}", 596f, 494f, bigValuePaint)
+        canvas.drawText("$stingersVerified Stingers Verified", 596f, 554f, labelPaint)
 
-        // Top Earth & Busiest Month
-        canvas.drawRoundRect(RectF(68f, 628f, 1012f, 860f), 28f, 28f, cardPaint)
-        canvas.drawText("HOME REALITY & PEAK MARATHON MONTH", 104f, 690f, labelPaint)
-        canvas.drawText("Top Reality: $topEarth", 104f, 756f, bodyPaint)
-        canvas.drawText("Busiest Month: $busiestMonth  •  ↻ $rewatches Rewatches", 104f, 816f, goldSubPaint)
+        // Top Earth, Peak Month & Top Co-Watcher Tag
+        canvas.drawRoundRect(RectF(68f, 626f, 1012f, 886f), 28f, 28f, cardPaint)
+        canvas.drawText("HOME REALITY & CO-WATCH CONTEXT", 104f, 684f, labelPaint)
+        canvas.drawText("Top Reality: $topEarth  •  Peak: $busiestMonth", 104f, 748f, bodyPaint)
+        val tagSummary = if (topCoWatchTag != null) {
+            "Top Tag: ${topCoWatchTag.tag} (${topCoWatchTag.sessionCount} titles, ${topCoWatchTag.hoursShared}h)  •  ↻ $rewatches Rewatches"
+        } else {
+            "↻ $rewatches Rewatches Logged Across the Multiverse"
+        }
+        canvas.drawText(tagSummary.take(54), 104f, 818f, goldSubPaint)
 
         // #1 Crowned Project
-        canvas.drawRoundRect(RectF(68f, 898f, 1012f, 1140f), 28f, 28f, cardPaint)
-        canvas.drawText("#1 RATED MULTIVERSE CHAPTER", 104f, 960f, labelPaint)
+        canvas.drawRoundRect(RectF(68f, 918f, 1012f, 1156f), 28f, 28f, cardPaint)
+        canvas.drawText("#1 RATED MULTIVERSE CHAPTER", 104f, 978f, labelPaint)
         if (topPick != null) {
-            canvas.drawText(topPick.catalog.title.take(36), 104f, 1030f, bodyPaint)
+            canvas.drawText(topPick.catalog.title.take(36), 104f, 1046f, bodyPaint)
             canvas.drawText(
                 "${"%.1f".format(topPick.watchState?.personalRating ?: 5.0f)} / 5.0 ★  •  ${topPick.catalog.earthId.canonicalName}",
                 104f,
-                1092f,
+                1108f,
                 goldSubPaint
             )
         } else {
-            canvas.drawText("Rate titles to crown your #1 pick!", 104f, 1036f, bodyPaint)
+            canvas.drawText("Rate titles to crown your #1 pick!", 104f, 1052f, bodyPaint)
         }
 
         // Top Director / Showrunner Affinity
-        canvas.drawRoundRect(RectF(68f, 1178f, 1012f, 1420f), 28f, 28f, cardPaint)
-        canvas.drawText("TOP CREATOR AFFINITY", 104f, 1240f, labelPaint)
+        canvas.drawRoundRect(RectF(68f, 1188f, 1012f, 1426f), 28f, 28f, cardPaint)
+        canvas.drawText("TOP CREATOR AFFINITY", 104f, 1248f, labelPaint)
         if (topCreator != null) {
-            canvas.drawText(topCreator.creatorName, 104f, 1308f, bodyPaint)
+            canvas.drawText(topCreator.creatorName, 104f, 1316f, bodyPaint)
             val ratingTag = topCreator.averageRating?.let { "${"%.2f".format(it)}★ avg • " }.orEmpty()
-            canvas.drawText("${ratingTag}${topCreator.watchedCount}/${topCreator.totalCount} chapters watched", 104f, 1370f, goldSubPaint)
+            canvas.drawText("${ratingTag}${topCreator.watchedCount}/${topCreator.totalCount} chapters watched", 104f, 1378f, goldSubPaint)
         } else {
-            canvas.drawText("Marvel Studios & Multiverse Architects", 104f, 1312f, bodyPaint)
+            canvas.drawText("Marvel Studios & Multiverse Architects", 104f, 1320f, bodyPaint)
         }
 
         // Overall Multiverse Rank Footer
         val allWatched = activeEntries.count { it.isWatched }
         val allPct = ((allWatched * 100f) / activeEntries.size.coerceAtLeast(1)).roundToInt()
         val rank = computeContinuityRank(allPct)
-        canvas.drawRoundRect(RectF(68f, 1460f, 1012f, 1810f), 28f, 28f, cardPaint)
-        canvas.drawText("OVERALL MULTIVERSE CONTINUITY RANK", 104f, 1530f, labelPaint)
-        canvas.drawText(rank, 104f, 1605f, bodyPaint)
-        canvas.drawText("$allPct% Complete ($allWatched / ${activeEntries.size} Continuity Blocks)", 104f, 1672f, goldSubPaint)
+        canvas.drawRoundRect(RectF(68f, 1460f, 1012f, 1824f), 28f, 28f, cardPaint)
+        canvas.drawText("OVERALL MULTIVERSE CONTINUITY RANK", 104f, 1528f, labelPaint)
+        canvas.drawText(rank, 104f, 1602f, bodyPaint)
+        canvas.drawText("$allPct% Complete ($allWatched / ${activeEntries.size} Continuity Blocks)", 104f, 1668f, goldSubPaint)
         canvas.drawText("MULTIVERSE CONTINUITY TRACKER • ANDROID & PIXEL WATCH 4", 104f, 1756f, labelPaint)
 
         shareBitmapPng(
             context = context,
             bmp = bmp,
-            fileName = "multiverse_wrapped_$yearFilter.png",
-            shareText = "My $yearFilter Marvel Multiverse Wrapped: ${yearEntries.size} chapters (${totalHours}h) • Rank: $rank",
+            fileName = "multiverse_wrapped_${periodShort.lowercase()}.png",
+            shareText = "[$profileBadge] $profileName's $periodShort Marvel Multiverse Wrapped: ${scopedEntries.size} chapters (${totalHours}h) • Rank: $rank",
             chooserTitle = "Share Marvel Multiverse Wrapped Story"
         )
     }
 
     /**
-     * Wave 8 #7: Compact 1080x640 Spoiler-Boundary Status Card for Group Chats.
+     * Wave 8 #7: Compact 1080x720 Group-Chat "Spoiler-Boundary Status Card" 2.0
+     * with Viewer Profile Crest, Visual Progress Bar, Mid-Season Episode Progress, and Spoiler Cutoff.
      */
     suspend fun renderAndShareSpoilerBoundaryCard(
         context: Context,
-        activeEntries: List<TimelineEntryRelation>
+        activeEntries: List<TimelineEntryRelation>,
+        profileName: String = "Primary Canon",
+        profileBadge: String = "616"
     ) = withContext(Dispatchers.IO) {
         val width = 1080
-        val height = 640
+        val height = 720
         val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
 
         val sorted = activeEntries.sortedBy { it.effectiveNarrativeSortKey }
         val watched = sorted.filter { it.isWatched }
         val latestWatched = watched.lastOrNull()
+        val inProgressTv = sorted.firstOrNull {
+            it.isTvMultiEpisode && !it.isWatched && it.effectiveWatchedEpisodes > 0
+        }
         val upNext = sorted.firstOrNull { !it.isWatched }
-        val pct = ((watched.size * 100f) / sorted.size.coerceAtLeast(1)).roundToInt()
+        val frac = (watched.size.toFloat() / sorted.size.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+        val pct = (frac * 100f).roundToInt()
 
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
@@ -273,59 +308,96 @@ object ProgressPosterGenerator {
 
         val header = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(251, 191, 36)
-            textSize = 34f
+            textSize = 31f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val title = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = 42f
+            textSize = 38f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val safePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(74, 222, 128)
-            textSize = 26f
+            textSize = 25f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val livePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(96, 165, 250)
+            textSize = 25f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val warnPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(248, 113, 113)
-            textSize = 26f
+            textSize = 25f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val sub = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(148, 163, 184)
-            textSize = 24f
+            textSize = 23f
         }
 
-        canvas.drawText("🛡️ MARVEL MULTIVERSE SPOILER BOUNDARY • $pct% (${watched.size}/${sorted.size})", 68f, 96f, header)
-
-        canvas.drawText("✓ SAFE TO DISCUSS THROUGH:", 68f, 188f, safePaint)
         canvas.drawText(
-            latestWatched?.let { "${it.catalog.title} (${it.catalog.earthId.canonicalName})" }
+            "🛡️ [$profileBadge] ${profileName.take(18).uppercase()} • SPOILER BOUNDARY • $pct% (${watched.size}/${sorted.size})",
+            68f,
+            92f,
+            header
+        )
+
+        // Visual Continuity Progress Bar
+        val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(38, 48, 74) }
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(74, 222, 128) }
+        canvas.drawRoundRect(RectF(68f, 114f, width - 68f, 134f), 10f, 10f, trackPaint)
+        if (frac > 0f) {
+            canvas.drawRoundRect(
+                RectF(68f, 114f, 68f + ((width - 136f) * frac), 134f),
+                10f,
+                10f,
+                fillPaint
+            )
+        }
+
+        canvas.drawText("✓ SAFE TO DISCUSS THROUGH:", 68f, 196f, safePaint)
+        canvas.drawText(
+            latestWatched?.let { "${it.catalog.title.take(36)} (${it.catalog.earthId.canonicalName})" }
                 ?: "Starting Fresh — No Spoilers Please!",
             68f,
-            244f,
+            246f,
             title
         )
 
-        canvas.drawText("🚫 PLEASE NO SPOILERS STARTING AT:", 68f, 356f, warnPaint)
+        var nextSectionY = 320f
+        if (inProgressTv != null) {
+            canvas.drawText("▶ CURRENTLY MID-SEASON (NO LATER EPISODE SPOILERS):", 68f, nextSectionY, livePaint)
+            canvas.drawText(
+                "${inProgressTv.catalog.title.take(32)} — Ep ${inProgressTv.effectiveWatchedEpisodes}/${inProgressTv.totalEpisodes}",
+                68f,
+                nextSectionY + 48f,
+                title
+            )
+            nextSectionY += 120f
+        } else {
+            nextSectionY += 22f
+        }
+
+        canvas.drawText("🚫 PLEASE NO SPOILERS STARTING AT:", 68f, nextSectionY, warnPaint)
         canvas.drawText(
-            upNext?.let { "${it.catalog.title} (${it.catalog.earthId.canonicalName})" }
+            upNext?.let { "${it.catalog.title.take(36)} (${it.catalog.earthId.canonicalName})" }
                 ?: "100% Caught Up — Open Spoiler Zone!",
             68f,
-            412f,
+            nextSectionY + 50f,
             title
         )
 
         val recentTail = watched.takeLast(3).joinToString("  •  ") { it.catalog.title.take(24) }
         if (recentTail.isNotBlank()) {
-            canvas.drawText("Recently Watched: $recentTail", 68f, 540f, sub)
+            canvas.drawText("Recently Watched: $recentTail", 68f, 654f, sub)
         }
 
         shareBitmapPng(
             context = context,
             bmp = bmp,
             fileName = "multiverse_spoiler_boundary.png",
-            shareText = "My Marvel Spoiler Boundary ($pct%): Please no spoilers past ${upNext?.catalog?.title ?: "Secret Wars"}!",
+            shareText = "[$profileBadge] $profileName's Marvel Spoiler Boundary ($pct%): Please no spoilers past ${upNext?.catalog?.title ?: "Secret Wars"}!",
             chooserTitle = "Share Group-Chat Spoiler Boundary Card"
         )
     }

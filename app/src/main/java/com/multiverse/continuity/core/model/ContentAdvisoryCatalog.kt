@@ -20,7 +20,8 @@ object ContentAdvisoryCatalog {
         "movie:539972", // Kraven the Hunter
         "movie:7220",   // The Punisher (2004)
         "movie:13056",  // Punisher: War Zone
-        "movie:22592"   // The Punisher (1989)
+        "movie:8867",   // The Punisher (1989)
+        "movie:22592"   // The Punisher (1989 alternate TMDB alias)
     )
 
     private val TV_MA_SERIES_PREFIXES = listOf(
@@ -32,10 +33,10 @@ object ContentAdvisoryCatalog {
         "tv:67178:",  // The Punisher
         "tv:202555:", // Daredevil: Born Again
         "tv:122226:", // Echo
-        "tv:114479:", // Marvel Zombies
-        "tv:113901:", // M.O.D.O.K.
-        "tv:114470:", // Hit-Monkey
-        "tv:88052:",  // Helstrom
+        "tv:138504:", // Marvel Zombies
+        "tv:93289:",  // Marvel's M.O.D.O.K.
+        "tv:93288:",  // Marvel's Hit-Monkey
+        "tv:88987:",  // Helstrom
         "tv:67195:"   // Legion
     )
 
@@ -68,6 +69,11 @@ object ContentAdvisoryCatalog {
         val rating = ratingFor(catalog)
         return rating == "R" || rating == "TV-MA"
     }
+
+    fun isFamilySafe(catalog: MediaCatalogEntity): Boolean = !isMatureRestricted(catalog)
+
+    fun countMatureItems(items: Iterable<MediaCatalogEntity>): Int =
+        items.count { isMatureRestricted(it) }
 
     /**
      * Wave 10: Curated Marvel Comics source-arc reading pointers for every major project/era.

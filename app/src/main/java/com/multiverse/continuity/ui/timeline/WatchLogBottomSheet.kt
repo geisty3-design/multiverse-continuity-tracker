@@ -29,6 +29,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.DoneAll
@@ -47,9 +49,11 @@ import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Theaters
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -87,6 +91,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -97,6 +102,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.multiverse.continuity.core.model.ContentAdvisoryCatalog
 import com.multiverse.continuity.data.local.entity.EpisodeDetailEntity
 import com.multiverse.continuity.data.local.entity.MediaCatalogEntity
+import com.multiverse.continuity.data.local.entity.SavedWatcherThreadEntity
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
 import com.multiverse.continuity.data.local.entity.UserWatchStateEntity
 import com.multiverse.continuity.data.repository.EpisodePacingTag
@@ -106,6 +112,7 @@ import com.multiverse.continuity.domain.continuity.ContinuityGraphAnalyzer
 import com.multiverse.continuity.domain.lore.WatcherContinuityEngine
 import com.multiverse.continuity.ui.components.MultiversePosterThumbnail
 import com.multiverse.continuity.ui.components.StreamerDeepLinker
+import com.multiverse.continuity.ui.components.rememberWatcherSpeechNarrator
 import com.multiverse.continuity.wear.WearSyncBridge
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
@@ -161,11 +168,13 @@ fun WatchLogBottomSheet(
     onSelectAnotherEntry: ((TimelineEntryRelation) -> Unit)? = null,
     onMarkEverythingPriorWatched: ((String) -> Unit)? = null,
     onJumpToPrepPlanner: ((String) -> Unit)? = null,
+    onSaveWatcherThread: ((SavedWatcherThreadEntity) -> Unit)? = null,
     loadStreamingProviders: (suspend (MediaCatalogEntity) -> List<String>)? = null,
     loadBlockEpisodes: (suspend (MediaCatalogEntity) -> List<EpisodeDetailEntity>)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val speechNarrator = rememberWatcherSpeechNarrator()
     val maxSheetBodyHeight = (LocalConfiguration.current.screenHeightDp * 0.62f).dp
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val existing = entry.watchState
@@ -176,6 +185,9 @@ fun WatchLogBottomSheet(
 
     val contentRating = remember(entry.catalog.tmdbId, entry.catalog.contentRating) {
         ContentAdvisoryCatalog.ratingFor(entry.catalog)
+    }
+    val isMatureRating = remember(entry.catalog.tmdbId, entry.catalog.contentRating) {
+        ContentAdvisoryCatalog.isMatureRestricted(entry.catalog)
     }
     val comicInspiration = remember(entry.catalog.tmdbId) {
         ContentAdvisoryCatalog.comicSourceInspiration(entry.catalog)
@@ -210,6 +222,8 @@ fun WatchLogBottomSheet(
 
     var primerLoading by remember(entry.catalog.tmdbId) { mutableStateOf(false) }
     var primerMarkdown by remember(entry.catalog.tmdbId) { mutableStateOf<String?>(null) }
+    var primerPoweredByGemini by remember(entry.catalog.tmdbId) { mutableStateOf(false) }
+    var primerSavedToBriefings by remember(entry.catalog.tmdbId) { mutableStateOf(false) }
 
     var isWatched by remember(entry.catalog.tmdbId) {
         mutableStateOf(existing?.isWatched ?: false)
@@ -357,7 +371,10 @@ fun WatchLogBottomSheet(
     }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            speechNarrator.stop()
+            onDismiss()
+        },
         sheetState = sheetState
     ) {
         Column(
@@ -367,7 +384,7 @@ fun WatchLogBottomSheet(
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Compact Sticky Header: Poster + Title + Streamer / Trailer Quick Pills
+            // 1. Compact Sticky Header: Poster + Title + Content Rating Pill + Streamer / Trailer Quick Pills
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -390,11 +407,28 @@ fun WatchLogBottomSheet(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = "${entry.catalog.earthId.canonicalName} • Year ${entry.catalog.inUniverseYearStart} • ${entry.catalog.runtimeMinutes}m • $contentRating",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "${entry.catalog.earthId.canonicalName} • Year ${entry.catalog.inUniverseYearStart} • ${entry.catalog.runtimeMinutes}m",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = if (isMatureRating) Color(0xFF7F1D1D) else MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            Text(
+                                text = contentRating,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isMatureRating) Color(0xFFFECACA) else MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -1317,7 +1351,7 @@ fun WatchLogBottomSheet(
                             }
                         }
 
-                        // "Before You Press Play" 60-Second Spoiler-Free Primer
+                        // "Before You Press Play" 60-Second Spoiler-Free Primer + TTS Read-Aloud & Save to Briefings
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceContainer,
                             shape = RoundedCornerShape(12.dp),
@@ -1347,6 +1381,7 @@ fun WatchLogBottomSheet(
                                         TextButton(
                                             onClick = {
                                                 if (primerMarkdown != null) {
+                                                    speechNarrator.stop()
                                                     primerMarkdown = null
                                                 } else {
                                                     scope.launch {
@@ -1357,13 +1392,16 @@ fun WatchLogBottomSheet(
                                                         val unwatchedPrereqs = activeEntries.filter {
                                                             it.catalog.tmdbId in entry.catalog.prerequisiteTmdbIds && !it.isWatched
                                                         }
-                                                        primerMarkdown = if (watcherEngine != null) {
-                                                            watcherEngine.generateBeforeYouPressPlayPrimer(
+                                                        if (watcherEngine != null) {
+                                                            val reply = watcherEngine.generateBeforeYouPressPlayPrimer(
                                                                 targetEntry = entry,
                                                                 activeEntries = activeEntries
-                                                            ).answerMarkdown
+                                                            )
+                                                            primerMarkdown = reply.answerMarkdown
+                                                            primerPoweredByGemini = reply.isPoweredByGemini
                                                         } else {
-                                                            buildString {
+                                                            primerPoweredByGemini = false
+                                                            primerMarkdown = buildString {
                                                                 appendLine("• Continuity Slot: ${entry.catalog.placementReasoning}")
                                                                 if (watchedPrereqs.isNotEmpty()) {
                                                                     appendLine("• Completed Threads Carrying In: ${watchedPrereqs.joinToString(", ") { it.catalog.title }}.")
@@ -1373,6 +1411,7 @@ fun WatchLogBottomSheet(
                                                                 }
                                                             }.trim()
                                                         }
+                                                        primerSavedToBriefings = false
                                                         primerLoading = false
                                                     }
                                                 }
@@ -1383,7 +1422,69 @@ fun WatchLogBottomSheet(
                                     }
                                 }
                                 primerMarkdown?.let { primer ->
+                                    val primerKey = "primer_${entry.catalog.tmdbId}"
+                                    val isSpeakingThis = speechNarrator.isSpeaking(primerKey)
                                     Text(text = primer, style = MaterialTheme.typography.bodySmall)
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        AssistChip(
+                                            onClick = {
+                                                speechNarrator.toggleSpeak(
+                                                    key = primerKey,
+                                                    title = "Before You Press Play: ${entry.catalog.title}",
+                                                    markdownBody = primer
+                                                )
+                                            },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = if (isSpeakingThis) Icons.Default.Stop else Icons.Default.VolumeUp,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = if (isSpeakingThis) "Stop Audio" else "Read Aloud",
+                                                    style = MaterialTheme.typography.labelSmall
+                                                )
+                                            }
+                                        )
+                                        if (onSaveWatcherThread != null) {
+                                            AssistChip(
+                                                onClick = {
+                                                    if (!primerSavedToBriefings) {
+                                                        onSaveWatcherThread(
+                                                            SavedWatcherThreadEntity(
+                                                                threadId = "primer_${entry.catalog.tmdbId}_${System.currentTimeMillis()}",
+                                                                question = "Before You Press Play: ${entry.catalog.title}",
+                                                                headline = "60s Primer: ${entry.catalog.title}",
+                                                                answerMarkdown = primer,
+                                                                isPoweredByGemini = primerPoweredByGemini,
+                                                                createdAtEpochMs = System.currentTimeMillis(),
+                                                                isPinned = false
+                                                            )
+                                                        )
+                                                        primerSavedToBriefings = true
+                                                    }
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = if (primerSavedToBriefings) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                },
+                                                label = {
+                                                    Text(
+                                                        text = if (primerSavedToBriefings) "Saved to Briefings ✓" else "Save to Briefings",
+                                                        style = MaterialTheme.typography.labelSmall
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

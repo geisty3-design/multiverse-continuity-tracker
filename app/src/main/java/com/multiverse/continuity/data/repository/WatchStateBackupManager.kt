@@ -5,9 +5,11 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.core.content.FileProvider
+import com.multiverse.continuity.core.model.ContentAdvisoryCatalog
 import com.multiverse.continuity.core.model.EarthId
 import com.multiverse.continuity.core.model.MediaType
 import com.multiverse.continuity.core.model.PlacementSource
+import com.multiverse.continuity.core.qr.CanonicalSeedQrIndex
 import com.multiverse.continuity.data.local.dao.CustomWatchlistDao
 import com.multiverse.continuity.data.local.dao.MediaCatalogDao
 import com.multiverse.continuity.data.local.dao.UserWatchStateDao
@@ -18,6 +20,7 @@ import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
 import com.multiverse.continuity.data.local.entity.UserWatchStateEntity
 import com.multiverse.continuity.data.local.entity.ViewerProfileEntity
 import com.multiverse.continuity.data.preferences.AppSettingsDataStore
+import com.multiverse.continuity.domain.lore.WatcherMoodVibe
 import com.multiverse.continuity.wear.WearSyncBridge
 import com.multiverse.continuity.widget.MultiverseUpNextWidgetProvider
 import kotlinx.coroutines.Dispatchers
@@ -99,6 +102,7 @@ data class TraktSyncSummary(
 enum class WatchPartyTimeBudget(val label: String) {
     ANY("Any Length"),
     EPISODE_UNDER_55M("<55m Episode / Short"),
+    COMPACT_UNDER_105M("≤105m Compact"),
     MOVIE_NIGHT("Movie Night (90m+)")
 }
 
@@ -719,8 +723,11 @@ class WatchStateBackupManager(
     ): CoWatchComparisonReport = decodeAndCompareCoWatcher(rawJson, allLocalEntries)
 
     companion object {
-        private const val PAIRING_PREFIX = "MCT1:"
-        private const val WATCHLIST_PREFIX = "MWL1:"
+        private const val PAIRING_PREFIX_V1 = "MCT1:"
+        private const val PAIRING_PREFIX_V2 = "MCT2:"
+        private const val WATCHLIST_PREFIX_V1 = "MWL1:"
+        private const val WATCHLIST_PREFIX_V2 = "MWL2:"
+        const val DEEP_LINK_SCHEME = "multiverse"
         const val GIST_VAULT_FILENAME = "multiverse_continuity_vault.json"
 
         private val sharedJson = Json {
@@ -750,50 +757,187 @@ class WatchStateBackupManager(
                 .use { it.readText() }
         }
 
+        fun buildCoWatchDeepLink(pairingCode: String): String =
+            "$DEEP_LINK_SCHEME://cowatch?code=${pairingCode.trim()}"
+
+        fun buildWatchlistDeepLink(shareCode: String): String =
+            "$DEEP_LINK_SCHEME://watchlist?code=${shareCode.trim()}"
+
+        /**
+         * Pure-JVM helper that extracts the raw `MCT*:` / `MWL*:` token whether the user pasted
+         * a raw share code OR scanned/pasted a `multiverse://cowatch?code=...` / `multiverse://watchlist?code=...` URL.
+         */
+        fun extractShareCodeToken(rawInput: String): String {
+            val trimmed = rawInput.trim()
+            if (trimmed.startsWith("$DEEP_LINK_SCHEME://", ignoreCase = true)) {
+                val queryIdx = trimmed.indexOf('?')
+                if (queryIdx >= 0 && queryIdx + 1 < trimmed.length) {
+                    val query = trimmed.substring(queryIdx + 1).substringBefore('#')
+                    for (param in query.split('&')) {
+                        val eq = param.indexOf('=')
+                        if (eq > 0 && param.substring(0, eq).equals("code", ignoreCase = true)) {
+                            val rawVal = param.substring(eq + 1)
+                            return java.net.URLDecoder.decode(rawVal, "UTF-8").trim()
+                        }
+                    }
+                }
+            }
+            return trimmed
+        }
+
+        /**
+         * Wave 8 #1: Ultra-compact 36-char `MCT2:` bitset Co-Watch Pairing Code (fits inside a crisp
+         * `33x33` Version 4 QR code for instant living-room camera scanning), with optional `.extra`
+         * delta suffix for newly-discovered TMDB titles outside the 184-entry v1 seed catalog.
+         */
         fun encodeCoWatchPairingCode(watchedTmdbIds: Collection<String>): String {
-            val body = watchedTmdbIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct().sorted().joinToString("|")
-            return PAIRING_PREFIX + gzipEncodeBase64Url(body)
+            val (bitsetB64, extras) = CanonicalSeedQrIndex.encodeBitsetAndExtras(watchedTmdbIds)
+            return if (extras.isEmpty()) {
+                PAIRING_PREFIX_V2 + bitsetB64
+            } else {
+                PAIRING_PREFIX_V2 + bitsetB64 + "." + gzipEncodeBase64Url(extras.joinToString("|"))
+            }
         }
 
-        fun decodeCoWatchPairingCode(rawCode: String): Set<String> {
-            val trimmed = rawCode.trim()
-            require(trimmed.startsWith(PAIRING_PREFIX)) { "Invalid Multiverse Co-Watch code (expected MCT1:...)." }
-            val payload = gzipDecodeBase64Url(trimmed.removePrefix(PAIRING_PREFIX))
-            if (payload.isBlank()) return emptySet()
-            return payload.split("|").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        fun decodeCoWatchPairingCode(rawCodeOrUrl: String): Set<String> {
+            val token = extractShareCodeToken(rawCodeOrUrl)
+            return when {
+                token.startsWith(PAIRING_PREFIX_V2) -> {
+                    val body = token.removePrefix(PAIRING_PREFIX_V2)
+                    val dotIdx = body.indexOf('.')
+                    val bitsetPart = if (dotIdx >= 0) body.substring(0, dotIdx) else body
+                    val extraPart = if (dotIdx >= 0) body.substring(dotIdx + 1) else ""
+                    val decoded = LinkedHashSet<String>()
+                    decoded.addAll(CanonicalSeedQrIndex.decodeBitset(bitsetPart))
+                    if (extraPart.isNotBlank()) {
+                        val extraRaw = gzipDecodeBase64Url(extraPart)
+                        extraRaw.split("|").map { it.trim() }.filter { it.isNotEmpty() }.forEach(decoded::add)
+                    }
+                    decoded
+                }
+                token.startsWith(PAIRING_PREFIX_V1) -> {
+                    val payload = gzipDecodeBase64Url(token.removePrefix(PAIRING_PREFIX_V1))
+                    if (payload.isBlank()) emptySet()
+                    else payload.split("|").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                }
+                else -> throw IllegalArgumentException(
+                    "Invalid Multiverse Co-Watch code (expected MCT2:... or MCT1:...)."
+                )
+            }
         }
 
+        /**
+         * Wave 8 #4: Compact `MWL2:` Watchlist QR Share Code using `#base36` seed index tokens so
+         * full 12–20 item custom watchlists & curated tracks fit comfortably inside a scannable QR code.
+         */
         fun encodeCustomWatchlistShareCode(watchlist: CustomWatchlistEntity): String {
-            val raw = sharedJson.encodeToString(watchlist)
-            return WATCHLIST_PREFIX + gzipEncodeBase64Url(raw)
+            val cleanName = watchlist.name.replace('\n', ' ').trim()
+            val cleanDesc = watchlist.description.replace('\n', ' ').trim()
+            val compactTokens = watchlist.tmdbIds.joinToString(",") {
+                CanonicalSeedQrIndex.encodeOrderedIdToken(it)
+            }
+            val compactPayload = "$cleanName\n$cleanDesc\n$compactTokens"
+            return WATCHLIST_PREFIX_V2 + gzipEncodeBase64Url(compactPayload)
         }
 
-        fun decodeCustomWatchlistShareCode(rawCode: String): CustomWatchlistEntity {
-            val trimmed = rawCode.trim()
-            require(trimmed.startsWith(WATCHLIST_PREFIX)) { "Invalid Watchlist Share Code (expected MWL1:...)." }
-            val jsonStr = gzipDecodeBase64Url(trimmed.removePrefix(WATCHLIST_PREFIX))
-            val parsed = sharedJson.decodeFromString<CustomWatchlistEntity>(jsonStr)
-            return parsed.copy(
-                listId = "shared_${System.currentTimeMillis()}",
-                createdAtEpochMs = System.currentTimeMillis()
-            )
+        fun decodeCustomWatchlistShareCode(rawCodeOrUrl: String): CustomWatchlistEntity {
+            val token = extractShareCodeToken(rawCodeOrUrl)
+            val now = System.currentTimeMillis()
+            return when {
+                token.startsWith(WATCHLIST_PREFIX_V2) -> {
+                    val decoded = gzipDecodeBase64Url(token.removePrefix(WATCHLIST_PREFIX_V2))
+                    val lines = decoded.split('\n')
+                    val name = lines.getOrNull(0)?.trim().orEmpty().ifBlank { "Shared Watchlist" }
+                    val desc = lines.getOrNull(1)?.trim().orEmpty()
+                    val idsRaw = lines.getOrNull(2)?.trim().orEmpty()
+                    val tmdbIds = if (idsRaw.isBlank()) {
+                        emptyList()
+                    } else {
+                        idsRaw.split(',').map { CanonicalSeedQrIndex.decodeOrderedIdToken(it) }
+                            .filter { it.isNotBlank() }
+                    }
+                    CustomWatchlistEntity(
+                        listId = "shared_$now",
+                        name = name,
+                        description = desc,
+                        tmdbIds = tmdbIds,
+                        createdAtEpochMs = now
+                    )
+                }
+                token.startsWith(WATCHLIST_PREFIX_V1) -> {
+                    val jsonStr = gzipDecodeBase64Url(token.removePrefix(WATCHLIST_PREFIX_V1))
+                    val parsed = sharedJson.decodeFromString<CustomWatchlistEntity>(jsonStr)
+                    parsed.copy(
+                        listId = "shared_$now",
+                        createdAtEpochMs = now
+                    )
+                }
+                else -> throw IllegalArgumentException(
+                    "Invalid Watchlist Share Code (expected MWL2:... or MWL1:...)."
+                )
+            }
+        }
+
+        private fun matchesWatchPartyVibe(entry: TimelineEntryRelation, vibe: WatcherMoodVibe): Boolean {
+            if (vibe == WatcherMoodVibe.ANY) return true
+            val haystack = buildString {
+                append(entry.catalog.title).append(' ')
+                append(entry.catalog.overview).append(' ')
+                append(entry.catalog.organizationTag).append(' ')
+                append(entry.catalog.sagaName).append(' ')
+                append(entry.catalog.earthId.canonicalName).append(' ')
+                append(entry.catalog.placementReasoning)
+            }.lowercase()
+            return vibe.keywords.any { kw -> haystack.contains(kw) }
+        }
+
+        fun filterWatchPartyCandidates(
+            togetherQueue: List<TimelineEntryRelation>,
+            budget: WatchPartyTimeBudget,
+            vibe: WatcherMoodVibe = WatcherMoodVibe.ANY,
+            familySafeOnly: Boolean = false
+        ): List<TimelineEntryRelation> {
+            // Family-Safe is a strict content guardrail when enabled (never falls back to R/TV-MA!)
+            val safetyPool = if (familySafeOnly) {
+                togetherQueue.filter { ContentAdvisoryCatalog.isFamilySafe(it.catalog) }
+            } else {
+                togetherQueue
+            }
+            if (safetyPool.isEmpty()) return emptyList()
+
+            val budgetPool = when (budget) {
+                WatchPartyTimeBudget.ANY -> safetyPool
+                WatchPartyTimeBudget.EPISODE_UNDER_55M -> safetyPool.filter { entry ->
+                    entry.isTvMultiEpisode || entry.catalog.runtimeMinutes <= 60
+                }
+                WatchPartyTimeBudget.COMPACT_UNDER_105M -> safetyPool.filter { entry ->
+                    entry.isTvMultiEpisode || entry.catalog.runtimeMinutes in 1..105
+                }
+                WatchPartyTimeBudget.MOVIE_NIGHT -> safetyPool.filter { entry ->
+                    !entry.isTvMultiEpisode && entry.catalog.runtimeMinutes >= 85
+                }
+            }.ifEmpty { safetyPool }
+
+            return if (vibe == WatcherMoodVibe.ANY) {
+                budgetPool
+            } else {
+                budgetPool.filter { matchesWatchPartyVibe(it, vibe) }.ifEmpty { budgetPool }
+            }
         }
 
         fun pickWatchPartyCandidate(
             togetherQueue: List<TimelineEntryRelation>,
             budget: WatchPartyTimeBudget,
-            seedOffset: Int = 0
+            seedOffset: Int = 0,
+            vibe: WatcherMoodVibe = WatcherMoodVibe.ANY,
+            familySafeOnly: Boolean = false
         ): TimelineEntryRelation? {
-            val filtered = when (budget) {
-                WatchPartyTimeBudget.ANY -> togetherQueue
-                WatchPartyTimeBudget.EPISODE_UNDER_55M -> togetherQueue.filter { entry ->
-                    entry.isTvMultiEpisode || entry.catalog.runtimeMinutes <= 60
-                }
-                WatchPartyTimeBudget.MOVIE_NIGHT -> togetherQueue.filter { entry ->
-                    !entry.isTvMultiEpisode && entry.catalog.runtimeMinutes >= 85
-                }
-            }.ifEmpty { togetherQueue }
-
+            val filtered = filterWatchPartyCandidates(
+                togetherQueue = togetherQueue,
+                budget = budget,
+                vibe = vibe,
+                familySafeOnly = familySafeOnly
+            )
             if (filtered.isEmpty()) return null
             val idx = abs(seedOffset) % filtered.size
             return filtered[idx]
