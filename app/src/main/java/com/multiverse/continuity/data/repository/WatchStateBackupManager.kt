@@ -883,7 +883,7 @@ class WatchStateBackupManager(
             val haystack = buildString {
                 append(entry.catalog.title).append(' ')
                 append(entry.catalog.overview).append(' ')
-                append(entry.catalog.organizationTag).append(' ')
+                append(entry.catalog.productionStudio).append(' ')
                 append(entry.catalog.sagaName).append(' ')
                 append(entry.catalog.earthId.canonicalName).append(' ')
                 append(entry.catalog.placementReasoning)
