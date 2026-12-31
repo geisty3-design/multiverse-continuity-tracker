@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -37,8 +38,10 @@ import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.DragHandle
@@ -49,6 +52,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MovieFilter
 import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.PauseCircleOutline
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.PlusOne
@@ -63,6 +67,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
@@ -122,13 +127,20 @@ import com.multiverse.continuity.core.model.McuHistoricalEra
 import com.multiverse.continuity.core.model.MediaType
 import com.multiverse.continuity.core.model.PlacementSource
 import com.multiverse.continuity.core.model.TimelineViewMode
+import com.multiverse.continuity.data.local.entity.CustomWatchlistEntity
 import com.multiverse.continuity.data.local.entity.MediaCatalogEntity
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
+import com.multiverse.continuity.domain.continuity.EpisodeKeywordMatch
+import com.multiverse.continuity.domain.continuity.SmartQueueAndSearchEngine
+import com.multiverse.continuity.domain.continuity.SnoozedQueueRule
+import com.multiverse.continuity.domain.continuity.TimelineQuickViewPreset
+import com.multiverse.continuity.domain.continuity.WholeSeriesProgressSummary
 import com.multiverse.continuity.ui.components.MultiversePosterThumbnail
 import com.multiverse.continuity.ui.components.StreamerDeepLinker
 import com.multiverse.continuity.ui.theme.badgeColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import kotlin.math.roundToInt
 
 private data class PendingBatchCatchUp(
@@ -146,6 +158,7 @@ private val PRIMARY_STATUS_FILTERS = listOf(
 private val SPECIAL_DRAWER_FILTERS = listOf(
     QuickFilterMode.EPISODE_SPLITS,
     QuickFilterMode.OWNED_MEDIA,
+    QuickFilterMode.SNOOZED,
     QuickFilterMode.AUTO_PLACED,
     QuickFilterMode.PINNED
 )
@@ -155,12 +168,33 @@ private val SPECIAL_DRAWER_FILTERS = listOf(
 fun TimelineScreen(
     state: TimelineUiState,
     showSearchBar: Boolean,
+    customWatchlists: List<CustomWatchlistEntity> = emptyList(),
     onSelectViewMode: (TimelineViewMode) -> Unit,
     onSelectFilterMode: (QuickFilterMode) -> Unit,
     onSelectOwnedFormatSubFilter: (OwnedFormatSubFilter) -> Unit = {},
     onToggleSectionedByOrganization: (Boolean) -> Unit,
     onSelectOrganization: (MarvelOrganization?) -> Unit,
     onSelectEra: (McuHistoricalEra?) -> Unit,
+    onSelectEarth: (EarthId?) -> Unit = {},
+    onApplyQuickViewPreset: (TimelineQuickViewPreset) -> Unit = {},
+    onSaveQuickViewPreset: (String) -> Unit = {},
+    onDeleteQuickViewPreset: (String) -> Unit = {},
+    onAddSnoozeRule: (SnoozedQueueRule) -> Unit = {},
+    onRemoveSnoozeRule: (String) -> Unit = {},
+    onClearAllSnoozeRules: () -> Unit = {},
+    onToggleOnDeckPin: (String) -> Unit = {},
+    onMoveOnDeckItem: (String, Int) -> Unit = { _, _ -> },
+    onPinBatchToOnDeck: (List<String>) -> Unit = {},
+    onApplyMultiSelectBatch: (
+        tmdbIds: List<String>,
+        summaryLabel: String,
+        markWatched: Boolean?,
+        watchedDateOverride: String?,
+        addWatchedWithTags: List<String>,
+        addOwnedFormats: List<String>,
+        targetWatchlistId: String?,
+        newWatchlistName: String?
+    ) -> Unit = { _, _, _, _, _, _, _, _ -> },
     onSearchQueryChange: (String) -> Unit,
     onToggleExpandedLegacyLayer: (Boolean) -> Unit,
     onToggleKidSafeFamilyMode: (Boolean) -> Unit = {},
@@ -170,20 +204,29 @@ fun TimelineScreen(
     onPullToRefresh: () -> Unit,
     onDismissBanner: () -> Unit,
     onOpenWatchLog: (TimelineEntryRelation) -> Unit,
+    onOpenWatchLogWithEpisode: (TimelineEntryRelation, Int?) -> Unit = { entry, _ -> onOpenWatchLog(entry) },
+    onOpenOmniSearch: (() -> Unit)? = null,
     onToggleWatched: (String, Boolean) -> Unit,
     onIncrementEpisode: (String) -> Unit,
     onConfirmAutoPlacement: (String) -> Unit,
     onCommitReorder: (Int, Int) -> Unit
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
     val orgListState = rememberLazyListState()
     val earthListState = rememberLazyListState()
     val flatListState = rememberLazyListState()
 
     var showFiltersSheet by remember { mutableStateOf(false) }
+    var showQuickViewsStrip by remember { mutableStateOf(false) }
     var expandCurrentlyWatchingShelf by remember { mutableStateOf(true) }
+    var expandOnDeckShelf by remember { mutableStateOf(true) }
     var pendingBatchCatchUp by remember { mutableStateOf<PendingBatchCatchUp?>(null) }
     var showCustomEntryCreator by remember { mutableStateOf(false) }
+    var showUpNextSnoozeDialog by remember { mutableStateOf(false) }
+    var isMultiSelectMode by remember { mutableStateOf(false) }
+    var selectedBatchIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showMultiSelectBatchSheet by remember { mutableStateOf(false) }
     var didHydrateSavedOrgs by remember { mutableStateOf(false) }
 
     val expandedOrgs = remember {
@@ -216,12 +259,13 @@ fun TimelineScreen(
         onPersistExpandedOrganizations(openSet)
     }
 
-    LaunchedEffect(state.selectedOrganization, state.selectedEra, state.searchQuery, state.filterMode) {
+    LaunchedEffect(state.selectedOrganization, state.selectedEra, state.selectedEarth, state.searchQuery, state.filterMode) {
         if (state.selectedOrganization != null) {
             expandedOrgs[state.selectedOrganization] = true
         } else if (
             state.searchQuery.isNotBlank() ||
             state.selectedEra != null ||
+            state.selectedEarth != null ||
             state.filterMode in SPECIAL_DRAWER_FILTERS ||
             state.filterMode == QuickFilterMode.IN_PROGRESS
         ) {
@@ -241,24 +285,33 @@ fun TimelineScreen(
         state.filterMode,
         state.searchQuery,
         state.selectedOrganization,
-        state.selectedEra
+        state.selectedEra,
+        state.selectedEarth
     ) {
         val isCleanDefaultFeed = (state.filterMode == QuickFilterMode.ALL || state.filterMode == QuickFilterMode.UNWATCHED) &&
             state.searchQuery.isBlank() &&
             state.selectedOrganization == null &&
-            state.selectedEra == null
+            state.selectedEra == null &&
+            state.selectedEarth == null
         if (isCleanDefaultFeed) state.upNextEntry else null
+    }
+
+    val visibleOnDeckEntries = remember(state.onDeckEntries, state.searchQuery) {
+        if (state.searchQuery.isBlank()) state.onDeckEntries else emptyList()
     }
 
     val activeShelfSeries = remember(state.currentlyWatchingEntries, spotlightUpNext?.catalog?.tmdbId) {
         state.currentlyWatchingEntries.filter { it.catalog.tmdbId != spotlightUpNext?.catalog?.tmdbId }
     }
 
-    val topHeaderItemCount = (if (spotlightUpNext != null) 1 else 0) + (if (activeShelfSeries.isNotEmpty()) 1 else 0)
+    val topHeaderItemCount = (if (spotlightUpNext != null) 1 else 0) +
+        (if (visibleOnDeckEntries.isNotEmpty()) 1 else 0) +
+        (if (activeShelfSeries.isNotEmpty()) 1 else 0)
 
     val activeDrawerFilterCount = remember(
         state.selectedOrganization,
         state.selectedEra,
+        state.selectedEarth,
         state.filterMode,
         state.kidSafeFamilyMode,
         state.includeExpandedLegacyLayer
@@ -266,10 +319,27 @@ fun TimelineScreen(
         var count = 0
         if (state.selectedOrganization != null) count++
         if (state.selectedEra != null) count++
+        if (state.selectedEarth != null) count++
         if (state.filterMode in SPECIAL_DRAWER_FILTERS) count++
         if (state.kidSafeFamilyMode) count++
         if (!state.includeExpandedLegacyLayer) count++
         count
+    }
+
+    fun handleCardActivate(entry: TimelineEntryRelation, matchedEpisodeNum: Int?) {
+        if (isMultiSelectMode) {
+            val id = entry.catalog.tmdbId
+            selectedBatchIds = if (id in selectedBatchIds) selectedBatchIds - id else selectedBatchIds + id
+            if (selectedBatchIds.isEmpty()) isMultiSelectMode = false
+        } else {
+            onOpenWatchLogWithEpisode(entry, matchedEpisodeNum)
+        }
+    }
+
+    fun handleCardLongPressSelect(entry: TimelineEntryRelation) {
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        isMultiSelectMode = true
+        selectedBatchIds = selectedBatchIds + entry.catalog.tmdbId
     }
 
     fun jumpToUpNext() {
@@ -357,12 +427,22 @@ fun TimelineScreen(
                     OutlinedTextField(
                         value = state.searchQuery,
                         onValueChange = onSearchQueryChange,
-                        placeholder = { Text("Search movies, series, episode splits, or Earths...") },
+                        placeholder = { Text("Filter titles, episode names (\"Turn, Turn, Turn\"), notes...") },
                         singleLine = true,
                         trailingIcon = {
-                            if (state.searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { onSearchQueryChange("") }) {
-                                    Icon(Icons.Default.Close, contentDescription = "Clear Search")
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (onOpenOmniSearch != null) {
+                                    TextButton(
+                                        onClick = onOpenOmniSearch,
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                    ) {
+                                        Text("All Tabs ↗", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                if (state.searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { onSearchQueryChange("") }) {
+                                        Icon(Icons.Default.Close, contentDescription = "Clear Search")
+                                    }
                                 }
                             }
                         },
@@ -370,7 +450,7 @@ fun TimelineScreen(
                     )
                 }
 
-                // Row 2: 4 Clean Status Pills + 1 Unified "Filters & View" Button + Expand/Collapse Toggle
+                // Row 2: Filters + Quick Views Pill + 4 Clean Status Pills + Multi-Select & Expand/Collapse Icons
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -406,6 +486,26 @@ fun TimelineScreen(
                             }
                         )
 
+                        FilterChip(
+                            selected = showQuickViewsStrip || state.activeQuickViewPresetId != null,
+                            onClick = { showQuickViewsStrip = !showQuickViewsStrip },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Bookmarks,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            },
+                            label = {
+                                val activePreset = state.quickViewPresets.firstOrNull { it.id == state.activeQuickViewPresetId }
+                                Text(
+                                    text = activePreset?.name ?: "Quick Views",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (activePreset != null) FontWeight.Bold else FontWeight.Medium
+                                )
+                            }
+                        )
+
                         PRIMARY_STATUS_FILTERS.forEach { statusFilter ->
                             FilterChip(
                                 selected = state.filterMode == statusFilter,
@@ -420,35 +520,88 @@ fun TimelineScreen(
                         }
                     }
 
-                    if ((isSectionedMode && state.groupedByOrganization.size > 1) ||
-                        (isEarthMode && state.groupedByEarth.size > 1)
-                    ) {
-                        val anyOpen = if (isEarthMode) anyEarthExpanded else anyOrgExpanded
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
                             onClick = {
-                                if (isEarthMode) {
-                                    val next = !anyEarthExpanded
-                                    EarthId.entries.forEach { expandedEarths[it] = next }
-                                } else {
-                                    val next = !anyOrgExpanded
-                                    MarvelOrganization.entries.forEach { expandedOrgs[it] = next }
-                                    persistCurrentOpenOrgs()
-                                }
+                                isMultiSelectMode = !isMultiSelectMode
+                                if (!isMultiSelectMode) selectedBatchIds = emptySet()
                             },
                             modifier = Modifier.size(34.dp)
                         ) {
                             Icon(
-                                imageVector = if (anyOpen) Icons.Default.UnfoldLess else Icons.Default.UnfoldMore,
-                                contentDescription = if (anyOpen) "Collapse All Sections" else "Expand All Sections",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                imageVector = Icons.Default.Checklist,
+                                contentDescription = if (isMultiSelectMode) "Exit Multi-Select" else "Multi-Select Batch Mode",
+                                tint = if (isMultiSelectMode) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                                 modifier = Modifier.size(19.dp)
                             )
+                        }
+
+                        if ((isSectionedMode && state.groupedByOrganization.size > 1) ||
+                            (isEarthMode && state.groupedByEarth.size > 1)
+                        ) {
+                            val anyOpen = if (isEarthMode) anyEarthExpanded else anyOrgExpanded
+                            IconButton(
+                                onClick = {
+                                    if (isEarthMode) {
+                                        val next = !anyEarthExpanded
+                                        EarthId.entries.forEach { expandedEarths[it] = next }
+                                    } else {
+                                        val next = !anyOrgExpanded
+                                        MarvelOrganization.entries.forEach { expandedOrgs[it] = next }
+                                        persistCurrentOpenOrgs()
+                                    }
+                                },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (anyOpen) Icons.Default.UnfoldLess else Icons.Default.UnfoldMore,
+                                    contentDescription = if (anyOpen) "Collapse All Sections" else "Expand All Sections",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
                         }
                     }
                 }
 
+                // Wave 11 #2: Collapsible 1-Tap Quick View Presets Strip (Only visible when toggled open)
+                if (showQuickViewsStrip) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        state.quickViewPresets.forEach { preset ->
+                            val isSelected = state.activeQuickViewPresetId == preset.id
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { onApplyQuickViewPreset(preset) },
+                                label = {
+                                    Text(
+                                        text = preset.name,
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
+                            )
+                        }
+                        AssistChip(
+                            onClick = { showFiltersSheet = true },
+                            leadingIcon = {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
+                            },
+                            label = { Text("Save / Edit", style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                }
+
                 // Dismissible Active-Filter Summary Strip (Only visible when secondary filters are active!)
-                if (activeDrawerFilterCount > 0) {
+                if (activeDrawerFilterCount > 0 || state.activeSnoozeRules.isNotEmpty()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -468,6 +621,13 @@ fun TimelineScreen(
                                 selected = true,
                                 onClick = { onSelectEra(null) },
                                 label = { Text("${era.shortChipLabel} ✕", style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                        state.selectedEarth?.let { earth ->
+                            InputChip(
+                                selected = true,
+                                onClick = { onSelectEarth(null) },
+                                label = { Text("${earth.canonicalName} ✕", style = MaterialTheme.typography.labelSmall) }
                             )
                         }
                         if (state.filterMode in SPECIAL_DRAWER_FILTERS) {
@@ -490,6 +650,18 @@ fun TimelineScreen(
                                 selected = true,
                                 onClick = { onToggleExpandedLegacyLayer(true) },
                                 label = { Text("Core MCU Only ✕", style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                        if (state.activeSnoozeRules.isNotEmpty()) {
+                            InputChip(
+                                selected = state.filterMode == QuickFilterMode.SNOOZED,
+                                onClick = { showFiltersSheet = true },
+                                label = {
+                                    Text(
+                                        text = "⏸ ${state.activeSnoozeRules.size} Snoozed (${state.snoozedTmdbIds.size})",
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
                             )
                         }
                     }
@@ -557,20 +729,32 @@ fun TimelineScreen(
                     isEarthMode -> ByEarthGroupedList(
                         listState = earthListState,
                         spotlightUpNext = spotlightUpNext,
+                        onDeckEntries = visibleOnDeckEntries,
+                        expandOnDeck = expandOnDeckShelf,
+                        onToggleOnDeckExpand = { expandOnDeckShelf = !expandOnDeckShelf },
+                        onMoveOnDeckItem = onMoveOnDeckItem,
+                        onUnpinOnDeckItem = onToggleOnDeckPin,
                         currentlyWatching = activeShelfSeries,
                         expandCurrentlyWatching = expandCurrentlyWatchingShelf,
                         onToggleCurrentlyWatching = { expandCurrentlyWatchingShelf = !expandCurrentlyWatchingShelf },
                         groupedEntries = state.groupedByEarth,
                         expandedEarths = expandedEarths,
-                        swipeEnabled = state.swipeActionsEnabled,
+                        swipeEnabled = state.swipeActionsEnabled && !isMultiSelectMode,
+                        isMultiSelectMode = isMultiSelectMode,
+                        selectedBatchIds = selectedBatchIds,
+                        snoozedTmdbIds = state.snoozedTmdbIds,
+                        wholeSeriesProgressBySeriesId = state.wholeSeriesProgressBySeriesId,
+                        episodeMatchesByBlockId = state.episodeMatchesByBlockId,
                         onJumpToUpNextInList = ::jumpToUpNext,
+                        onRequestSnoozeUpNext = { showUpNextSnoozeDialog = true },
                         onRequestBatchCatchUp = { title, ids ->
                             pendingBatchCatchUp = PendingBatchCatchUp(title, ids)
                         },
                         onToggleEarthExpanded = { earth ->
                             expandedEarths[earth] = !(expandedEarths[earth] ?: false)
                         },
-                        onCardClick = onOpenWatchLog,
+                        onCardClick = ::handleCardActivate,
+                        onCardLongClick = ::handleCardLongPressSelect,
                         onToggleWatched = onToggleWatched,
                         onIncrementEpisode = onIncrementEpisode,
                         onConfirmAutoPlacement = onConfirmAutoPlacement
@@ -579,13 +763,24 @@ fun TimelineScreen(
                     isSectionedMode -> ByOrganizationSectionedList(
                         listState = orgListState,
                         spotlightUpNext = spotlightUpNext,
+                        onDeckEntries = visibleOnDeckEntries,
+                        expandOnDeck = expandOnDeckShelf,
+                        onToggleOnDeckExpand = { expandOnDeckShelf = !expandOnDeckShelf },
+                        onMoveOnDeckItem = onMoveOnDeckItem,
+                        onUnpinOnDeckItem = onToggleOnDeckPin,
                         currentlyWatching = activeShelfSeries,
                         expandCurrentlyWatching = expandCurrentlyWatchingShelf,
                         onToggleCurrentlyWatching = { expandCurrentlyWatchingShelf = !expandCurrentlyWatchingShelf },
                         groupedByOrganization = state.groupedByOrganization,
                         expandedOrgs = expandedOrgs,
-                        swipeEnabled = state.swipeActionsEnabled,
+                        swipeEnabled = state.swipeActionsEnabled && !isMultiSelectMode,
+                        isMultiSelectMode = isMultiSelectMode,
+                        selectedBatchIds = selectedBatchIds,
+                        snoozedTmdbIds = state.snoozedTmdbIds,
+                        wholeSeriesProgressBySeriesId = state.wholeSeriesProgressBySeriesId,
+                        episodeMatchesByBlockId = state.episodeMatchesByBlockId,
                         onJumpToUpNextInList = ::jumpToUpNext,
+                        onRequestSnoozeUpNext = { showUpNextSnoozeDialog = true },
                         onToggleOrgExpanded = { org ->
                             expandedOrgs[org] = !(expandedOrgs[org] ?: false)
                             persistCurrentOpenOrgs()
@@ -593,7 +788,8 @@ fun TimelineScreen(
                         onRequestBatchCatchUp = { title, ids ->
                             pendingBatchCatchUp = PendingBatchCatchUp(title, ids)
                         },
-                        onCardClick = onOpenWatchLog,
+                        onCardClick = ::handleCardActivate,
+                        onCardLongClick = ::handleCardLongPressSelect,
                         onToggleWatched = onToggleWatched,
                         onIncrementEpisode = onIncrementEpisode,
                         onConfirmAutoPlacement = onConfirmAutoPlacement
@@ -602,15 +798,27 @@ fun TimelineScreen(
                     else -> ReorderableTimelineLazyList(
                         listState = flatListState,
                         spotlightUpNext = spotlightUpNext,
+                        onDeckEntries = visibleOnDeckEntries,
+                        expandOnDeck = expandOnDeckShelf,
+                        onToggleOnDeckExpand = { expandOnDeckShelf = !expandOnDeckShelf },
+                        onMoveOnDeckItem = onMoveOnDeckItem,
+                        onUnpinOnDeckItem = onToggleOnDeckPin,
                         currentlyWatching = activeShelfSeries,
                         expandCurrentlyWatching = expandCurrentlyWatchingShelf,
                         onToggleCurrentlyWatching = { expandCurrentlyWatchingShelf = !expandCurrentlyWatchingShelf },
                         entries = state.orderedEntries,
-                        isDragEnabled = state.isDragReorderSupported,
-                        swipeEnabled = state.swipeActionsEnabled && !state.isDragReorderSupported,
+                        isDragEnabled = state.isDragReorderSupported && !isMultiSelectMode,
+                        swipeEnabled = state.swipeActionsEnabled && !state.isDragReorderSupported && !isMultiSelectMode,
+                        isMultiSelectMode = isMultiSelectMode,
+                        selectedBatchIds = selectedBatchIds,
+                        snoozedTmdbIds = state.snoozedTmdbIds,
+                        wholeSeriesProgressBySeriesId = state.wholeSeriesProgressBySeriesId,
+                        episodeMatchesByBlockId = state.episodeMatchesByBlockId,
                         onJumpToUpNextInList = ::jumpToUpNext,
+                        onRequestSnoozeUpNext = { showUpNextSnoozeDialog = true },
                         onCommitReorder = onCommitReorder,
-                        onCardClick = onOpenWatchLog,
+                        onCardClick = ::handleCardActivate,
+                        onCardLongClick = ::handleCardLongPressSelect,
                         onToggleWatched = onToggleWatched,
                         onIncrementEpisode = onIncrementEpisode,
                         onConfirmAutoPlacement = onConfirmAutoPlacement
@@ -619,43 +827,133 @@ fun TimelineScreen(
             }
         }
 
-        // Show floating "Up Next" jump FAB only after scrolling down past the top spotlight card
-        val activeScrollIndex = when {
-            isEarthMode -> earthListState.firstVisibleItemIndex
-            isSectionedMode -> orgListState.firstVisibleItemIndex
-            else -> flatListState.firstVisibleItemIndex
-        }
-        val showFloatingJumpFab = state.upNextEntry != null && (spotlightUpNext == null || activeScrollIndex >= 2)
-        if (showFloatingJumpFab) {
-            state.upNextEntry?.let { upNext ->
-                ExtendedFloatingActionButton(
-                    onClick = { jumpToUpNext() },
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Default.ArrowDownward,
-                            contentDescription = "Jump to Up Next"
-                        )
-                    },
-                    text = {
-                        Text(
-                            text = "Up Next: ${upNext.catalog.title}",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
+        // Wave 11 #5: Floating Multi-Select Batch Action Bar
+        if (isMultiSelectMode) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                tonalElevation = 8.dp,
+                shadowElevation = 8.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 12.dp)
+                    .border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(18.dp))
+            ) {
+                Row(
                     modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 16.dp, bottom = 14.dp)
-                )
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = {
+                                isMultiSelectMode = false
+                                selectedBatchIds = emptySet()
+                            },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Cancel Multi-Select", modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "${selectedBatchIds.size} selected",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        TextButton(
+                            onClick = {
+                                val allVisible = state.orderedEntries.map { it.catalog.tmdbId }.toSet()
+                                selectedBatchIds = if (selectedBatchIds.containsAll(allVisible)) {
+                                    emptySet()
+                                } else {
+                                    selectedBatchIds + allVisible
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        ) {
+                            Text("All (${state.orderedEntries.size})", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilledTonalButton(
+                            onClick = {
+                                val ids = selectedBatchIds.toList()
+                                onApplyMultiSelectBatch(
+                                    ids,
+                                    "Marked watched",
+                                    true,
+                                    null,
+                                    emptyList(),
+                                    emptyList(),
+                                    null,
+                                    null
+                                )
+                                isMultiSelectMode = false
+                                selectedBatchIds = emptySet()
+                            },
+                            enabled = selectedBatchIds.isNotEmpty(),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Watched", style = MaterialTheme.typography.labelMedium)
+                        }
+                        Button(
+                            onClick = { showMultiSelectBatchSheet = true },
+                            enabled = selectedBatchIds.isNotEmpty(),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                        ) {
+                            Text("Actions…", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+        } else {
+            // Show floating "Up Next" jump FAB only after scrolling down past the top spotlight card
+            val activeScrollIndex = when {
+                isEarthMode -> earthListState.firstVisibleItemIndex
+                isSectionedMode -> orgListState.firstVisibleItemIndex
+                else -> flatListState.firstVisibleItemIndex
+            }
+            val showFloatingJumpFab = state.upNextEntry != null && (spotlightUpNext == null || activeScrollIndex >= 2)
+            if (showFloatingJumpFab) {
+                state.upNextEntry?.let { upNext ->
+                    ExtendedFloatingActionButton(
+                        onClick = { jumpToUpNext() },
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Default.ArrowDownward,
+                                contentDescription = "Jump to Up Next"
+                            )
+                        },
+                        text = {
+                            Text(
+                                text = "Up Next: ${upNext.catalog.title}",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 16.dp, bottom = 14.dp)
+                    )
+                }
             }
         }
     }
 
-    // Categorized "Filters & View" Sheet replacing the 3-row wall of scattered chips
+    // Categorized "Filters & View" Sheet with Quick Views, Earth Filter, and Active Snoozes
     if (showFiltersSheet) {
         TimelineFiltersBottomSheet(
             state = state,
@@ -665,6 +963,12 @@ fun TimelineScreen(
             onSelectFilterMode = onSelectFilterMode,
             onSelectOrganization = onSelectOrganization,
             onSelectEra = onSelectEra,
+            onSelectEarth = onSelectEarth,
+            onApplyQuickViewPreset = onApplyQuickViewPreset,
+            onSaveQuickViewPreset = onSaveQuickViewPreset,
+            onDeleteQuickViewPreset = onDeleteQuickViewPreset,
+            onRemoveSnoozeRule = onRemoveSnoozeRule,
+            onClearAllSnoozeRules = onClearAllSnoozeRules,
             onToggleKidSafeFamilyMode = onToggleKidSafeFamilyMode,
             onToggleExpandedLegacyLayer = onToggleExpandedLegacyLayer,
             onOpenCustomEntryCreator = {
@@ -674,10 +978,94 @@ fun TimelineScreen(
             onResetAllFilters = {
                 onSelectOrganization(null)
                 onSelectEra(null)
+                onSelectEarth(null)
                 onSelectFilterMode(QuickFilterMode.ALL)
                 onSelectOwnedFormatSubFilter(OwnedFormatSubFilter.ALL_OWNED)
                 if (state.kidSafeFamilyMode) onToggleKidSafeFamilyMode(false)
                 if (!state.includeExpandedLegacyLayer) onToggleExpandedLegacyLayer(true)
+            }
+        )
+    }
+
+    if (showMultiSelectBatchSheet && selectedBatchIds.isNotEmpty()) {
+        MultiSelectBatchActionSheet(
+            selectedIds = selectedBatchIds.toList(),
+            customWatchlists = customWatchlists,
+            onDismiss = { showMultiSelectBatchSheet = false },
+            onPinToOnDeck = { ids ->
+                onPinBatchToOnDeck(ids)
+                showMultiSelectBatchSheet = false
+                isMultiSelectMode = false
+                selectedBatchIds = emptySet()
+            },
+            onApplyBatch = { summary, watched, dateOverride, tags, formats, wlId, newWlName ->
+                onApplyMultiSelectBatch(
+                    selectedBatchIds.toList(),
+                    summary,
+                    watched,
+                    dateOverride,
+                    tags,
+                    formats,
+                    wlId,
+                    newWlName
+                )
+                showMultiSelectBatchSheet = false
+                isMultiSelectMode = false
+                selectedBatchIds = emptySet()
+            }
+        )
+    }
+
+    if (showUpNextSnoozeDialog && state.upNextEntry != null) {
+        val upEntry = state.upNextEntry
+        val entryOrg = MarvelOrganization.fromCatalog(upEntry.catalog)
+        val seriesRule = SmartQueueAndSearchEngine.buildSeriesSnoozeRule(upEntry.catalog, 30)
+        AlertDialog(
+            onDismissRequest = { showUpNextSnoozeDialog = false },
+            title = { Text("Snooze \"${upEntry.catalog.title}\"?", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Temporarily defer this block, whole series, or studio branch. Your Up Next card, Home Widgets, and Pixel Watch 4 advance immediately without marking anything watched.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FilledTonalButton(
+                        onClick = {
+                            onAddSnoozeRule(SmartQueueAndSearchEngine.buildEntrySnoozeRule(upEntry.catalog, 30))
+                            showUpNextSnoozeDialog = false
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Snooze This Block (30 Days)")
+                    }
+                    if (seriesRule != null) {
+                        FilledTonalButton(
+                            onClick = {
+                                onAddSnoozeRule(seriesRule)
+                                showUpNextSnoozeDialog = false
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Snooze ${seriesRule.displayLabel}")
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onAddSnoozeRule(SmartQueueAndSearchEngine.buildOrganizationSnoozeRule(entryOrg, 30))
+                            showUpNextSnoozeDialog = false
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Defer ${entryOrg.shortBadge} Branch (30 Days)")
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showUpNextSnoozeDialog = false }) {
+                    Text("Cancel")
+                }
             }
         )
     }
@@ -737,12 +1125,20 @@ private fun TimelineFiltersBottomSheet(
     onSelectFilterMode: (QuickFilterMode) -> Unit,
     onSelectOrganization: (MarvelOrganization?) -> Unit,
     onSelectEra: (McuHistoricalEra?) -> Unit,
+    onSelectEarth: (EarthId?) -> Unit = {},
+    onApplyQuickViewPreset: (TimelineQuickViewPreset) -> Unit = {},
+    onSaveQuickViewPreset: (String) -> Unit = {},
+    onDeleteQuickViewPreset: (String) -> Unit = {},
+    onRemoveSnoozeRule: (String) -> Unit = {},
+    onClearAllSnoozeRules: () -> Unit = {},
     onToggleKidSafeFamilyMode: (Boolean) -> Unit,
     onToggleExpandedLegacyLayer: (Boolean) -> Unit,
     onOpenCustomEntryCreator: () -> Unit,
     onResetAllFilters: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var newPresetName by remember { mutableStateOf("") }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState
@@ -761,7 +1157,7 @@ private fun TimelineFiltersBottomSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Timeline Filters & Layout",
+                    text = "Timeline Filters & Quick Views",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -770,7 +1166,102 @@ private fun TimelineFiltersBottomSheet(
                 }
             }
 
+            // Wave 11 #2: Saved Filter & View Presets ("Quick Views")
+            Text(
+                text = "1-Tap Quick View Presets",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                state.quickViewPresets.forEach { preset ->
+                    val isSelected = state.activeQuickViewPresetId == preset.id
+                    if (preset.isBuiltIn) {
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { onApplyQuickViewPreset(preset) },
+                            label = { Text(preset.name, style = MaterialTheme.typography.labelSmall) }
+                        )
+                    } else {
+                        InputChip(
+                            selected = isSelected,
+                            onClick = { onApplyQuickViewPreset(preset) },
+                            label = { Text(preset.name, style = MaterialTheme.typography.labelSmall) },
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Delete preset ${preset.name}",
+                                    modifier = Modifier
+                                        .size(15.dp)
+                                        .clickable { onDeleteQuickViewPreset(preset.id) }
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = newPresetName,
+                    onValueChange = { newPresetName = it },
+                    placeholder = { Text("Save active view as preset...") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                FilledTonalButton(
+                    onClick = {
+                        onSaveQuickViewPreset(newPresetName)
+                        newPresetName = ""
+                    },
+                    enabled = newPresetName.isNotBlank()
+                ) {
+                    Text("Save")
+                }
+            }
+
+            // Wave 11 #3: Active Snoozed Queue Rules Management (shown whenever snoozes exist)
+            if (state.activeSnoozeRules.isNotEmpty()) {
+                HorizontalDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Active Queue Snoozes (${state.activeSnoozeRules.size})",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                    TextButton(onClick = onClearAllSnoozeRules) {
+                        Text("Resume All")
+                    }
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    state.activeSnoozeRules.forEach { rule ->
+                        InputChip(
+                            selected = true,
+                            onClick = { onRemoveSnoozeRule(rule.ruleKey) },
+                            label = {
+                                Text("⏸ ${rule.displayLabel} • Resume ✕", style = MaterialTheme.typography.labelSmall)
+                            }
+                        )
+                    }
+                }
+            }
+
             if (!isEarthMode) {
+                HorizontalDivider()
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -848,6 +1339,33 @@ private fun TimelineFiltersBottomSheet(
             HorizontalDivider()
 
             Text(
+                text = "Reality / Multiverse Earth",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilterChip(
+                    selected = state.selectedEarth == null,
+                    onClick = { onSelectEarth(null) },
+                    label = { Text("All Realities") }
+                )
+                EarthId.entries.forEach { earth ->
+                    val isSelected = state.selectedEarth == earth
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = { onSelectEarth(if (isSelected) null else earth) },
+                        label = { Text(earth.canonicalName, style = MaterialTheme.typography.labelSmall) }
+                    )
+                }
+            }
+
+            HorizontalDivider()
+
+            Text(
                 text = "Historical In-Universe Era",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
@@ -886,10 +1404,12 @@ private fun TimelineFiltersBottomSheet(
             ) {
                 SPECIAL_DRAWER_FILTERS.forEach { filter ->
                     val isSelected = state.filterMode == filter
-                    val text = if (filter == QuickFilterMode.AUTO_PLACED && state.unconfirmedAutoPlacedCount > 0) {
-                        "${filter.label} (${state.unconfirmedAutoPlacedCount})"
-                    } else {
-                        filter.label
+                    val text = when {
+                        filter == QuickFilterMode.AUTO_PLACED && state.unconfirmedAutoPlacedCount > 0 ->
+                            "${filter.label} (${state.unconfirmedAutoPlacedCount})"
+                        filter == QuickFilterMode.SNOOZED && state.snoozedTmdbIds.isNotEmpty() ->
+                            "${filter.label} (${state.snoozedTmdbIds.size})"
+                        else -> filter.label
                     }
                     FilterChip(
                         selected = isSelected,
@@ -969,6 +1489,200 @@ private fun TimelineFiltersBottomSheet(
 }
 
 /**
+ * Wave 11 #5: Multi-Select Batch Action Modal Sheet — batch-apply watched status & dates,
+ * watchedWithTags, physical/digital ownedFormats, custom watchlists, or On Deck priority pins.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun MultiSelectBatchActionSheet(
+    selectedIds: List<String>,
+    customWatchlists: List<CustomWatchlistEntity>,
+    onDismiss: () -> Unit,
+    onPinToOnDeck: (List<String>) -> Unit,
+    onApplyBatch: (
+        summaryLabel: String,
+        markWatched: Boolean?,
+        watchedDateOverride: String?,
+        addWatchedWithTags: List<String>,
+        addOwnedFormats: List<String>,
+        targetWatchlistId: String?,
+        newWatchlistName: String?
+    ) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var watchStatusChoice by remember { mutableIntStateOf(0) } // 0 = No Change, 1 = Watched, 2 = Unwatched
+    var watchedDateDraft by remember { mutableStateOf(LocalDate.now().toString()) }
+    var useCustomDate by remember { mutableStateOf(false) }
+    var chosenTags by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var chosenFormats by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var chosenWatchlistId by remember { mutableStateOf<String?>(null) }
+    var newWatchlistDraft by remember { mutableStateOf("") }
+
+    val tagOptions = listOf("Opening Night", "IMAX", "Disney+", "Solo", "With Friends", "Family", "Rewatch")
+    val formatOptions = listOf("4K UHD", "Steelbook", "Blu-ray", "DVD", "Digital", "Disney+")
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Batch Actions (${selectedIds.size} Selected)",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                val labels = listOf("Keep Status", "Mark Watched", "Unwatched")
+                labels.forEachIndexed { idx, label ->
+                    SegmentedButton(
+                        shape = SegmentedButtonDefaults.itemShape(index = idx, count = labels.size),
+                        selected = watchStatusChoice == idx,
+                        onClick = { watchStatusChoice = idx },
+                        icon = {},
+                        label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                    )
+                }
+            }
+
+            if (watchStatusChoice == 1) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Checkbox(checked = useCustomDate, onCheckedChange = { useCustomDate = it })
+                    OutlinedTextField(
+                        value = watchedDateDraft,
+                        onValueChange = {
+                            watchedDateDraft = it
+                            useCustomDate = true
+                        },
+                        label = { Text("Watched Date (YYYY-MM-DD)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            HorizontalDivider()
+            Text("Add Physical / Digital Ownership Tags", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                formatOptions.forEach { fmt ->
+                    val sel = fmt in chosenFormats
+                    FilterChip(
+                        selected = sel,
+                        onClick = { chosenFormats = if (sel) chosenFormats - fmt else chosenFormats + fmt },
+                        label = { Text(fmt, style = MaterialTheme.typography.labelSmall) }
+                    )
+                }
+            }
+
+            HorizontalDivider()
+            Text("Add Co-Watcher / Venue Tags", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                tagOptions.forEach { tag ->
+                    val sel = tag in chosenTags
+                    FilterChip(
+                        selected = sel,
+                        onClick = { chosenTags = if (sel) chosenTags - tag else chosenTags + tag },
+                        label = { Text(tag, style = MaterialTheme.typography.labelSmall) }
+                    )
+                }
+            }
+
+            HorizontalDivider()
+            Text("Add to Custom Watchlist", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            if (customWatchlists.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    customWatchlists.forEach { wl ->
+                        val sel = chosenWatchlistId == wl.listId
+                        FilterChip(
+                            selected = sel,
+                            onClick = { chosenWatchlistId = if (sel) null else wl.listId },
+                            label = { Text(wl.name, style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = newWatchlistDraft,
+                onValueChange = {
+                    newWatchlistDraft = it
+                    if (it.isNotBlank()) chosenWatchlistId = null
+                },
+                placeholder = { Text("Or create new watchlist name...") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { onPinToOnDeck(selectedIds.take(5)) },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.PushPin, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Pin On Deck")
+                }
+                Button(
+                    onClick = {
+                        val markWatched = when (watchStatusChoice) {
+                            1 -> true
+                            2 -> false
+                            else -> null
+                        }
+                        val dateOverride = if (watchStatusChoice == 1 && useCustomDate) watchedDateDraft else null
+                        val summaryParts = buildList {
+                            if (markWatched == true) add("Marked watched")
+                            if (markWatched == false) add("Marked unwatched")
+                            if (chosenFormats.isNotEmpty()) add("Tagged ${chosenFormats.joinToString("/")}")
+                            if (chosenTags.isNotEmpty()) add("Added ${chosenTags.size} tag(s)")
+                            if (chosenWatchlistId != null || newWatchlistDraft.isNotBlank()) add("Saved to watchlist")
+                        }
+                        val summary = summaryParts.joinToString(" • ").ifBlank { "Applied batch update" }
+                        onApplyBatch(
+                            summary,
+                            markWatched,
+                            dateOverride,
+                            chosenTags.toList(),
+                            chosenFormats.toList(),
+                            chosenWatchlistId,
+                            newWatchlistDraft.takeIf { it.isNotBlank() }
+                        )
+                    },
+                    enabled = watchStatusChoice != 0 || chosenTags.isNotEmpty() || chosenFormats.isNotEmpty() ||
+                        chosenWatchlistId != null || newWatchlistDraft.isNotBlank(),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Apply Batch")
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+    }
+}
+
+/**
  * Hero Spotlight Card pinned at the top of the Timeline so your exact next watch step is
  * front-and-center the moment you open the app.
  */
@@ -977,7 +1691,8 @@ private fun UpNextSpotlightCard(
     entry: TimelineEntryRelation,
     onOpenDetails: () -> Unit,
     onQuickAdvance: () -> Unit,
-    onJumpInTimeline: () -> Unit
+    onJumpInTimeline: () -> Unit,
+    onRequestSnooze: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val nextEpMeta = entry.nextUnwatchedEpisodeMeta
@@ -1013,12 +1728,23 @@ private fun UpNextSpotlightCard(
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.primary
                 )
-                Text(
-                    text = "Locate in list ↓",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.clickable(onClick = onJumpInTimeline)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Snooze ⏸",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.clickable(onClick = onRequestSnooze)
+                    )
+                    Text(
+                        text = "Locate ↓",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.clickable(onClick = onJumpInTimeline)
+                    )
+                }
             }
 
             Row(
@@ -1101,6 +1827,174 @@ private fun UpNextSpotlightCard(
                     Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(streamer.label)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Wave 11 #4: Pinned "On Deck" Priority Mini-Queue (up to 5 titles alongside your main Up Next pointer).
+ * Only rendered when the user has pinned at least 1 title On Deck — zero visual clutter when empty.
+ */
+@Composable
+private fun OnDeckPriorityShelfCard(
+    entries: List<TimelineEntryRelation>,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit,
+    onOpenEntry: (TimelineEntryRelation) -> Unit,
+    onQuickAdvance: (TimelineEntryRelation) -> Unit,
+    onMoveItem: (String, Int) -> Unit,
+    onUnpinItem: (String) -> Unit
+) {
+    if (entries.isEmpty()) return
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f),
+                RoundedCornerShape(16.dp)
+            )
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggleExpand),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.PushPin,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "On Deck Priority Queue (${entries.size}/5)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = if (expanded) "Collapse On Deck" else "Expand On Deck"
+                )
+            }
+
+            if (expanded) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    entries.forEachIndexed { idx, item ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier
+                                .width(268.dp)
+                                .clickable { onOpenEntry(item) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                MultiversePosterThumbnail(
+                                    catalog = item.catalog,
+                                    modifier = Modifier
+                                        .width(42.dp)
+                                        .height(62.dp)
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text(
+                                        text = "#${idx + 1} • ${item.catalog.title}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${item.catalog.earthId.canonicalName} • ${item.remainingRuntimeMinutes}m left",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        if (idx > 0) {
+                                            Text(
+                                                text = "← Earlier",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.secondary,
+                                                modifier = Modifier.clickable {
+                                                    onMoveItem(item.catalog.tmdbId, -1)
+                                                }
+                                            )
+                                        }
+                                        if (idx < entries.lastIndex) {
+                                            Text(
+                                                text = "Later →",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.secondary,
+                                                modifier = Modifier.clickable {
+                                                    onMoveItem(item.catalog.tmdbId, 1)
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    IconButton(
+                                        onClick = { onQuickAdvance(item) },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (item.isTvMultiEpisode && !item.isWatched) {
+                                                Icons.Default.AddCircleOutline
+                                            } else if (item.isWatched) {
+                                                Icons.Default.CheckCircle
+                                            } else {
+                                                Icons.Default.RadioButtonUnchecked
+                                            },
+                                            contentDescription = "Advance On Deck item",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onUnpinItem(item.catalog.tmdbId) },
+                                        modifier = Modifier.size(26.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Close,
+                                            contentDescription = "Unpin from On Deck",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1272,23 +2166,35 @@ private fun CurrentlyWatchingShelfCard(
 private fun ByOrganizationSectionedList(
     listState: LazyListState,
     spotlightUpNext: TimelineEntryRelation?,
+    onDeckEntries: List<TimelineEntryRelation>,
+    expandOnDeck: Boolean,
+    onToggleOnDeckExpand: () -> Unit,
+    onMoveOnDeckItem: (String, Int) -> Unit,
+    onUnpinOnDeckItem: (String) -> Unit,
     currentlyWatching: List<TimelineEntryRelation>,
     expandCurrentlyWatching: Boolean,
     onToggleCurrentlyWatching: () -> Unit,
     groupedByOrganization: Map<MarvelOrganization, List<TimelineEntryRelation>>,
     expandedOrgs: Map<MarvelOrganization, Boolean>,
     swipeEnabled: Boolean,
+    isMultiSelectMode: Boolean,
+    selectedBatchIds: Set<String>,
+    snoozedTmdbIds: Set<String>,
+    wholeSeriesProgressBySeriesId: Map<Int, WholeSeriesProgressSummary>,
+    episodeMatchesByBlockId: Map<String, EpisodeKeywordMatch>,
     onJumpToUpNextInList: () -> Unit,
+    onRequestSnoozeUpNext: () -> Unit,
     onToggleOrgExpanded: (MarvelOrganization) -> Unit,
     onRequestBatchCatchUp: (String, List<String>) -> Unit,
-    onCardClick: (TimelineEntryRelation) -> Unit,
+    onCardClick: (TimelineEntryRelation, Int?) -> Unit,
+    onCardLongClick: (TimelineEntryRelation) -> Unit,
     onToggleWatched: (String, Boolean) -> Unit,
     onIncrementEpisode: (String) -> Unit,
     onConfirmAutoPlacement: (String) -> Unit
 ) {
     LazyColumn(
         state = listState,
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 82.dp),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 86.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxSize()
     ) {
@@ -1296,7 +2202,7 @@ private fun ByOrganizationSectionedList(
             item(key = "up_next_org_spotlight") {
                 UpNextSpotlightCard(
                     entry = spotlightUpNext,
-                    onOpenDetails = { onCardClick(spotlightUpNext) },
+                    onOpenDetails = { onCardClick(spotlightUpNext, null) },
                     onQuickAdvance = {
                         if (spotlightUpNext.isTvMultiEpisode && (spotlightUpNext.effectiveWatchedEpisodes + 1) < spotlightUpNext.totalEpisodes) {
                             onIncrementEpisode(spotlightUpNext.catalog.tmdbId)
@@ -1304,7 +2210,28 @@ private fun ByOrganizationSectionedList(
                             onToggleWatched(spotlightUpNext.catalog.tmdbId, true)
                         }
                     },
-                    onJumpInTimeline = onJumpToUpNextInList
+                    onJumpInTimeline = onJumpToUpNextInList,
+                    onRequestSnooze = onRequestSnoozeUpNext
+                )
+            }
+        }
+
+        if (onDeckEntries.isNotEmpty()) {
+            item(key = "on_deck_org_shelf") {
+                OnDeckPriorityShelfCard(
+                    entries = onDeckEntries,
+                    expanded = expandOnDeck,
+                    onToggleExpand = onToggleOnDeckExpand,
+                    onOpenEntry = { onCardClick(it, null) },
+                    onQuickAdvance = { item ->
+                        if (item.isTvMultiEpisode && !item.isWatched) {
+                            onIncrementEpisode(item.catalog.tmdbId)
+                        } else {
+                            onToggleWatched(item.catalog.tmdbId, !item.isWatched)
+                        }
+                    },
+                    onMoveItem = onMoveOnDeckItem,
+                    onUnpinItem = onUnpinOnDeckItem
                 )
             }
         }
@@ -1315,7 +2242,7 @@ private fun ByOrganizationSectionedList(
                     entries = currentlyWatching,
                     expanded = expandCurrentlyWatching,
                     onToggleExpand = onToggleCurrentlyWatching,
-                    onOpenEntry = onCardClick,
+                    onOpenEntry = { onCardClick(it, null) },
                     onIncrementEpisode = onIncrementEpisode
                 )
             }
@@ -1348,6 +2275,9 @@ private fun ByOrganizationSectionedList(
                     items = orgItems,
                     key = { _, entry -> "org_item_${entry.catalog.tmdbId}" }
                 ) { idx, entry ->
+                    val matchedEp = episodeMatchesByBlockId[entry.catalog.tmdbId]
+                    val seriesSummary = SmartQueueAndSearchEngine.extractSeriesTmdbId(entry.catalog)
+                        ?.let { wholeSeriesProgressBySeriesId[it] }
                     SwipeableTimelineEntryWrapper(
                         enabled = swipeEnabled,
                         entry = entry,
@@ -1358,7 +2288,7 @@ private fun ByOrganizationSectionedList(
                                 onToggleWatched(entry.catalog.tmdbId, !entry.isWatched)
                             }
                         },
-                        onSwipeOpenSheet = { onCardClick(entry) }
+                        onSwipeOpenSheet = { onCardClick(entry, matchedEp?.episodeNumber) }
                     ) {
                         TimelineEntryCard(
                             positionNumber = idx + 1,
@@ -1366,7 +2296,13 @@ private fun ByOrganizationSectionedList(
                             showOrganizationBadge = false,
                             isDragEnabled = false,
                             isHighlightedDropTarget = false,
-                            onCardClick = { onCardClick(entry) },
+                            isMultiSelectMode = isMultiSelectMode,
+                            isSelectedForBatch = entry.catalog.tmdbId in selectedBatchIds,
+                            isSnoozed = entry.catalog.tmdbId in snoozedTmdbIds,
+                            wholeSeriesSummary = seriesSummary,
+                            matchedEpisode = matchedEp,
+                            onCardClick = { onCardClick(entry, matchedEp?.episodeNumber) },
+                            onCardLongClick = { onCardLongClick(entry) },
                             onToggleWatched = { onToggleWatched(entry.catalog.tmdbId, !entry.isWatched) },
                             onIncrementEpisode = { onIncrementEpisode(entry.catalog.tmdbId) },
                             onConfirmAutoPlacement = { onConfirmAutoPlacement(entry.catalog.tmdbId) },
@@ -1509,15 +2445,27 @@ private fun CollapsibleSectionHeaderCard(
 private fun ReorderableTimelineLazyList(
     listState: LazyListState,
     spotlightUpNext: TimelineEntryRelation?,
+    onDeckEntries: List<TimelineEntryRelation>,
+    expandOnDeck: Boolean,
+    onToggleOnDeckExpand: () -> Unit,
+    onMoveOnDeckItem: (String, Int) -> Unit,
+    onUnpinOnDeckItem: (String) -> Unit,
     currentlyWatching: List<TimelineEntryRelation>,
     expandCurrentlyWatching: Boolean,
     onToggleCurrentlyWatching: () -> Unit,
     entries: List<TimelineEntryRelation>,
     isDragEnabled: Boolean,
     swipeEnabled: Boolean,
+    isMultiSelectMode: Boolean,
+    selectedBatchIds: Set<String>,
+    snoozedTmdbIds: Set<String>,
+    wholeSeriesProgressBySeriesId: Map<Int, WholeSeriesProgressSummary>,
+    episodeMatchesByBlockId: Map<String, EpisodeKeywordMatch>,
     onJumpToUpNextInList: () -> Unit,
+    onRequestSnoozeUpNext: () -> Unit,
     onCommitReorder: (fromIndex: Int, toIndex: Int) -> Unit,
-    onCardClick: (TimelineEntryRelation) -> Unit,
+    onCardClick: (TimelineEntryRelation, Int?) -> Unit,
+    onCardLongClick: (TimelineEntryRelation) -> Unit,
     onToggleWatched: (String, Boolean) -> Unit,
     onIncrementEpisode: (String) -> Unit,
     onConfirmAutoPlacement: (String) -> Unit
@@ -1525,11 +2473,13 @@ private fun ReorderableTimelineLazyList(
     var draggedIndex by remember { mutableIntStateOf(-1) }
     var targetIndex by remember { mutableIntStateOf(-1) }
     var draggedOffsetY by remember { mutableFloatStateOf(0f) }
-    val shelfOffset = (if (spotlightUpNext != null) 1 else 0) + (if (currentlyWatching.isNotEmpty()) 1 else 0)
+    val shelfOffset = (if (spotlightUpNext != null) 1 else 0) +
+        (if (onDeckEntries.isNotEmpty()) 1 else 0) +
+        (if (currentlyWatching.isNotEmpty()) 1 else 0)
 
     LazyColumn(
         state = listState,
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 82.dp),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 86.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxSize()
     ) {
@@ -1537,7 +2487,7 @@ private fun ReorderableTimelineLazyList(
             item(key = "up_next_flat_spotlight") {
                 UpNextSpotlightCard(
                     entry = spotlightUpNext,
-                    onOpenDetails = { onCardClick(spotlightUpNext) },
+                    onOpenDetails = { onCardClick(spotlightUpNext, null) },
                     onQuickAdvance = {
                         if (spotlightUpNext.isTvMultiEpisode && (spotlightUpNext.effectiveWatchedEpisodes + 1) < spotlightUpNext.totalEpisodes) {
                             onIncrementEpisode(spotlightUpNext.catalog.tmdbId)
@@ -1545,7 +2495,28 @@ private fun ReorderableTimelineLazyList(
                             onToggleWatched(spotlightUpNext.catalog.tmdbId, true)
                         }
                     },
-                    onJumpInTimeline = onJumpToUpNextInList
+                    onJumpInTimeline = onJumpToUpNextInList,
+                    onRequestSnooze = onRequestSnoozeUpNext
+                )
+            }
+        }
+
+        if (onDeckEntries.isNotEmpty()) {
+            item(key = "on_deck_flat_shelf") {
+                OnDeckPriorityShelfCard(
+                    entries = onDeckEntries,
+                    expanded = expandOnDeck,
+                    onToggleExpand = onToggleOnDeckExpand,
+                    onOpenEntry = { onCardClick(it, null) },
+                    onQuickAdvance = { item ->
+                        if (item.isTvMultiEpisode && !item.isWatched) {
+                            onIncrementEpisode(item.catalog.tmdbId)
+                        } else {
+                            onToggleWatched(item.catalog.tmdbId, !item.isWatched)
+                        }
+                    },
+                    onMoveItem = onMoveOnDeckItem,
+                    onUnpinItem = onUnpinOnDeckItem
                 )
             }
         }
@@ -1556,7 +2527,7 @@ private fun ReorderableTimelineLazyList(
                     entries = currentlyWatching,
                     expanded = expandCurrentlyWatching,
                     onToggleExpand = onToggleCurrentlyWatching,
-                    onOpenEntry = onCardClick,
+                    onOpenEntry = { onCardClick(it, null) },
                     onIncrementEpisode = onIncrementEpisode
                 )
             }
@@ -1571,6 +2542,9 @@ private fun ReorderableTimelineLazyList(
             val currentOrg = MarvelOrganization.fromCatalog(entry.catalog)
             val prevOrg = entries.getOrNull(index - 1)?.let { MarvelOrganization.fromCatalog(it.catalog) }
             val showOrgTransitionDivider = !isDragEnabled && currentOrg != prevOrg
+            val matchedEp = episodeMatchesByBlockId[entry.catalog.tmdbId]
+            val seriesSummary = SmartQueueAndSearchEngine.extractSeriesTmdbId(entry.catalog)
+                ?.let { wholeSeriesProgressBySeriesId[it] }
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (showOrgTransitionDivider) {
@@ -1614,7 +2588,7 @@ private fun ReorderableTimelineLazyList(
                                 onToggleWatched(entry.catalog.tmdbId, !entry.isWatched)
                             }
                         },
-                        onSwipeOpenSheet = { onCardClick(entry) }
+                        onSwipeOpenSheet = { onCardClick(entry, matchedEp?.episodeNumber) }
                     ) {
                         TimelineEntryCard(
                             positionNumber = index + 1,
@@ -1622,7 +2596,15 @@ private fun ReorderableTimelineLazyList(
                             showOrganizationBadge = true,
                             isDragEnabled = isDragEnabled,
                             isHighlightedDropTarget = isDropTarget,
-                            onCardClick = { onCardClick(entry) },
+                            isMultiSelectMode = isMultiSelectMode,
+                            isSelectedForBatch = entry.catalog.tmdbId in selectedBatchIds,
+                            isSnoozed = entry.catalog.tmdbId in snoozedTmdbIds,
+                            wholeSeriesSummary = seriesSummary,
+                            matchedEpisode = matchedEp,
+                            onCardClick = { onCardClick(entry, matchedEp?.episodeNumber) },
+                            onCardLongClick = if (!isDragEnabled) {
+                                { onCardLongClick(entry) }
+                            } else null,
                             onToggleWatched = { onToggleWatched(entry.catalog.tmdbId, !entry.isWatched) },
                             onIncrementEpisode = { onIncrementEpisode(entry.catalog.tmdbId) },
                             onConfirmAutoPlacement = { onConfirmAutoPlacement(entry.catalog.tmdbId) },
@@ -1691,23 +2673,35 @@ private fun ReorderableTimelineLazyList(
 private fun ByEarthGroupedList(
     listState: LazyListState,
     spotlightUpNext: TimelineEntryRelation?,
+    onDeckEntries: List<TimelineEntryRelation>,
+    expandOnDeck: Boolean,
+    onToggleOnDeckExpand: () -> Unit,
+    onMoveOnDeckItem: (String, Int) -> Unit,
+    onUnpinOnDeckItem: (String) -> Unit,
     currentlyWatching: List<TimelineEntryRelation>,
     expandCurrentlyWatching: Boolean,
     onToggleCurrentlyWatching: () -> Unit,
     groupedEntries: Map<EarthId, List<TimelineEntryRelation>>,
     expandedEarths: Map<EarthId, Boolean>,
     swipeEnabled: Boolean,
+    isMultiSelectMode: Boolean,
+    selectedBatchIds: Set<String>,
+    snoozedTmdbIds: Set<String>,
+    wholeSeriesProgressBySeriesId: Map<Int, WholeSeriesProgressSummary>,
+    episodeMatchesByBlockId: Map<String, EpisodeKeywordMatch>,
     onJumpToUpNextInList: () -> Unit,
+    onRequestSnoozeUpNext: () -> Unit,
     onToggleEarthExpanded: (EarthId) -> Unit,
     onRequestBatchCatchUp: (String, List<String>) -> Unit,
-    onCardClick: (TimelineEntryRelation) -> Unit,
+    onCardClick: (TimelineEntryRelation, Int?) -> Unit,
+    onCardLongClick: (TimelineEntryRelation) -> Unit,
     onToggleWatched: (String, Boolean) -> Unit,
     onIncrementEpisode: (String) -> Unit,
     onConfirmAutoPlacement: (String) -> Unit
 ) {
     LazyColumn(
         state = listState,
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 82.dp),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 86.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxSize()
     ) {
@@ -1715,7 +2709,7 @@ private fun ByEarthGroupedList(
             item(key = "up_next_earth_spotlight") {
                 UpNextSpotlightCard(
                     entry = spotlightUpNext,
-                    onOpenDetails = { onCardClick(spotlightUpNext) },
+                    onOpenDetails = { onCardClick(spotlightUpNext, null) },
                     onQuickAdvance = {
                         if (spotlightUpNext.isTvMultiEpisode && (spotlightUpNext.effectiveWatchedEpisodes + 1) < spotlightUpNext.totalEpisodes) {
                             onIncrementEpisode(spotlightUpNext.catalog.tmdbId)
@@ -1723,7 +2717,28 @@ private fun ByEarthGroupedList(
                             onToggleWatched(spotlightUpNext.catalog.tmdbId, true)
                         }
                     },
-                    onJumpInTimeline = onJumpToUpNextInList
+                    onJumpInTimeline = onJumpToUpNextInList,
+                    onRequestSnooze = onRequestSnoozeUpNext
+                )
+            }
+        }
+
+        if (onDeckEntries.isNotEmpty()) {
+            item(key = "on_deck_earth_shelf") {
+                OnDeckPriorityShelfCard(
+                    entries = onDeckEntries,
+                    expanded = expandOnDeck,
+                    onToggleExpand = onToggleOnDeckExpand,
+                    onOpenEntry = { onCardClick(it, null) },
+                    onQuickAdvance = { item ->
+                        if (item.isTvMultiEpisode && !item.isWatched) {
+                            onIncrementEpisode(item.catalog.tmdbId)
+                        } else {
+                            onToggleWatched(item.catalog.tmdbId, !item.isWatched)
+                        }
+                    },
+                    onMoveItem = onMoveOnDeckItem,
+                    onUnpinItem = onUnpinOnDeckItem
                 )
             }
         }
@@ -1734,7 +2749,7 @@ private fun ByEarthGroupedList(
                     entries = currentlyWatching,
                     expanded = expandCurrentlyWatching,
                     onToggleExpand = onToggleCurrentlyWatching,
-                    onOpenEntry = onCardClick,
+                    onOpenEntry = { onCardClick(it, null) },
                     onIncrementEpisode = onIncrementEpisode
                 )
             }
@@ -1765,6 +2780,9 @@ private fun ByEarthGroupedList(
                     items = earthItems,
                     key = { "earth_item_${it.catalog.tmdbId}" }
                 ) { entry ->
+                    val matchedEp = episodeMatchesByBlockId[entry.catalog.tmdbId]
+                    val seriesSummary = SmartQueueAndSearchEngine.extractSeriesTmdbId(entry.catalog)
+                        ?.let { wholeSeriesProgressBySeriesId[it] }
                     SwipeableTimelineEntryWrapper(
                         enabled = swipeEnabled,
                         entry = entry,
@@ -1775,7 +2793,7 @@ private fun ByEarthGroupedList(
                                 onToggleWatched(entry.catalog.tmdbId, !entry.isWatched)
                             }
                         },
-                        onSwipeOpenSheet = { onCardClick(entry) }
+                        onSwipeOpenSheet = { onCardClick(entry, matchedEp?.episodeNumber) }
                     ) {
                         TimelineEntryCard(
                             positionNumber = null,
@@ -1783,7 +2801,13 @@ private fun ByEarthGroupedList(
                             showOrganizationBadge = true,
                             isDragEnabled = false,
                             isHighlightedDropTarget = false,
-                            onCardClick = { onCardClick(entry) },
+                            isMultiSelectMode = isMultiSelectMode,
+                            isSelectedForBatch = entry.catalog.tmdbId in selectedBatchIds,
+                            isSnoozed = entry.catalog.tmdbId in snoozedTmdbIds,
+                            wholeSeriesSummary = seriesSummary,
+                            matchedEpisode = matchedEp,
+                            onCardClick = { onCardClick(entry, matchedEp?.episodeNumber) },
+                            onCardLongClick = { onCardLongClick(entry) },
                             onToggleWatched = { onToggleWatched(entry.catalog.tmdbId, !entry.isWatched) },
                             onIncrementEpisode = { onIncrementEpisode(entry.catalog.tmdbId) },
                             onConfirmAutoPlacement = { onConfirmAutoPlacement(entry.catalog.tmdbId) },
@@ -1899,12 +2923,13 @@ private fun SwipeableTimelineEntryWrapper(
 }
 
 /**
- * Clean, Scannable Timeline Card — replaces 8+ competing colored boxes with a calm 3-line hierarchy:
- * 1. Eyebrow: `#12 • Earth-616 • 2012` (+ Studio tag only when not inside a Studio section)
- * 2. Title: Bold `titleMedium`
- * 3. Subtitle: `Movie • 143m • PG-13 • 2 Stingers` (or `S1 • Eps 1–7 • 3/7 watched`) + inline `★ 4.5`
+ * Clean, Scannable Timeline Card — preserves calm 3-line hierarchy while surfacing:
+ * - Unified Whole-Series Progress Pill on multi-block split series (`Series 88/136 eps`)
+ * - Deep Episode Keyword Match highlight pill (`🎯 S1E17 • "Turn, Turn, Turn"`)
+ * - Multi-Select Batch Mode selection & long-press activation
+ * - Snoozed status indicator (`⏸ Snoozed`)
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun TimelineEntryCard(
     positionNumber: Int?,
@@ -1912,7 +2937,13 @@ private fun TimelineEntryCard(
     showOrganizationBadge: Boolean,
     isDragEnabled: Boolean,
     isHighlightedDropTarget: Boolean,
+    isMultiSelectMode: Boolean = false,
+    isSelectedForBatch: Boolean = false,
+    isSnoozed: Boolean = false,
+    wholeSeriesSummary: WholeSeriesProgressSummary? = null,
+    matchedEpisode: EpisodeKeywordMatch? = null,
     onCardClick: () -> Unit,
+    onCardLongClick: (() -> Unit)? = null,
     onToggleWatched: () -> Unit,
     onIncrementEpisode: () -> Unit,
     onConfirmAutoPlacement: () -> Unit,
@@ -1927,36 +2958,50 @@ private fun TimelineEntryCard(
         ContentAdvisoryCatalog.ratingFor(entry.catalog)
     }
 
-    val borderMod = if (isHighlightedDropTarget) {
-        Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp))
-    } else if (entry.showNewAutoPlacedBadge) {
-        Modifier.border(1.5.dp, MaterialTheme.colorScheme.tertiary, RoundedCornerShape(16.dp))
+    val borderMod = when {
+        isSelectedForBatch || isHighlightedDropTarget ->
+            Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp))
+        matchedEpisode != null ->
+            Modifier.border(1.5.dp, MaterialTheme.colorScheme.secondary, RoundedCornerShape(16.dp))
+        entry.showNewAutoPlacedBadge ->
+            Modifier.border(1.5.dp, MaterialTheme.colorScheme.tertiary, RoundedCornerShape(16.dp))
+        else -> Modifier
+    }
+
+    val clickMod = if (onCardLongClick != null) {
+        Modifier.combinedClickable(
+            onClick = onCardClick,
+            onLongClick = onCardLongClick
+        )
     } else {
-        Modifier
+        Modifier.clickable(onClick = onCardClick)
     }
 
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (entry.isWatched) {
-                MaterialTheme.colorScheme.surfaceContainerLow
-            } else {
-                MaterialTheme.colorScheme.surfaceContainer
+            containerColor = when {
+                isSelectedForBatch -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+                entry.isWatched -> MaterialTheme.colorScheme.surfaceContainerLow
+                else -> MaterialTheme.colorScheme.surfaceContainer
             }
         ),
         modifier = modifier
             .fillMaxWidth()
             .then(borderMod)
-            .clickable(onClick = onCardClick)
+            .then(clickMod)
             .semantics {
                 val ownedDesc = entry.watchState?.ownedFormats
                     ?.takeIf { it.isNotEmpty() }
                     ?.let { ", Owned on ${it.joinToString()}" }
                     .orEmpty()
+                val wholeDesc = wholeSeriesSummary?.takeIf { it.isMultiBlockSplit }
+                    ?.let { ", ${it.compactBadgeLabel}" }
+                    .orEmpty()
                 contentDescription = "${entry.catalog.title}, ${entry.catalog.earthId.canonicalName}, " +
                     "Year ${entry.catalog.inUniverseYearStart}, " +
                     (if (entry.isWatched) "Watched" else "Unwatched") +
-                    ", Rated $contentRating$ownedDesc"
+                    ", Rated $contentRating$wholeDesc$ownedDesc"
             }
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
@@ -2009,6 +3054,14 @@ private fun TimelineEntryCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (isMultiSelectMode) {
+                    Checkbox(
+                        checked = isSelectedForBatch,
+                        onCheckedChange = { onCardClick() }
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                }
+
                 MultiversePosterThumbnail(
                     catalog = entry.catalog,
                     modifier = Modifier
@@ -2042,6 +3095,14 @@ private fun TimelineEntryCard(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
+                        if (isSnoozed) {
+                            Text(
+                                text = "⏸ Snoozed",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.tertiary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                         if (entry.isUserPinned || entry.catalog.isCustomUserEntry) {
                             Icon(
                                 imageVector = Icons.Default.PushPin,
@@ -2066,7 +3127,7 @@ private fun TimelineEntryCard(
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    // Line 3: Concise format, runtime/episodes, rating & stingers (FlowRow adapts gracefully to 200% font scale!)
+                    // Line 3: Concise format, runtime/episodes, whole-series split progress, rating & stingers
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -2089,6 +3150,22 @@ private fun TimelineEntryCard(
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
+                            }
+
+                            // Wave 11 #7: Unified Whole-Series Progress Pill on multi-part split series
+                            if (wholeSeriesSummary != null && wholeSeriesSummary.isMultiBlockSplit) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Text(
+                                        text = wholeSeriesSummary.compactBadgeLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
                             }
                         } else {
                             val filmMeta = buildString {
@@ -2165,6 +3242,24 @@ private fun TimelineEntryCard(
                         }
                     }
 
+                    // Wave 11 #6: Deep Episode Keyword Match Highlight Pill (tapping card auto-scrolls to that episode!)
+                    if (matchedEpisode != null) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = "🎯 ${matchedEpisode.matchReasonLabel} • Tap to jump →",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+
                     if (entry.isTvMultiEpisode && entry.effectiveWatchedEpisodes in 1 until entry.totalEpisodes) {
                         LinearProgressIndicator(
                             progress = { entry.episodeProgressFraction },
@@ -2187,76 +3282,78 @@ private fun TimelineEntryCard(
                 }
 
                 // Right column: Watched toggle, +1 Episode button, & Drag-to-reposition handle
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    IconButton(onClick = onToggleWatched) {
-                        Icon(
-                            imageVector = if (entry.isWatched) {
-                                Icons.Default.CheckCircle
-                            } else {
-                                Icons.Default.RadioButtonUnchecked
-                            },
-                            contentDescription = if (entry.isWatched) "Watched" else "Mark Watched",
-                            tint = if (entry.isWatched) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        )
-                    }
-
-                    if (entry.isTvMultiEpisode && !entry.isWatched) {
-                        IconButton(
-                            onClick = onIncrementEpisode,
-                            modifier = Modifier.size(30.dp)
-                        ) {
+                if (!isMultiSelectMode) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        IconButton(onClick = onToggleWatched) {
                             Icon(
-                                imageVector = Icons.Default.AddCircleOutline,
-                                contentDescription = "+1 Episode",
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-
-                    if (isDragEnabled) {
-                        Box(
-                            modifier = dragHandleModifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .padding(4.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.DragHandle,
-                                contentDescription = "Long-press and drag to reposition",
-                                tint = Color.White.copy(alpha = 0.65f)
-                            )
-                        }
-                        Row {
-                            if (onStepMoveUp != null) {
-                                IconButton(
-                                    onClick = onStepMoveUp,
-                                    modifier = Modifier.size(22.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.KeyboardArrowUp,
-                                        contentDescription = "Pin One Slot Earlier",
-                                        modifier = Modifier.size(16.dp)
-                                    )
+                                imageVector = if (entry.isWatched) {
+                                    Icons.Default.CheckCircle
+                                } else {
+                                    Icons.Default.RadioButtonUnchecked
+                                },
+                                contentDescription = if (entry.isWatched) "Watched" else "Mark Watched",
+                                tint = if (entry.isWatched) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
                                 }
+                            )
+                        }
+
+                        if (entry.isTvMultiEpisode && !entry.isWatched) {
+                            IconButton(
+                                onClick = onIncrementEpisode,
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AddCircleOutline,
+                                    contentDescription = "+1 Episode",
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
-                            if (onStepMoveDown != null) {
-                                IconButton(
-                                    onClick = onStepMoveDown,
-                                    modifier = Modifier.size(22.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.KeyboardArrowDown,
-                                        contentDescription = "Pin One Slot Later",
-                                        modifier = Modifier.size(16.dp)
-                                    )
+                        }
+
+                        if (isDragEnabled) {
+                            Box(
+                                modifier = dragHandleModifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .padding(4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.DragHandle,
+                                    contentDescription = "Long-press and drag to reposition",
+                                    tint = Color.White.copy(alpha = 0.65f)
+                                )
+                            }
+                            Row {
+                                if (onStepMoveUp != null) {
+                                    IconButton(
+                                        onClick = onStepMoveUp,
+                                        modifier = Modifier.size(22.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.KeyboardArrowUp,
+                                            contentDescription = "Pin One Slot Earlier",
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                                if (onStepMoveDown != null) {
+                                    IconButton(
+                                        onClick = onStepMoveDown,
+                                        modifier = Modifier.size(22.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.KeyboardArrowDown,
+                                            contentDescription = "Pin One Slot Later",
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

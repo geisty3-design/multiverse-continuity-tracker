@@ -7,6 +7,8 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,6 +24,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -42,6 +46,7 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.MovieFilter
 import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.PauseCircleOutline
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAddCheck
 import androidx.compose.material.icons.filled.PushPin
@@ -101,6 +106,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.multiverse.continuity.core.model.ContentAdvisoryCatalog
+import com.multiverse.continuity.core.model.MarvelOrganization
 import com.multiverse.continuity.data.local.entity.EpisodeDetailEntity
 import com.multiverse.continuity.data.local.entity.MediaCatalogEntity
 import com.multiverse.continuity.data.local.entity.SavedWatcherThreadEntity
@@ -110,11 +116,14 @@ import com.multiverse.continuity.data.repository.EpisodePacingTag
 import com.multiverse.continuity.data.repository.MultiverseRepository
 import com.multiverse.continuity.data.repository.OfflineEpisodeCatalog
 import com.multiverse.continuity.domain.continuity.ContinuityGraphAnalyzer
+import com.multiverse.continuity.domain.continuity.SmartQueueAndSearchEngine
+import com.multiverse.continuity.domain.continuity.SnoozedQueueRule
 import com.multiverse.continuity.domain.lore.WatcherContinuityEngine
 import com.multiverse.continuity.ui.components.MultiversePosterThumbnail
 import com.multiverse.continuity.ui.components.StreamerDeepLinker
 import com.multiverse.continuity.ui.components.rememberWatcherSpeechNarrator
 import com.multiverse.continuity.wear.WearSyncBridge
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -158,12 +167,15 @@ private val OWNED_FORMAT_OPTIONS = listOf(
 
 private val episodeNotesJsonCodec = Json { ignoreUnknownKeys = true }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun WatchLogBottomSheet(
     entry: TimelineEntryRelation,
     activeEntries: List<TimelineEntryRelation> = emptyList(),
     watcherEngine: WatcherContinuityEngine? = null,
+    initialFocusEpisodeNumber: Int? = null,
+    isOnDeckPinned: Boolean = false,
+    isSnoozed: Boolean = false,
     onDismiss: () -> Unit,
     onSave: (UserWatchStateEntity) -> Unit,
     onResetPin: (String) -> Unit,
@@ -172,6 +184,9 @@ fun WatchLogBottomSheet(
     onJumpToPrepPlanner: ((String) -> Unit)? = null,
     onSaveWatcherThread: ((SavedWatcherThreadEntity) -> Unit)? = null,
     onDeleteCustomEntry: ((String, String) -> Unit)? = null,
+    onToggleOnDeckPin: ((String) -> Unit)? = null,
+    onAddSnoozeRule: ((SnoozedQueueRule) -> Unit)? = null,
+    onClearEntrySnooze: (() -> Unit)? = null,
     loadStreamingProviders: (suspend (MediaCatalogEntity) -> List<String>)? = null,
     loadOfficialVideoLinks: (suspend (MediaCatalogEntity) -> MultiverseRepository.OfficialVideoLinks)? = null,
     loadBlockEpisodes: (suspend (MediaCatalogEntity) -> List<EpisodeDetailEntity>)? = null
@@ -210,9 +225,10 @@ fun WatchLogBottomSheet(
             listOf(SheetDetailTab.WATCH_LOG, SheetDetailTab.CONTINUITY_LORE, SheetDetailTab.THEATER_TIMER)
         }
     }
-    var selectedTab by remember(entry.catalog.tmdbId) {
+    var selectedTab by remember(entry.catalog.tmdbId, initialFocusEpisodeNumber) {
         mutableStateOf(
-            if (isThisInTheater && !entry.isTvMultiEpisode) SheetDetailTab.THEATER_TIMER
+            if (initialFocusEpisodeNumber != null) SheetDetailTab.WATCH_LOG
+            else if (isThisInTheater && !entry.isTvMultiEpisode) SheetDetailTab.THEATER_TIMER
             else SheetDetailTab.WATCH_LOG
         )
     }
@@ -230,11 +246,19 @@ fun WatchLogBottomSheet(
         )
     }
     var blockEpisodes by remember(entry.catalog.tmdbId) { mutableStateOf<List<EpisodeDetailEntity>>(emptyList()) }
-    var expandEpisodeChecklist by remember(entry.catalog.tmdbId) {
-        mutableStateOf(entry.catalog.episodeRangeLabel.isNotBlank() || totalEps <= 12)
+    var expandEpisodeChecklist by remember(entry.catalog.tmdbId, initialFocusEpisodeNumber) {
+        mutableStateOf(
+            initialFocusEpisodeNumber != null ||
+                entry.catalog.episodeRangeLabel.isNotBlank() ||
+                totalEps <= 12
+        )
+    }
+    val focusedEpisodeRequester = remember(entry.catalog.tmdbId, initialFocusEpisodeNumber) {
+        BringIntoViewRequester()
     }
     var showConfirmPriorCatchUp by remember(entry.catalog.tmdbId) { mutableStateOf(false) }
     var showConfirmDeleteCustom by remember(entry.catalog.tmdbId) { mutableStateOf(false) }
+    var showSnoozeDialog by remember(entry.catalog.tmdbId) { mutableStateOf(false) }
 
     var primerLoading by remember(entry.catalog.tmdbId) { mutableStateOf(false) }
     var primerMarkdown by remember(entry.catalog.tmdbId) { mutableStateOf<String?>(null) }
@@ -490,6 +514,50 @@ fun WatchLogBottomSheet(
                                 Text(officialVideos.featuretteLabel, style = MaterialTheme.typography.labelSmall)
                             }
                         )
+                        if (onToggleOnDeckPin != null) {
+                            FilterChip(
+                                selected = isOnDeckPinned,
+                                onClick = { onToggleOnDeckPin(entry.catalog.tmdbId) },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.PushPin,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = if (isOnDeckPinned) "On Deck ✓" else "On Deck",
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
+                            )
+                        }
+                        if (!isWatched && (onAddSnoozeRule != null || (isSnoozed && onClearEntrySnooze != null))) {
+                            FilterChip(
+                                selected = isSnoozed,
+                                onClick = {
+                                    if (isSnoozed && onClearEntrySnooze != null) {
+                                        onClearEntrySnooze()
+                                    } else {
+                                        showSnoozeDialog = true
+                                    }
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.PauseCircleOutline,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = if (isSnoozed) "Snoozed • Resume" else "Snooze",
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -761,6 +829,99 @@ fun WatchLogBottomSheet(
                                         modifier = Modifier.fillMaxWidth()
                                     )
 
+                                    val wholeSeriesSummary = remember(seriesId, activeEntries, watchedEpisodes) {
+                                        if (seriesId <= 0 || activeEntries.isEmpty()) null
+                                        else SmartQueueAndSearchEngine.computeWholeSeriesProgress(activeEntries)[seriesId]
+                                    }
+
+                                    if (wholeSeriesSummary != null && wholeSeriesSummary.isMultiBlockSplit) {
+                                        val priorBlockDelta = watchedEpisodes - entry.effectiveWatchedEpisodes
+                                        val liveSeriesWatched = (wholeSeriesSummary.watchedEpisodesTotal + priorBlockDelta)
+                                            .coerceIn(0, wholeSeriesSummary.totalEpisodesAcrossBlocks)
+                                        val blockIdx = wholeSeriesSummary.orderedBlockTmdbIds.indexOf(entry.catalog.tmdbId)
+                                        val prevBlockEntry = if (blockIdx > 0) {
+                                            val prevId = wholeSeriesSummary.orderedBlockTmdbIds[blockIdx - 1]
+                                            activeEntries.firstOrNull { it.catalog.tmdbId == prevId }
+                                        } else null
+                                        val nextBlockEntry = if (blockIdx in 0 until wholeSeriesSummary.orderedBlockTmdbIds.lastIndex) {
+                                            val nextId = wholeSeriesSummary.orderedBlockTmdbIds[blockIdx + 1]
+                                            activeEntries.firstOrNull { it.catalog.tmdbId == nextId }
+                                        } else null
+
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        text = "${wholeSeriesSummary.seriesName} Total: $liveSeriesWatched / ${wholeSeriesSummary.totalEpisodesAcrossBlocks} eps",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    if (blockIdx >= 0) {
+                                                        Text(
+                                                            text = "Block ${blockIdx + 1}/${wholeSeriesSummary.totalBlocks}",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                                                        )
+                                                    }
+                                                }
+                                                LinearProgressIndicator(
+                                                    progress = {
+                                                        (liveSeriesWatched.toFloat() / wholeSeriesSummary.totalEpisodesAcrossBlocks.coerceAtLeast(1).toFloat())
+                                                            .coerceIn(0f, 1f)
+                                                    },
+                                                    color = MaterialTheme.colorScheme.secondary,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(3.dp)
+                                                )
+                                                if (onSelectAnotherEntry != null && (prevBlockEntry != null || nextBlockEntry != null)) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween
+                                                    ) {
+                                                        if (prevBlockEntry != null) {
+                                                            TextButton(
+                                                                onClick = {
+                                                                    onSave(buildCurrentWatchStateEntity())
+                                                                    onSelectAnotherEntry(prevBlockEntry)
+                                                                },
+                                                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                                                            ) {
+                                                                Text("← Prev Series Block", style = MaterialTheme.typography.labelSmall)
+                                                            }
+                                                        } else {
+                                                            Spacer(modifier = Modifier.width(1.dp))
+                                                        }
+                                                        if (nextBlockEntry != null) {
+                                                            TextButton(
+                                                                onClick = {
+                                                                    onSave(buildCurrentWatchStateEntity())
+                                                                    onSelectAnotherEntry(nextBlockEntry)
+                                                                },
+                                                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                                                            ) {
+                                                                Text("Next Series Block →", style = MaterialTheme.typography.labelSmall)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -785,6 +946,15 @@ fun WatchLogBottomSheet(
                                     }
 
                                     if (expandEpisodeChecklist) {
+                                        LaunchedEffect(initialFocusEpisodeNumber, visibleEpisodes.size) {
+                                            if (initialFocusEpisodeNumber != null &&
+                                                visibleEpisodes.any { it.episodeNumber == initialFocusEpisodeNumber }
+                                            ) {
+                                                delay(140)
+                                                runCatching { focusedEpisodeRequester.bringIntoView() }
+                                            }
+                                        }
+
                                         HorizontalDivider()
                                         FlowRow(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -872,15 +1042,30 @@ fun WatchLogBottomSheet(
                                         visibleEpisodes.forEach { ep ->
                                             val epChecked = ep.episodeNumber in checkedEpisodes
                                             val isStarred = ep.episodeNumber in starredEpisodes
+                                            val isFocusedMatch = initialFocusEpisodeNumber == ep.episodeNumber
                                             val epNote = episodeNotesMap[ep.episodeNumber.toString()].orEmpty()
                                             val offlineMeta = offlineMetaByEp[ep.episodeNumber]
                                                 ?: OfflineEpisodeCatalog.resolveEpisode(seriesId, seasonNum, ep.episodeNumber, null)
                                             val synopsisVisible = epChecked || ep.episodeNumber in revealedEpisodeSynopses
 
-                                            Column(
-                                                modifier = Modifier
+                                            val rowModifier = if (isFocusedMatch) {
+                                                Modifier
                                                     .fillMaxWidth()
-                                                    .padding(vertical = 3.dp),
+                                                    .bringIntoViewRequester(focusedEpisodeRequester)
+                                                    .border(
+                                                        width = 1.5.dp,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        shape = RoundedCornerShape(10.dp)
+                                                    )
+                                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                                            } else {
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 3.dp)
+                                            }
+
+                                            Column(
+                                                modifier = rowModifier,
                                                 verticalArrangement = Arrangement.spacedBy(3.dp)
                                             ) {
                                                 Row(
@@ -913,10 +1098,10 @@ fun WatchLogBottomSheet(
                                                             }
                                                     ) {
                                                         Text(
-                                                            text = "Ep ${ep.episodeNumber} • ${ep.title}",
+                                                            text = (if (isFocusedMatch) "🎯 " else "") + "Ep ${ep.episodeNumber} • ${ep.title}",
                                                             style = MaterialTheme.typography.bodySmall,
-                                                            fontWeight = if (epChecked) FontWeight.SemiBold else FontWeight.Normal,
-                                                            color = if (epChecked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                                            fontWeight = if (epChecked || isFocusedMatch) FontWeight.Bold else FontWeight.Normal,
+                                                            color = if (epChecked || isFocusedMatch) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                                         )
                                                         Row(
                                                             verticalAlignment = Alignment.CenterVertically,
@@ -1887,6 +2072,72 @@ fun WatchLogBottomSheet(
             },
             dismissButton = {
                 TextButton(onClick = { showConfirmDeleteCustom = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showSnoozeDialog && onAddSnoozeRule != null) {
+        val entryOrg = MarvelOrganization.fromCatalog(entry.catalog)
+        val seriesRule30 = SmartQueueAndSearchEngine.buildSeriesSnoozeRule(entry.catalog, 30)
+        AlertDialog(
+            onDismissRequest = { showSnoozeDialog = false },
+            title = { Text("Snooze Queue Control", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Defer this title, series, or studio branch without falsely marking anything watched. Up Next, Home Widgets, and Pixel Watch 4 will advance automatically.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FilledTonalButton(
+                        onClick = {
+                            onAddSnoozeRule(SmartQueueAndSearchEngine.buildEntrySnoozeRule(entry.catalog, 30))
+                            showSnoozeDialog = false
+                            onDismiss()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Snooze This Block (30 Days)")
+                    }
+                    if (seriesRule30 != null) {
+                        FilledTonalButton(
+                            onClick = {
+                                onAddSnoozeRule(seriesRule30)
+                                showSnoozeDialog = false
+                                onDismiss()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Snooze ${seriesRule30.displayLabel}")
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onAddSnoozeRule(SmartQueueAndSearchEngine.buildOrganizationSnoozeRule(entryOrg, 30))
+                            showSnoozeDialog = false
+                            onDismiss()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Defer ${entryOrg.shortBadge} Branch (30 Days)")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onAddSnoozeRule(SmartQueueAndSearchEngine.buildEntrySnoozeRule(entry.catalog, null))
+                            showSnoozeDialog = false
+                            onDismiss()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Pause Block Until Manually Resumed")
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showSnoozeDialog = false }) {
                     Text("Cancel")
                 }
             }

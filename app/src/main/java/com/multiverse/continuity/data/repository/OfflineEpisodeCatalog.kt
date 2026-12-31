@@ -813,6 +813,8 @@ object OfflineEpisodeCatalog {
         888 to "Spider-Man: The Animated Series"
     )
 
+    fun seriesTitleFor(seriesId: Int): String? = SERIES_LABELS[seriesId]
+
     fun resolveEpisode(
         seriesId: Int,
         seasonNum: Int,

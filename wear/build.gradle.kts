@@ -13,8 +13,8 @@ android {
         applicationId = "com.multiverse.continuity"
         minSdk = 30
         targetSdk = 35
-        versionCode = 70001
-        versionName = "7.0.0"
+        versionCode = 70101
+        versionName = "7.1.0"
     }
 
     val envKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH") ?: ""

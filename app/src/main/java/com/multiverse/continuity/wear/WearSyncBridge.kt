@@ -386,14 +386,19 @@ object WearSyncBridge {
             val app = context.applicationContext as MultiverseApplication
             val settings = app.container.settingsDataStore.getSnapshot()
             val all = app.container.database.mediaCatalogDao().getAllTimelineEntriesSnapshot()
-            val active = (if (settings.includeExpandedLegacyLayer) all else all.filter { !it.catalog.isExpandedLegacyLayer })
+            val active = all
+                .filter { settings.includeExpandedLegacyLayer || !it.catalog.isExpandedLegacyLayer }
+                .filter { !settings.kidSafeFamilyMode || !com.multiverse.continuity.core.model.ContentAdvisoryCatalog.isMatureRestricted(it.catalog) }
                 .sortedWith(
                     compareBy({ it.effectiveNarrativeSortKey }, { it.catalog.releaseDate ?: "9999-12-31" })
                 )
+            val snoozeRules = com.multiverse.continuity.domain.continuity.SmartQueueAndSearchEngine
+                .parseActiveSnoozeRules(settings.snoozedQueueRulesJson)
 
             val watched = active.count { it.isWatched }
             val total = active.size
-            val upNext = active.firstOrNull { !it.isWatched }
+            val upNext = com.multiverse.continuity.domain.continuity.SmartQueueAndSearchEngine
+                .resolveEffectiveUpNext(active, snoozeRules)
             val today = LocalDate.now()
             val streakDays = computeViewingStreakDays(active, today)
 

@@ -132,6 +132,15 @@ enum class LoreSectionTab(val label: String) {
     INTERCUTS("Vault & Guides")
 }
 
+data class LoreDeepJumpRequest(
+    val requestId: Long = System.currentTimeMillis(),
+    val targetSubTab: LoreSectionTab,
+    val focusCodexId: String? = null,
+    val searchQuerySeed: String? = null,
+    val archiveSubViewName: String? = null,
+    val focusRetconId: String? = null
+)
+
 private enum class WatcherSubMode(val label: String) {
     QA("Ask Q&A"),
     MOOD_TIME("Mood & Time"),
@@ -194,6 +203,8 @@ fun LoreHubScreen(
     completedQuizIds: Set<String> = emptySet(),
     bestAllTimeQuizStreak: Int = 0,
     initialSubTab: LoreSectionTab = LoreSectionTab.WATCHER_AI,
+    deepJumpRequest: LoreDeepJumpRequest? = null,
+    onConsumeDeepJump: () -> Unit = {},
     onOpenWatchLog: (TimelineEntryRelation) -> Unit,
     onToggleWatched: (String, Boolean) -> Unit,
     onVerifyStingers: (String, Boolean) -> Unit = { _, _ -> },
@@ -206,6 +217,14 @@ fun LoreHubScreen(
     onNavigateToPlaylists: () -> Unit = {}
 ) {
     var selectedTab by rememberSaveable(initialSubTab) { mutableStateOf(initialSubTab) }
+
+    LaunchedEffect(deepJumpRequest?.requestId) {
+        val req = deepJumpRequest ?: return@LaunchedEffect
+        selectedTab = req.targetSubTab
+        if (req.targetSubTab == LoreSectionTab.WATCHER_AI) {
+            onConsumeDeepJump()
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         SingleChoiceSegmentedButtonRow(
@@ -251,6 +270,8 @@ fun LoreHubScreen(
 
             LoreSectionTab.CODEX -> CodexSection(
                 activeEntries = activeEntries,
+                deepJumpRequest = deepJumpRequest?.takeIf { it.targetSubTab == LoreSectionTab.CODEX },
+                onConsumeDeepJump = onConsumeDeepJump,
                 onOpenWatchLog = onOpenWatchLog,
                 onToggleWatched = onToggleWatched,
                 onJumpToPrepPlanner = onJumpToPrepPlanner,
@@ -270,6 +291,8 @@ fun LoreHubScreen(
 
             LoreSectionTab.INTERCUTS -> MultiverseArchivesSection(
                 activeEntries = activeEntries,
+                deepJumpRequest = deepJumpRequest?.takeIf { it.targetSubTab == LoreSectionTab.INTERCUTS },
+                onConsumeDeepJump = onConsumeDeepJump,
                 onOpenWatchLog = onOpenWatchLog,
                 onToggleWatched = onToggleWatched,
                 onVerifyStingers = onVerifyStingers,
@@ -1708,6 +1731,8 @@ private fun TrialOfTheWatcherQuizCard(
 @Composable
 private fun CodexSection(
     activeEntries: List<TimelineEntryRelation>,
+    deepJumpRequest: LoreDeepJumpRequest? = null,
+    onConsumeDeepJump: () -> Unit = {},
     onOpenWatchLog: (TimelineEntryRelation) -> Unit,
     onToggleWatched: (String, Boolean) -> Unit,
     onJumpToPrepPlanner: (String) -> Unit,
@@ -1722,6 +1747,26 @@ private fun CodexSection(
     var expandArtifactsCategory by rememberSaveable { mutableStateOf(false) }
     var expandLocationsCategory by rememberSaveable { mutableStateOf(false) }
     val byId = remember(activeEntries) { activeEntries.associateBy { it.catalog.tmdbId } }
+
+    LaunchedEffect(deepJumpRequest?.requestId) {
+        val req = deepJumpRequest ?: return@LaunchedEffect
+        categoryFilter = null
+        arcFilter = CodexArcFilter.ALL
+        req.focusCodexId?.let { cid ->
+            expandedCodexId = cid
+            val targetEntry = MultiverseCodexCatalog.CODEX_ENTRIES.firstOrNull { it.id == cid }
+            if (targetEntry != null) {
+                searchQuery = targetEntry.name
+                when (targetEntry.category) {
+                    CodexCategory.ORGANIZATION_TEAM -> expandOrgsCategory = true
+                    CodexCategory.CHARACTER_VARIANT -> expandCharsCategory = true
+                    CodexCategory.COSMIC_ARTIFACT -> expandArtifactsCategory = true
+                    CodexCategory.NEXUS_LOCATION -> expandLocationsCategory = true
+                }
+            }
+        } ?: req.searchQuerySeed?.let { searchQuery = it }
+        onConsumeDeepJump()
+    }
 
     val groupedCodex = remember(categoryFilter, arcFilter, searchQuery, byId) {
         val q = searchQuery.trim().lowercase()
@@ -2125,6 +2170,8 @@ private fun CodexEntryCard(
 @Composable
 private fun MultiverseArchivesSection(
     activeEntries: List<TimelineEntryRelation>,
+    deepJumpRequest: LoreDeepJumpRequest? = null,
+    onConsumeDeepJump: () -> Unit = {},
     onOpenWatchLog: (TimelineEntryRelation) -> Unit,
     onToggleWatched: (String, Boolean) -> Unit,
     onVerifyStingers: (String, Boolean) -> Unit,
@@ -2146,6 +2193,30 @@ private fun MultiverseArchivesSection(
     var selectedYearAnchor by rememberSaveable { mutableFloatStateOf(2027f) }
     var ancientPre1940Mode by rememberSaveable { mutableStateOf(false) }
     var expandedRetconId by rememberSaveable { mutableStateOf<String?>("retcon_homecoming_8_years") }
+
+    LaunchedEffect(deepJumpRequest?.requestId) {
+        val req = deepJumpRequest ?: return@LaunchedEffect
+        val targetArchive = req.archiveSubViewName?.let { raw ->
+            runCatching { ArchiveSubView.valueOf(raw) }.getOrNull()
+        }
+        if (targetArchive != null) {
+            subView = targetArchive
+            when (targetArchive) {
+                ArchiveSubView.STINGER_VAULT -> {
+                    stingerFilter = StingerVaultFilter.ALL
+                    stingerSearchQuery = req.searchQuerySeed.orEmpty()
+                }
+                ArchiveSubView.ACTOR_VARIANTS -> {
+                    actorSearchQuery = req.searchQuerySeed.orEmpty()
+                }
+                ArchiveSubView.CHRONOLOGY_RETCONS -> {
+                    req.focusRetconId?.let { expandedRetconId = it }
+                }
+                ArchiveSubView.INTERCUTS -> Unit
+            }
+        }
+        onConsumeDeepJump()
+    }
 
     val byId = remember(activeEntries) { activeEntries.associateBy { it.catalog.tmdbId } }
 

@@ -41,10 +41,15 @@ class MultiverseUpNextTileService : TileService() {
             app.container.repository.ensureSeedCatalogLoaded()
             val settings = app.container.settingsDataStore.getSnapshot()
             val entries = app.container.database.mediaCatalogDao().getAllTimelineEntriesSnapshot()
-            val active = (if (settings.includeExpandedLegacyLayer) entries else entries.filter { !it.catalog.isExpandedLegacyLayer })
+            val active = entries
+                .filter { settings.includeExpandedLegacyLayer || !it.catalog.isExpandedLegacyLayer }
+                .filter { !settings.kidSafeFamilyMode || !com.multiverse.continuity.core.model.ContentAdvisoryCatalog.isMatureRestricted(it.catalog) }
                 .sortedBy { it.effectiveNarrativeSortKey }
+            val snoozeRules = com.multiverse.continuity.domain.continuity.SmartQueueAndSearchEngine
+                .parseActiveSnoozeRules(settings.snoozedQueueRulesJson)
 
-            val upNext = active.firstOrNull { !it.isWatched }
+            val upNext = com.multiverse.continuity.domain.continuity.SmartQueueAndSearchEngine
+                .resolveEffectiveUpNext(active, snoozeRules)
             if (upNext != null) {
                 if (upNext.isTvMultiEpisode) {
                     app.container.repository.incrementWatchedEpisode(upNext.catalog.tmdbId)
@@ -61,12 +66,17 @@ class MultiverseUpNextTileService : TileService() {
         val app = applicationContext as MultiverseApplication
         val settings = app.container.settingsDataStore.getSnapshot()
         val entries = app.container.database.mediaCatalogDao().getAllTimelineEntriesSnapshot()
-        val active = (if (settings.includeExpandedLegacyLayer) entries else entries.filter { !it.catalog.isExpandedLegacyLayer })
+        val active = entries
+            .filter { settings.includeExpandedLegacyLayer || !it.catalog.isExpandedLegacyLayer }
+            .filter { !settings.kidSafeFamilyMode || !com.multiverse.continuity.core.model.ContentAdvisoryCatalog.isMatureRestricted(it.catalog) }
             .sortedBy { it.effectiveNarrativeSortKey }
+        val snoozeRules = com.multiverse.continuity.domain.continuity.SmartQueueAndSearchEngine
+            .parseActiveSnoozeRules(settings.snoozedQueueRulesJson)
 
         val watched = active.count { it.isWatched }
         val total = active.size
-        val upNext = active.firstOrNull { !it.isWatched }
+        val upNext = com.multiverse.continuity.domain.continuity.SmartQueueAndSearchEngine
+            .resolveEffectiveUpNext(active, snoozeRules)
 
         if (upNext != null) {
             tile.state = Tile.STATE_ACTIVE

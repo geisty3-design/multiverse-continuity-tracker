@@ -173,7 +173,7 @@ class MultiverseRepository(
             return 1..total
         }
 
-        private fun landmarkEpisodeTitle(seriesId: Int, seasonNum: Int, epNum: Int): String? =
+        fun landmarkEpisodeTitle(seriesId: Int, seasonNum: Int, epNum: Int): String? =
             when ("$seriesId:$seasonNum:$epNum") {
                 "1403:1:1" -> "Pilot (Centipede Project)"
                 "1403:1:7" -> "The Hub (Pause After -> Thor: The Dark World)"
@@ -761,6 +761,70 @@ class MultiverseRepository(
                 watchedDate = if (watched) (prev?.watchedDate ?: today) else prev?.watchedDate,
                 watchedEpisodesCount = if (watched) totalEps else 0,
                 checkedEpisodeNumbers = if (watched) allEpNums else emptyList()
+            )
+        }
+        userWatchStateDao.upsertAllWatchStates(updates)
+        onHomeWidgetRefreshRequested()
+        priorMap
+    }
+
+    /**
+     * Wave 11 #5: Multi-Select Batch Action Mode — atomically applies watched state, custom watched date,
+     * watchedWithTags, and/or physical/digital ownedFormats across arbitrary selected timeline entries
+     * while returning pre-mutation snapshots for instant 1-tap Undo.
+     */
+    suspend fun batchApplyMultiSelectPatch(
+        tmdbIds: List<String>,
+        markWatched: Boolean? = null,
+        watchedDateOverride: String? = null,
+        addWatchedWithTags: List<String> = emptyList(),
+        addOwnedFormats: List<String> = emptyList()
+    ): Map<String, UserWatchStateEntity?> = withContext(Dispatchers.IO) {
+        if (tmdbIds.isEmpty()) return@withContext emptyMap()
+        val today = LocalDate.now().toString()
+        val priorMap = linkedMapOf<String, UserWatchStateEntity?>()
+        val updates = mutableListOf<UserWatchStateEntity>()
+
+        for (id in tmdbIds.distinct()) {
+            val prev = userWatchStateDao.getById(id)
+            priorMap[id] = prev
+            val catalog = mediaCatalogDao.getById(id)
+            val totalEps = (catalog?.totalEpisodes ?: 1).coerceAtLeast(1)
+            val base = prev ?: UserWatchStateEntity(tmdbId = id)
+
+            val targetWatched = markWatched ?: base.isWatched
+            val targetDate = when {
+                !watchedDateOverride.isNullOrBlank() -> watchedDateOverride.trim()
+                markWatched == true -> base.watchedDate?.takeIf { it.isNotBlank() } ?: today
+                else -> base.watchedDate
+            }
+            val targetEpCount = when (markWatched) {
+                true -> totalEps
+                false -> 0
+                null -> base.watchedEpisodesCount
+            }
+            val targetCheckedEps = when (markWatched) {
+                true -> if (catalog?.mediaType == MediaType.TV) parseEpisodeBounds(catalog).toList() else emptyList()
+                false -> emptyList()
+                null -> base.checkedEpisodeNumbers
+            }
+
+            val mergedTags = (base.watchedWithTags + addWatchedWithTags)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+            val mergedFormats = (base.ownedFormats + addOwnedFormats)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+
+            updates += base.copy(
+                isWatched = targetWatched,
+                watchedDate = targetDate,
+                watchedEpisodesCount = targetEpCount,
+                checkedEpisodeNumbers = targetCheckedEps,
+                watchedWithTags = mergedTags,
+                ownedFormats = mergedFormats
             )
         }
         userWatchStateDao.upsertAllWatchStates(updates)

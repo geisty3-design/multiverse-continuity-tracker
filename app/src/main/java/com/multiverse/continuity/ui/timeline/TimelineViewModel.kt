@@ -17,6 +17,11 @@ import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
 import com.multiverse.continuity.data.local.entity.UserWatchStateEntity
 import com.multiverse.continuity.data.preferences.AppSettingsDataStore
 import com.multiverse.continuity.data.repository.MultiverseRepository
+import com.multiverse.continuity.domain.continuity.EpisodeKeywordMatch
+import com.multiverse.continuity.domain.continuity.SmartQueueAndSearchEngine
+import com.multiverse.continuity.domain.continuity.SnoozedQueueRule
+import com.multiverse.continuity.domain.continuity.TimelineQuickViewPreset
+import com.multiverse.continuity.domain.continuity.WholeSeriesProgressSummary
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -31,6 +36,7 @@ enum class QuickFilterMode(val label: String) {
     WATCHED("Watched"),
     EPISODE_SPLITS("Episode Splits"),
     OWNED_MEDIA("Owned Disc/4K"),
+    SNOOZED("Snoozed"),
     AUTO_PLACED("New / Auto"),
     PINNED("Pinned")
 }
@@ -66,6 +72,7 @@ data class TimelineUiState(
     val sectionedByOrganization: Boolean = true,
     val selectedOrganization: MarvelOrganization? = null,
     val selectedEra: McuHistoricalEra? = null,
+    val selectedEarth: EarthId? = null,
     val searchQuery: String = "",
     val includeExpandedLegacyLayer: Boolean = true,
     val kidSafeFamilyMode: Boolean = false,
@@ -78,6 +85,14 @@ data class TimelineUiState(
     val latestUndoMutation: UndoWatchMutation? = null,
     val activeEntries: List<TimelineEntryRelation> = emptyList(),
     val currentlyWatchingEntries: List<TimelineEntryRelation> = emptyList(),
+    val onDeckTmdbIds: List<String> = emptyList(),
+    val onDeckEntries: List<TimelineEntryRelation> = emptyList(),
+    val quickViewPresets: List<TimelineQuickViewPreset> = SmartQueueAndSearchEngine.BUILT_IN_QUICK_VIEWS,
+    val activeQuickViewPresetId: String? = null,
+    val activeSnoozeRules: List<SnoozedQueueRule> = emptyList(),
+    val snoozedTmdbIds: Set<String> = emptySet(),
+    val wholeSeriesProgressBySeriesId: Map<Int, WholeSeriesProgressSummary> = emptyMap(),
+    val episodeMatchesByBlockId: Map<String, EpisodeKeywordMatch> = emptyMap(),
     val orderedEntries: List<TimelineEntryRelation> = emptyList(),
     val groupedByOrganization: Map<MarvelOrganization, List<TimelineEntryRelation>> = emptyMap(),
     val organizationSummaries: List<OrganizationProgressSummary> = emptyList(),
@@ -92,6 +107,7 @@ data class TimelineUiState(
         get() = !sectionedByOrganization &&
             selectedOrganization == null &&
             selectedEra == null &&
+            selectedEarth == null &&
             viewMode == TimelineViewMode.NARRATIVE_MULTIVERSE &&
             filterMode == QuickFilterMode.ALL &&
             searchQuery.isBlank()
@@ -108,6 +124,8 @@ class TimelineViewModel(
     private val sectionedByOrganization = MutableStateFlow(true)
     private val selectedOrganization = MutableStateFlow<MarvelOrganization?>(null)
     private val selectedEra = MutableStateFlow<McuHistoricalEra?>(null)
+    private val selectedEarth = MutableStateFlow<EarthId?>(null)
+    private val activePresetId = MutableStateFlow<String?>(null)
     private val searchQuery = MutableStateFlow("")
     private val isRefreshing = MutableStateFlow(false)
     private val statusBanner = MutableStateFlow<String?>(null)
@@ -119,6 +137,8 @@ class TimelineViewModel(
         val sectioned: Boolean,
         val orgFilter: MarvelOrganization?,
         val eraFilter: McuHistoricalEra?,
+        val earthFilter: EarthId?,
+        val presetId: String?,
         val query: String,
         val refreshing: Boolean,
         val banner: String?,
@@ -135,8 +155,14 @@ class TimelineViewModel(
         ) { f, of, s, o, e ->
             listOf(f, of, s, o, e)
         },
-        combine(searchQuery, isRefreshing, statusBanner, latestUndoMutation) { q, r, b, u ->
-            listOf(q, r, b, u)
+        combine(
+            selectedEarth,
+            activePresetId,
+            searchQuery,
+            isRefreshing,
+            combine(statusBanner, latestUndoMutation) { b, u -> b to u }
+        ) { earth, pid, q, r, bu ->
+            listOf(earth, pid, q, r, bu.first, bu.second)
         }
     ) { left, right ->
         FilterControls(
@@ -145,10 +171,12 @@ class TimelineViewModel(
             sectioned = left[2] as Boolean,
             orgFilter = left[3] as MarvelOrganization?,
             eraFilter = left[4] as McuHistoricalEra?,
-            query = right[0] as String,
-            refreshing = right[1] as Boolean,
-            banner = right[2] as String?,
-            undo = right[3] as UndoWatchMutation?
+            earthFilter = right[0] as EarthId?,
+            presetId = right[1] as String?,
+            query = right[2] as String,
+            refreshing = right[3] as Boolean,
+            banner = right[4] as String?,
+            undo = right[5] as UndoWatchMutation?
         )
     }
 
@@ -186,20 +214,46 @@ class TimelineViewModel(
                 )
             }
 
+        val activeSnoozeRules = SmartQueueAndSearchEngine.parseActiveSnoozeRules(settings.snoozedQueueRulesJson)
+        val snoozedIds = if (activeSnoozeRules.isEmpty()) {
+            emptySet()
+        } else {
+            layerFiltered
+                .filter { !it.isWatched && SmartQueueAndSearchEngine.isEntrySnoozed(it, activeSnoozeRules) }
+                .mapTo(HashSet()) { it.catalog.tmdbId }
+        }
+
         val narrativeSortedAll = sortEntriesForMode(layerFiltered, TimelineViewMode.NARRATIVE_MULTIVERSE)
-        val upNextItem = narrativeSortedAll.firstOrNull { !it.isWatched }
+        val upNextItem = SmartQueueAndSearchEngine.resolveEffectiveUpNext(narrativeSortedAll, activeSnoozeRules)
         val upNextOrg = upNextItem
             ?.let { MarvelOrganization.fromCatalog(it.catalog) }
             ?: MarvelOrganization.MARVEL_STUDIOS
 
+        val onDeckIds = settings.onDeckTmdbIds
+        val onDeckEntries = SmartQueueAndSearchEngine.resolveOnDeckEntries(narrativeSortedAll, onDeckIds)
+        val wholeSeriesProgress = SmartQueueAndSearchEngine.computeWholeSeriesProgress(layerFiltered)
+        val quickViews = SmartQueueAndSearchEngine.mergeQuickViewPresets(settings.customQuickViewPresetsJson)
+
         val currentlyWatching = narrativeSortedAll.filter {
             it.isTvMultiEpisode && !it.isWatched && it.effectiveWatchedEpisodes > 0
+        }
+
+        val trimmedQuery = ctrl.query.trim()
+        val episodeMatchMap: Map<String, EpisodeKeywordMatch> = if (trimmedQuery.length >= 2) {
+            layerFiltered.mapNotNull { entry ->
+                SmartQueueAndSearchEngine.findMatchingEpisodeInBlock(entry, trimmedQuery)?.let {
+                    entry.catalog.tmdbId to it
+                }
+            }.toMap()
+        } else {
+            emptyMap()
         }
 
         val filtered = layerFiltered.filter { entry ->
             val entryOrg = MarvelOrganization.fromCatalog(entry.catalog)
             val matchesOrg = ctrl.orgFilter == null || entryOrg == ctrl.orgFilter
             val matchesEra = ctrl.eraFilter == null || ctrl.eraFilter.containsYear(entry.catalog.inUniverseYearStart)
+            val matchesEarth = ctrl.earthFilter == null || entry.catalog.earthId == ctrl.earthFilter
             val matchesFilter = when (ctrl.filter) {
                 QuickFilterMode.ALL -> true
                 QuickFilterMode.UNWATCHED -> !entry.isWatched
@@ -222,25 +276,26 @@ class TimelineViewModel(
                         }
                     }
                 }
+                QuickFilterMode.SNOOZED -> entry.catalog.tmdbId in snoozedIds
                 QuickFilterMode.AUTO_PLACED -> entry.showNewAutoPlacedBadge || entry.catalog.placementSource.isAutoPlaced
                 QuickFilterMode.PINNED -> entry.isUserPinned || entry.catalog.isCustomUserEntry
             }
-            val matchesSearch = if (ctrl.query.isBlank()) {
+            val matchesSearch = if (trimmedQuery.isEmpty()) {
                 true
             } else {
-                val q = ctrl.query.trim()
-                entry.catalog.title.contains(q, ignoreCase = true) ||
-                    entry.catalog.episodeRangeLabel.contains(q, ignoreCase = true) ||
-                    entry.catalog.crossoverHandoffNote.contains(q, ignoreCase = true) ||
-                    entry.catalog.earthId.canonicalName.contains(q, ignoreCase = true) ||
-                    entry.catalog.sagaName.contains(q, ignoreCase = true) ||
-                    entry.catalog.productionStudio.contains(q, ignoreCase = true) ||
-                    entryOrg.displayName.contains(q, ignoreCase = true) ||
-                    entry.watchState?.continuityNotes?.contains(q, ignoreCase = true) == true ||
-                    entry.watchState?.ownedFormats?.any { it.contains(q, ignoreCase = true) } == true ||
-                    entry.watchState?.watchedWithTags?.any { it.contains(q, ignoreCase = true) } == true
+                entry.catalog.title.contains(trimmedQuery, ignoreCase = true) ||
+                    entry.catalog.episodeRangeLabel.contains(trimmedQuery, ignoreCase = true) ||
+                    entry.catalog.crossoverHandoffNote.contains(trimmedQuery, ignoreCase = true) ||
+                    entry.catalog.earthId.canonicalName.contains(trimmedQuery, ignoreCase = true) ||
+                    entry.catalog.sagaName.contains(trimmedQuery, ignoreCase = true) ||
+                    entry.catalog.productionStudio.contains(trimmedQuery, ignoreCase = true) ||
+                    entryOrg.displayName.contains(trimmedQuery, ignoreCase = true) ||
+                    entry.watchState?.continuityNotes?.contains(trimmedQuery, ignoreCase = true) == true ||
+                    entry.watchState?.ownedFormats?.any { it.contains(trimmedQuery, ignoreCase = true) } == true ||
+                    entry.watchState?.watchedWithTags?.any { it.contains(trimmedQuery, ignoreCase = true) } == true ||
+                    episodeMatchMap.containsKey(entry.catalog.tmdbId)
             }
-            matchesOrg && matchesEra && matchesFilter && matchesSearch
+            matchesOrg && matchesEra && matchesEarth && matchesFilter && matchesSearch
         }
 
         val ordered = sortEntriesForMode(filtered, mode)
@@ -262,6 +317,7 @@ class TimelineViewModel(
             sectionedByOrganization = ctrl.sectioned,
             selectedOrganization = ctrl.orgFilter,
             selectedEra = ctrl.eraFilter,
+            selectedEarth = ctrl.earthFilter,
             searchQuery = ctrl.query,
             includeExpandedLegacyLayer = settings.includeExpandedLegacyLayer,
             kidSafeFamilyMode = settings.kidSafeFamilyMode,
@@ -274,6 +330,14 @@ class TimelineViewModel(
             latestUndoMutation = ctrl.undo,
             activeEntries = layerFiltered,
             currentlyWatchingEntries = currentlyWatching,
+            onDeckTmdbIds = onDeckIds,
+            onDeckEntries = onDeckEntries,
+            quickViewPresets = quickViews,
+            activeQuickViewPresetId = ctrl.presetId,
+            activeSnoozeRules = activeSnoozeRules,
+            snoozedTmdbIds = snoozedIds,
+            wholeSeriesProgressBySeriesId = wholeSeriesProgress,
+            episodeMatchesByBlockId = episodeMatchMap,
             orderedEntries = ordered,
             groupedByOrganization = groupedByOrg,
             organizationSummaries = orgSummaries,
@@ -312,14 +376,17 @@ class TimelineViewModel(
         )
 
     fun setViewMode(mode: TimelineViewMode) {
+        activePresetId.value = null
         selectedViewMode.value = mode
     }
 
     fun setFilterMode(mode: QuickFilterMode) {
+        activePresetId.value = null
         selectedFilterMode.value = mode
     }
 
     fun setOwnedFormatSubFilter(subFilter: OwnedFormatSubFilter) {
+        activePresetId.value = null
         selectedOwnedFormatFilter.value = subFilter
     }
 
@@ -328,11 +395,222 @@ class TimelineViewModel(
     }
 
     fun setSelectedOrganization(organization: MarvelOrganization?) {
-        selectedOrganization.value = if (selectedOrganization.value == organization) null else organization
+        activePresetId.value = null
+        selectedOrganization.value = if (organization == null || selectedOrganization.value == organization) null else organization
     }
 
     fun setSelectedEra(era: McuHistoricalEra?) {
-        selectedEra.value = if (selectedEra.value == era) null else era
+        activePresetId.value = null
+        selectedEra.value = if (era == null || selectedEra.value == era) null else era
+    }
+
+    fun setSelectedEarth(earth: EarthId?) {
+        activePresetId.value = null
+        selectedEarth.value = if (earth == null || selectedEarth.value == earth) null else earth
+    }
+
+    fun applyQuickViewPreset(preset: TimelineQuickViewPreset) {
+        if (activePresetId.value == preset.id) {
+            // Tapping active preset again resets to clean All Narrative view
+            activePresetId.value = null
+            selectedViewMode.value = TimelineViewMode.NARRATIVE_MULTIVERSE
+            selectedFilterMode.value = QuickFilterMode.ALL
+            selectedOwnedFormatFilter.value = OwnedFormatSubFilter.ALL_OWNED
+            selectedOrganization.value = null
+            selectedEra.value = null
+            selectedEarth.value = null
+            return
+        }
+        selectedViewMode.value = preset.resolvedViewMode
+        selectedFilterMode.value = runCatching { QuickFilterMode.valueOf(preset.filterModeName) }
+            .getOrDefault(QuickFilterMode.ALL)
+        selectedOwnedFormatFilter.value = runCatching { OwnedFormatSubFilter.valueOf(preset.ownedSubFilterName) }
+            .getOrDefault(OwnedFormatSubFilter.ALL_OWNED)
+        selectedOrganization.value = preset.resolvedOrganization
+        selectedEra.value = preset.resolvedEra
+        selectedEarth.value = preset.resolvedEarthFilter
+        activePresetId.value = preset.id
+
+        viewModelScope.launch {
+            preset.kidSafeOnly?.let { settingsDataStore.setKidSafeFamilyMode(it) }
+            preset.coreMcuOnly?.let { settingsDataStore.setIncludeExpandedLegacyLayer(!it) }
+        }
+    }
+
+    fun saveCurrentViewAsPreset(rawName: String) {
+        val cleanName = rawName.trim().take(36)
+        if (cleanName.isBlank()) return
+        val current = uiState.value
+        val newPreset = TimelineQuickViewPreset(
+            id = "custom_${System.currentTimeMillis()}",
+            name = cleanName,
+            viewModeName = current.viewMode.name,
+            filterModeName = current.filterMode.name,
+            ownedSubFilterName = current.ownedFormatSubFilter.name,
+            organizationName = current.selectedOrganization?.name,
+            eraName = current.selectedEra?.name,
+            earthIdName = current.selectedEarth?.name,
+            kidSafeOnly = if (current.kidSafeFamilyMode) true else null,
+            coreMcuOnly = if (!current.includeExpandedLegacyLayer) true else null,
+            isBuiltIn = false
+        )
+        viewModelScope.launch {
+            val snap = settingsDataStore.getSnapshot()
+            val existingCustom = SmartQueueAndSearchEngine.decodeCustomQuickViewPresets(snap.customQuickViewPresetsJson)
+            val updated = existingCustom + newPreset
+            settingsDataStore.setCustomQuickViewPresetsJson(
+                SmartQueueAndSearchEngine.encodeCustomQuickViewPresets(updated)
+            )
+            activePresetId.value = newPreset.id
+            statusBanner.value = "Saved Quick View preset \"$cleanName\"."
+        }
+    }
+
+    fun deleteCustomQuickViewPreset(presetId: String) {
+        viewModelScope.launch {
+            val snap = settingsDataStore.getSnapshot()
+            val existingCustom = SmartQueueAndSearchEngine.decodeCustomQuickViewPresets(snap.customQuickViewPresetsJson)
+            val updated = existingCustom.filterNot { it.id == presetId }
+            settingsDataStore.setCustomQuickViewPresetsJson(
+                SmartQueueAndSearchEngine.encodeCustomQuickViewPresets(updated)
+            )
+            if (activePresetId.value == presetId) {
+                activePresetId.value = null
+            }
+            statusBanner.value = "Removed custom Quick View preset."
+        }
+    }
+
+    fun addSnoozeRule(rule: SnoozedQueueRule, onAfterSaved: () -> Unit = {}) {
+        viewModelScope.launch {
+            val snap = settingsDataStore.getSnapshot()
+            val active = SmartQueueAndSearchEngine.parseActiveSnoozeRules(snap.snoozedQueueRulesJson)
+            val merged = active.filterNot { it.ruleKey == rule.ruleKey } + rule
+            settingsDataStore.setSnoozedQueueRulesJson(
+                SmartQueueAndSearchEngine.encodeSnoozeRules(merged)
+            )
+            statusBanner.value = "Snoozed ${rule.displayLabel} — Up Next advanced automatically."
+            onAfterSaved()
+        }
+    }
+
+    fun removeSnoozeRule(ruleKey: String, onAfterSaved: () -> Unit = {}) {
+        viewModelScope.launch {
+            val snap = settingsDataStore.getSnapshot()
+            val active = SmartQueueAndSearchEngine.parseActiveSnoozeRules(snap.snoozedQueueRulesJson)
+            val remaining = active.filterNot { it.ruleKey == ruleKey }
+            settingsDataStore.setSnoozedQueueRulesJson(
+                SmartQueueAndSearchEngine.encodeSnoozeRules(remaining)
+            )
+            statusBanner.value = "Resumed snoozed continuity queue item."
+            onAfterSaved()
+        }
+    }
+
+    fun clearAllSnoozeRules(onAfterSaved: () -> Unit = {}) {
+        viewModelScope.launch {
+            settingsDataStore.setSnoozedQueueRulesJson("")
+            if (selectedFilterMode.value == QuickFilterMode.SNOOZED) {
+                selectedFilterMode.value = QuickFilterMode.ALL
+            }
+            statusBanner.value = "Cleared all snoozed queue rules."
+            onAfterSaved()
+        }
+    }
+
+    fun toggleOnDeckPin(tmdbId: String) {
+        viewModelScope.launch {
+            val snap = settingsDataStore.getSnapshot()
+            val current = snap.onDeckTmdbIds.toMutableList()
+            val entryTitle = uiState.value.activeEntries.firstOrNull { it.catalog.tmdbId == tmdbId }?.catalog?.title ?: "Entry"
+            if (tmdbId in current) {
+                current.remove(tmdbId)
+                settingsDataStore.setOnDeckTmdbIds(current)
+                statusBanner.value = "Unpinned \"$entryTitle\" from On Deck queue."
+            } else {
+                if (current.size >= 5) {
+                    statusBanner.value = "On Deck holds up to 5 priority blocks — replaced oldest slot with \"$entryTitle\"."
+                    current.removeAt(0)
+                } else {
+                    statusBanner.value = "Pinned \"$entryTitle\" to On Deck priority queue (${current.size + 1}/5)."
+                }
+                current.add(tmdbId)
+                settingsDataStore.setOnDeckTmdbIds(current)
+            }
+        }
+    }
+
+    fun moveOnDeckItem(tmdbId: String, delta: Int) {
+        viewModelScope.launch {
+            val snap = settingsDataStore.getSnapshot()
+            val current = snap.onDeckTmdbIds.toMutableList()
+            val idx = current.indexOf(tmdbId)
+            val target = idx + delta
+            if (idx >= 0 && target in current.indices) {
+                val item = current.removeAt(idx)
+                current.add(target, item)
+                settingsDataStore.setOnDeckTmdbIds(current)
+            }
+        }
+    }
+
+    fun pinBatchToOnDeck(tmdbIds: List<String>) {
+        if (tmdbIds.isEmpty()) return
+        viewModelScope.launch {
+            val snap = settingsDataStore.getSnapshot()
+            val combined = (snap.onDeckTmdbIds + tmdbIds).distinct().takeLast(5)
+            settingsDataStore.setOnDeckTmdbIds(combined)
+            statusBanner.value = "Pinned ${tmdbIds.size.coerceAtMost(5)} title(s) to On Deck priority queue."
+        }
+    }
+
+    fun applyMultiSelectBatchAction(
+        tmdbIds: List<String>,
+        summaryLabel: String,
+        markWatched: Boolean? = null,
+        watchedDateOverride: String? = null,
+        addWatchedWithTags: List<String> = emptyList(),
+        addOwnedFormats: List<String> = emptyList(),
+        targetWatchlistId: String? = null,
+        newWatchlistName: String? = null
+    ) {
+        if (tmdbIds.isEmpty()) return
+        viewModelScope.launch {
+            if (markWatched != null || !watchedDateOverride.isNullOrBlank() ||
+                addWatchedWithTags.isNotEmpty() || addOwnedFormats.isNotEmpty()
+            ) {
+                val priorMap = repository.batchApplyMultiSelectPatch(
+                    tmdbIds = tmdbIds,
+                    markWatched = markWatched,
+                    watchedDateOverride = watchedDateOverride,
+                    addWatchedWithTags = addWatchedWithTags,
+                    addOwnedFormats = addOwnedFormats
+                )
+                latestUndoMutation.value = UndoWatchMutation(
+                    actionId = System.currentTimeMillis(),
+                    message = "$summaryLabel (${tmdbIds.size} selected)",
+                    priorStates = priorMap
+                )
+            }
+            if (!newWatchlistName.isNullOrBlank()) {
+                val wl = CustomWatchlistEntity(
+                    listId = "batch_${System.currentTimeMillis()}",
+                    name = newWatchlistName.trim(),
+                    description = "Created from Timeline multi-select (${tmdbIds.size} blocks)",
+                    tmdbIds = tmdbIds.distinct(),
+                    createdAtEpochMs = System.currentTimeMillis()
+                )
+                repository.saveCustomWatchlist(wl)
+                statusBanner.value = "Created watchlist \"${wl.name}\" with ${tmdbIds.size} blocks."
+            } else if (!targetWatchlistId.isNullOrBlank()) {
+                val existing = customWatchlists.value.firstOrNull { it.listId == targetWatchlistId }
+                if (existing != null) {
+                    val merged = (existing.tmdbIds + tmdbIds).distinct()
+                    repository.saveCustomWatchlist(existing.copy(tmdbIds = merged))
+                    statusBanner.value = "Added ${tmdbIds.size} blocks to \"${existing.name}\"."
+                }
+            }
+        }
     }
 
     fun setSearchQuery(query: String) {

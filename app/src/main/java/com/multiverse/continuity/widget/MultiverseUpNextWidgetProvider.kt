@@ -119,18 +119,21 @@ class MultiverseUpNextWidgetProvider : AppWidgetProvider() {
             val settings = app.container.settingsDataStore.getSnapshot()
             val allEntries = app.container.database.mediaCatalogDao().getAllTimelineEntriesSnapshot()
 
-            val activeEntries = (if (settings.includeExpandedLegacyLayer) {
-                allEntries
-            } else {
-                allEntries.filter { !it.catalog.isExpandedLegacyLayer }
-            }).sortedWith(
-                compareBy({ it.effectiveNarrativeSortKey }, { it.catalog.releaseDate ?: "9999-12-31" })
-            )
+            val activeEntries = allEntries
+                .filter { settings.includeExpandedLegacyLayer || !it.catalog.isExpandedLegacyLayer }
+                .filter { !settings.kidSafeFamilyMode || !com.multiverse.continuity.core.model.ContentAdvisoryCatalog.isMatureRestricted(it.catalog) }
+                .sortedWith(
+                    compareBy({ it.effectiveNarrativeSortKey }, { it.catalog.releaseDate ?: "9999-12-31" })
+                )
+
+            val activeSnoozeRules = com.multiverse.continuity.domain.continuity.SmartQueueAndSearchEngine
+                .parseActiveSnoozeRules(settings.snoozedQueueRulesJson)
 
             val total = activeEntries.size
             val watched = activeEntries.count { it.isWatched }
             val pct = if (total == 0) 0 else ((watched * 100f) / total).roundToInt().coerceIn(0, 100)
-            val upNext = activeEntries.firstOrNull { !it.isWatched }
+            val upNext = com.multiverse.continuity.domain.continuity.SmartQueueAndSearchEngine
+                .resolveEffectiveUpNext(activeEntries, activeSnoozeRules)
 
             val today = LocalDate.now()
             val nextPremiere = activeEntries.mapNotNull { entry ->

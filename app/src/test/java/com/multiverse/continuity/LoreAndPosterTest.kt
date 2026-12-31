@@ -1766,5 +1766,182 @@ class LoreAndPosterTest {
         val whihKey = com.multiverse.continuity.core.model.FractionalSortCalculator.between(prevKey, antManKey)
         assertTrue(whihKey > prevKey && whihKey < antManKey)
     }
+
+    @Test
+    fun `Wave 11 omni-search across 6 domains, quick view preset persistence, snooze queue routing, on-deck priority queue, deep episode keyword search, and whole-series split progress validate accurately`() {
+        val candidates = listOf(
+            File("src/main/assets/multiverse_seed.json"),
+            File("app/src/main/assets/multiverse_seed.json")
+        )
+        val seedFile = candidates.firstOrNull { it.exists() }
+        assertTrue("Expected multiverse_seed.json to exist", seedFile != null)
+
+        val root = Json.parseToJsonElement(seedFile!!.readText()).jsonObject
+        val items = root.getValue("items").jsonArray
+
+        val catalogRelations = items.mapIndexed { idx, obj ->
+            val j = obj.jsonObject
+            val id = j.getValue("tmdbId").jsonPrimitive.content
+            val title = j.getValue("title").jsonPrimitive.content
+            val rawType = j["mediaType"]?.jsonPrimitive?.content ?: "MOVIE"
+            val mType = runCatching { MediaType.valueOf(rawType) }.getOrDefault(MediaType.MOVIE)
+            val narKey = j["narrativeMultiverseSortKey"]?.jsonPrimitive?.content?.toDoubleOrNull()
+                ?: (idx + 1).toDouble()
+            val totalEps = j["totalEpisodes"]?.jsonPrimitive?.content?.toIntOrNull() ?: 1
+            val postCredits = j["postCreditsCount"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
+            val hint = j["postCreditsHint"]?.jsonPrimitive?.content ?: ""
+            val epLabel = j["episodeRangeLabel"]?.jsonPrimitive?.content ?: ""
+            val parentSeries = j["parentSeriesTmdbId"]?.jsonPrimitive?.content?.toIntOrNull()
+            val seasonNum = j["seasonNumber"]?.jsonPrimitive?.content?.toIntOrNull()
+
+            val entity = MediaCatalogEntity(
+                tmdbId = id,
+                mediaType = mType,
+                title = title,
+                posterUrl = null,
+                releaseDate = j["releaseDate"]?.jsonPrimitive?.content ?: "2026-01-01",
+                productionStudio = j["productionStudio"]?.jsonPrimitive?.content ?: "Marvel Studios",
+                earthId = EarthId.EARTH_616,
+                inUniverseYearStart = 2026,
+                chronologicalSortKey = narKey,
+                narrativeMultiverseSortKey = narKey,
+                placementSource = PlacementSource.CURATED,
+                placementReasoning = "Wave 11 test",
+                totalEpisodes = totalEps,
+                episodeRangeLabel = epLabel,
+                parentSeriesTmdbId = parentSeries,
+                seasonNumber = seasonNum,
+                postCreditsCount = postCredits,
+                postCreditsHint = hint
+            )
+
+            // Mark AoS S1 Eps 1-7 (7 eps) watched and attach a personal episode note on Loki S1E5
+            val ws = when (id) {
+                "tv:1403:s1" -> UserWatchStateEntity(
+                    tmdbId = id,
+                    isWatched = true,
+                    watchedEpisodesCount = totalEps,
+                    checkedEpisodeNumbers = (1..totalEps).toList()
+                )
+                "tv:1403:s1:e8-16" -> UserWatchStateEntity(
+                    tmdbId = id,
+                    isWatched = false,
+                    watchedEpisodesCount = 4,
+                    checkedEpisodeNumbers = listOf(8, 9, 10, 11)
+                )
+                "tv:84958:s1" -> UserWatchStateEntity(
+                    tmdbId = id,
+                    isWatched = false,
+                    watchedEpisodesCount = 2,
+                    episodeNotesJson = """{"5":"Alioth & Classic Loki Glorious Purpose cameo!"}"""
+                )
+                else -> null
+            }
+            TimelineEntryRelation(catalog = entity, watchState = ws)
+        }.sortedBy { it.effectiveNarrativeSortKey }
+
+        val engine = com.multiverse.continuity.domain.continuity.SmartQueueAndSearchEngine
+
+        // 1. Unified Whole-Series Progress across interleaved split blocks (Agents of S.H.I.E.L.D. = 1403)
+        val wholeSeriesMap = engine.computeWholeSeriesProgress(catalogRelations)
+        val aosSummary = wholeSeriesMap[1403]
+        assertTrue("Expected Agents of S.H.I.E.L.D. multi-block split summary", aosSummary != null && aosSummary.isMultiBlockSplit)
+        assertTrue(aosSummary!!.totalBlocks >= 10)
+        assertEquals(11, aosSummary.watchedEpisodesTotal) // 7 watched in block 1 + 4 in block 2
+        assertEquals(136, aosSummary.totalEpisodesAcrossBlocks)
+
+        // Single-season WandaVision (85271) should NOT flag as a multi-block split
+        val wandaSummary = wholeSeriesMap[85271]
+        assertTrue(wandaSummary != null && !wandaSummary.isMultiBlockSplit)
+
+        // 2. Deep Episode Keyword Search & Personal Episode Note Search
+        val turnHits = engine.searchEpisodesAcrossCatalog(catalogRelations, "Turn, Turn, Turn")
+        assertTrue(turnHits.isNotEmpty())
+        assertEquals("tv:1403:s1:e17-22", turnHits.first().blockTmdbId)
+        assertEquals(17, turnHits.first().episodeNumber)
+
+        val genoshaHits = engine.searchEpisodesAcrossCatalog(catalogRelations, "Genosha")
+        assertTrue(genoshaHits.any { it.seriesTmdbId == 138502 && it.episodeNumber == 5 })
+
+        val noteHits = engine.searchEpisodesAcrossCatalog(catalogRelations, "Alioth")
+        assertTrue(noteHits.any { it.blockTmdbId == "tv:84958:s1" && it.episodeNumber == 5 })
+
+        // 3. Universal Cross-Tab Omni-Search + Spoiler-Guarded Stingers
+        val savedThreads = listOf(
+            com.multiverse.continuity.data.local.entity.SavedWatcherThreadEntity(
+                threadId = "t1",
+                question = "How does the Darkhold connect AoS and WandaVision?",
+                headline = "Darkhold Mystic Lineage Briefing",
+                answerMarkdown = "Agatha Harkness and Aida both read from the Darkhold.",
+                isPoweredByGemini = false,
+                createdAtEpochMs = 1000L,
+                isPinned = true
+            )
+        )
+        val darkholdOmni = engine.executeOmniSearch("Darkhold", catalogRelations, savedThreads)
+        assertTrue(darkholdOmni.any { it.category == com.multiverse.continuity.domain.continuity.OmniSearchCategory.CODEX })
+        assertTrue(darkholdOmni.any { it.category == com.multiverse.continuity.domain.continuity.OmniSearchCategory.WATCHER_RETCONS })
+
+        val epOmni = engine.executeOmniSearch("Turn, Turn, Turn", catalogRelations, savedThreads)
+        val epHit = epOmni.firstOrNull { it.category == com.multiverse.continuity.domain.continuity.OmniSearchCategory.EPISODES }
+        assertTrue(epHit != null && epHit.targetTmdbId == "tv:1403:s1:e17-22" && epHit.targetEpisodeNumber == 17)
+
+        val russoOmni = engine.executeOmniSearch("Russo", catalogRelations, savedThreads)
+        assertTrue(russoOmni.any { it.category == com.multiverse.continuity.domain.continuity.OmniSearchCategory.PEOPLE })
+
+        // Verify unwatched stingers never leak secret postCreditsHint text in Omni-Search
+        val thunderboltsUnwatched = engine.executeOmniSearch("Thunderbolts", catalogRelations, savedThreads)
+        val stingerUnwatched = thunderboltsUnwatched.firstOrNull {
+            it.category == com.multiverse.continuity.domain.continuity.OmniSearchCategory.STINGERS
+        }
+        assertTrue(stingerUnwatched != null && stingerUnwatched.subtitle.contains("Spoiler-shielded"))
+
+        // 4. Snooze Series / Defer Branch Smart Queue Control
+        val nowMs = 1_800_000_000_000L
+        val firstUnwatched = engine.resolveEffectiveUpNext(catalogRelations, emptyList())
+        assertTrue(firstUnwatched != null)
+        val firstOrg = MarvelOrganization.fromCatalog(firstUnwatched!!.catalog)
+
+        // Snoozing firstUnwatched entry advances Up Next cleanly without marking it watched!
+        val entryRule = engine.buildEntrySnoozeRule(firstUnwatched.catalog, 30, nowMs)
+        val secondUpNext = engine.resolveEffectiveUpNext(catalogRelations, listOf(entryRule))
+        assertTrue(secondUpNext != null && secondUpNext.catalog.tmdbId != firstUnwatched.catalog.tmdbId)
+        assertFalse(firstUnwatched.isWatched)
+
+        // Snoozing an entire studio branch skips every unwatched entry in that organization
+        val orgRule = engine.buildOrganizationSnoozeRule(firstOrg, 30, nowMs)
+        val afterBranchSnooze = engine.resolveEffectiveUpNext(catalogRelations, listOf(orgRule))
+        assertTrue(
+            afterBranchSnooze != null &&
+                MarvelOrganization.fromCatalog(afterBranchSnooze.catalog) != firstOrg
+        )
+
+        // Expired snooze rule drops out automatically
+        val expiredJson = engine.encodeSnoozeRules(
+            listOf(entryRule.copy(expiresAtEpochMs = nowMs - 1000L))
+        )
+        assertTrue(engine.parseActiveSnoozeRules(expiredJson, nowMs).isEmpty())
+
+        // 5. Quick View Presets JSON Round-Trip & Pinned "On Deck" Priority Queue (Max 5)
+        val customPreset = com.multiverse.continuity.domain.continuity.TimelineQuickViewPreset(
+            id = "custom_1",
+            name = "My 4K Mutant Run",
+            viewModeName = "STRICT_CHRONOLOGICAL",
+            filterModeName = "UNWATCHED",
+            earthIdName = EarthId.EARTH_10005.name,
+            isBuiltIn = false
+        )
+        val encodedPresets = engine.encodeCustomQuickViewPresets(engine.BUILT_IN_QUICK_VIEWS + customPreset)
+        val mergedPresets = engine.mergeQuickViewPresets(encodedPresets)
+        assertEquals(engine.BUILT_IN_QUICK_VIEWS.size + 1, mergedPresets.size)
+        assertEquals(EarthId.EARTH_10005, mergedPresets.last().resolvedEarthFilter)
+
+        val onDeck = engine.resolveOnDeckEntries(
+            catalogRelations,
+            listOf("movie:1003596", "movie:1003598", "movie:1003596", "movie:617126", "movie:969681", "movie:986056", "movie:533535")
+        )
+        assertEquals(5, onDeck.size) // Deduplicated + capped at 5 in exact pinned order
+        assertEquals("movie:1003596", onDeck.first().catalog.tmdbId)
+    }
 }
 

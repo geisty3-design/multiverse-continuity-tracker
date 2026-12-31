@@ -117,11 +117,16 @@ import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
 import com.multiverse.continuity.data.local.entity.UserWatchStateEntity
 import com.multiverse.continuity.data.repository.WatchStateBackupManager
 import com.multiverse.continuity.domain.continuity.ContinuityGraphAnalyzer
+import com.multiverse.continuity.domain.continuity.OmniSearchCategory
+import com.multiverse.continuity.domain.continuity.SmartQueueAndSearchEngine
 import com.multiverse.continuity.domain.lore.WatcherContinuityEngine
 import com.multiverse.continuity.domain.lore.WatcherReply
 import com.multiverse.continuity.ui.components.MultiversePosterThumbnail
+import com.multiverse.continuity.ui.components.OmniSearchOverlaySheet
 import com.multiverse.continuity.ui.graph.MultiverseGraphScreen
+import com.multiverse.continuity.ui.lore.LoreDeepJumpRequest
 import com.multiverse.continuity.ui.lore.LoreHubScreen
+import com.multiverse.continuity.ui.lore.LoreSectionTab
 import com.multiverse.continuity.ui.prep.PlanHubSection
 import com.multiverse.continuity.ui.prep.PrepPlannerScreen
 import com.multiverse.continuity.ui.settings.SettingsScreen
@@ -253,6 +258,7 @@ private fun MultiverseAppShell(
     var currentTab by rememberSaveable { mutableStateOf(MainTab.TIMELINE) }
     var showSettingsScreen by rememberSaveable { mutableStateOf(false) }
     var showSearchBar by rememberSaveable { mutableStateOf(false) }
+    var showOmniSearchOverlay by rememberSaveable { mutableStateOf(false) }
     var splitPaneEnabled by rememberSaveable { mutableStateOf(true) }
     var showOtaUpdateDialog by rememberSaveable { mutableStateOf(false) }
     var showQuickProfileDialog by rememberSaveable { mutableStateOf(false) }
@@ -260,6 +266,8 @@ private fun MultiverseAppShell(
     var requestedPlanSection by rememberSaveable { mutableStateOf<PlanHubSection?>(null) }
     var focusedInspectorTmdbId by rememberSaveable { mutableStateOf<String?>(null) }
     var activeWatchLogEntry by remember { mutableStateOf<TimelineEntryRelation?>(null) }
+    var activeWatchLogFocusEpisode by remember { mutableStateOf<Int?>(null) }
+    var loreDeepJumpRequest by remember { mutableStateOf<LoreDeepJumpRequest?>(null) }
     var activeHandoffTarget by remember { mutableStateOf<TimelineEntryRelation?>(null) }
 
     // Wave 5 #6: Finger-tracking Android 15/16 Predictive Back gesture state
@@ -406,12 +414,27 @@ private fun MultiverseAppShell(
     val useTwoPaneSplit = isExpandedWindow && splitPaneEnabled &&
         (currentTab == MainTab.TIMELINE || currentTab == MainTab.PREP || currentTab == MainTab.LORE)
 
-    val handleEntryTap: (TimelineEntryRelation) -> Unit = { tapped ->
-        if (useTwoPaneSplit) {
+    val refreshExternalSurfaces: () -> Unit = {
+        MultiverseUpNextWidgetProvider.refreshAllWidgets(appContext)
+        coroutineScope.launch {
+            WearSyncBridge.pushSnapshotToWatch(appContext)
+        }
+    }
+
+    val handleEntryTapWithEpisode: (TimelineEntryRelation, Int?) -> Unit = { tapped, focusEp ->
+        if (focusEp != null) {
+            activeWatchLogFocusEpisode = focusEp
+            activeWatchLogEntry = tapped
+        } else if (useTwoPaneSplit) {
             focusedInspectorTmdbId = tapped.catalog.tmdbId
         } else {
+            activeWatchLogFocusEpisode = null
             activeWatchLogEntry = tapped
         }
+    }
+
+    val handleEntryTap: (TimelineEntryRelation) -> Unit = { tapped ->
+        handleEntryTapWithEpisode(tapped, null)
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -441,10 +464,8 @@ private fun MultiverseAppShell(
                         }
                     },
                     actions = {
-                        if (currentTab == MainTab.TIMELINE) {
-                            IconButton(onClick = { showSearchBar = !showSearchBar }) {
-                                Icon(Icons.Default.Search, contentDescription = "Search Timeline")
-                            }
+                        IconButton(onClick = { showOmniSearchOverlay = true }) {
+                            Icon(Icons.Default.Search, contentDescription = "Universal Omni-Search")
                         }
                         if (isExpandedWindow) {
                             IconButton(onClick = { splitPaneEnabled = !splitPaneEnabled }) {
@@ -795,24 +816,47 @@ private fun MultiverseAppShell(
                                     MainTab.TIMELINE -> TimelineScreen(
                                         state = state,
                                         showSearchBar = showSearchBar,
+                                        customWatchlists = customWatchlists,
                                         onSelectViewMode = timelineViewModel::setViewMode,
                                         onSelectFilterMode = timelineViewModel::setFilterMode,
                                         onSelectOwnedFormatSubFilter = timelineViewModel::setOwnedFormatSubFilter,
                                         onToggleSectionedByOrganization = timelineViewModel::setSectionedByOrganization,
                                         onSelectOrganization = timelineViewModel::setSelectedOrganization,
                                         onSelectEra = timelineViewModel::setSelectedEra,
+                                        onSelectEarth = timelineViewModel::setSelectedEarth,
+                                        onApplyQuickViewPreset = timelineViewModel::applyQuickViewPreset,
+                                        onSaveQuickViewPreset = timelineViewModel::saveCurrentViewAsPreset,
+                                        onDeleteQuickViewPreset = timelineViewModel::deleteCustomQuickViewPreset,
+                                        onAddSnoozeRule = { rule ->
+                                            timelineViewModel.addSnoozeRule(rule, refreshExternalSurfaces)
+                                        },
+                                        onRemoveSnoozeRule = { ruleKey ->
+                                            timelineViewModel.removeSnoozeRule(ruleKey, refreshExternalSurfaces)
+                                        },
+                                        onClearAllSnoozeRules = {
+                                            timelineViewModel.clearAllSnoozeRules(refreshExternalSurfaces)
+                                        },
+                                        onToggleOnDeckPin = timelineViewModel::toggleOnDeckPin,
+                                        onMoveOnDeckItem = timelineViewModel::moveOnDeckItem,
+                                        onPinBatchToOnDeck = timelineViewModel::pinBatchToOnDeck,
+                                        onApplyMultiSelectBatch = timelineViewModel::applyMultiSelectBatchAction,
                                         onSearchQueryChange = timelineViewModel::setSearchQuery,
                                         onToggleExpandedLegacyLayer = { enabled ->
                                             timelineViewModel.setIncludeExpandedLegacyLayer(enabled)
-                                            MultiverseUpNextWidgetProvider.refreshAllWidgets(appContext)
+                                            refreshExternalSurfaces()
                                         },
-                                        onToggleKidSafeFamilyMode = timelineViewModel::setKidSafeFamilyMode,
+                                        onToggleKidSafeFamilyMode = { enabled ->
+                                            timelineViewModel.setKidSafeFamilyMode(enabled)
+                                            refreshExternalSurfaces()
+                                        },
                                         onPersistExpandedOrganizations = timelineViewModel::persistExpandedOrganizations,
                                         onBatchMarkWatched = timelineViewModel::batchMarkEntriesWatched,
                                         onCreateCustomEntry = timelineViewModel::createCustomCatalogEntry,
                                         onPullToRefresh = timelineViewModel::pullToRefresh,
                                         onDismissBanner = timelineViewModel::dismissBanner,
                                         onOpenWatchLog = handleEntryTap,
+                                        onOpenWatchLogWithEpisode = handleEntryTapWithEpisode,
+                                        onOpenOmniSearch = { showOmniSearchOverlay = true },
                                         onToggleWatched = timelineViewModel::toggleWatched,
                                         onIncrementEpisode = timelineViewModel::incrementEpisode,
                                         onConfirmAutoPlacement = timelineViewModel::confirmAutoPlacement,
@@ -842,7 +886,10 @@ private fun MultiverseAppShell(
 
                                     MainTab.GRAPH -> MultiverseGraphScreen(
                                         activeEntries = state.activeEntries,
-                                        onOpenWatchLog = { activeWatchLogEntry = it },
+                                        onOpenWatchLog = {
+                                            activeWatchLogFocusEpisode = null
+                                            activeWatchLogEntry = it
+                                        },
                                         onOpenInPrepPlanner = { targetId ->
                                             prepTargetOverrideId = targetId
                                             requestedPlanSection = PlanHubSection.EVENT_PREP
@@ -859,6 +906,8 @@ private fun MultiverseAppShell(
                                         savedWatcherThreads = savedWatcherThreads,
                                         completedQuizIds = settingsState.savedSettings.completedQuizIds,
                                         bestAllTimeQuizStreak = settingsState.savedSettings.bestAllTimeQuizStreak,
+                                        deepJumpRequest = loreDeepJumpRequest,
+                                        onConsumeDeepJump = { loreDeepJumpRequest = null },
                                         onOpenWatchLog = handleEntryTap,
                                         onToggleWatched = timelineViewModel::toggleWatched,
                                         onVerifyStingers = timelineViewModel::verifyPostCreditsStinger,
@@ -1203,15 +1252,28 @@ private fun MultiverseAppShell(
         val liveEntry = state.activeEntries.firstOrNull {
             it.catalog.tmdbId == selected.catalog.tmdbId
         } ?: selected
+        val isEntrySnoozed = liveEntry.catalog.tmdbId in state.snoozedTmdbIds
+        val matchingSnoozeRule = state.activeSnoozeRules.firstOrNull { rule ->
+            SmartQueueAndSearchEngine.isEntrySnoozed(liveEntry, listOf(rule))
+        }
 
         WatchLogBottomSheet(
             entry = liveEntry,
             activeEntries = state.activeEntries,
             watcherEngine = container.watcherEngine,
-            onDismiss = { activeWatchLogEntry = null },
+            initialFocusEpisodeNumber = activeWatchLogFocusEpisode,
+            isOnDeckPinned = liveEntry.catalog.tmdbId in state.onDeckTmdbIds,
+            isSnoozed = isEntrySnoozed,
+            onDismiss = {
+                activeWatchLogFocusEpisode = null
+                activeWatchLogEntry = null
+            },
             onSave = timelineViewModel::saveWatchLog,
             onResetPin = timelineViewModel::resetCustomPin,
-            onSelectAnotherEntry = { activeWatchLogEntry = it },
+            onSelectAnotherEntry = {
+                activeWatchLogFocusEpisode = null
+                activeWatchLogEntry = it
+            },
             onMarkEverythingPriorWatched = timelineViewModel::markEverythingBeforeWatched,
             onJumpToPrepPlanner = { targetId ->
                 prepTargetOverrideId = targetId
@@ -1220,9 +1282,107 @@ private fun MultiverseAppShell(
             },
             onSaveWatcherThread = timelineViewModel::saveWatcherThread,
             onDeleteCustomEntry = timelineViewModel::deleteCustomCatalogEntry,
+            onToggleOnDeckPin = timelineViewModel::toggleOnDeckPin,
+            onAddSnoozeRule = { rule ->
+                timelineViewModel.addSnoozeRule(rule, refreshExternalSurfaces)
+            },
+            onClearEntrySnooze = matchingSnoozeRule?.let { rule ->
+                {
+                    timelineViewModel.removeSnoozeRule(rule.ruleKey, refreshExternalSurfaces)
+                }
+            },
             loadStreamingProviders = timelineViewModel::loadStreamingProviders,
             loadOfficialVideoLinks = timelineViewModel::loadOfficialVideoLinks,
             loadBlockEpisodes = timelineViewModel::loadBlockEpisodes
+        )
+    }
+
+    if (showOmniSearchOverlay) {
+        OmniSearchOverlaySheet(
+            initialQuery = state.searchQuery,
+            activeEntries = state.activeEntries,
+            savedWatcherThreads = savedWatcherThreads,
+            showInlineTimelineFilterAction = currentTab == MainTab.TIMELINE,
+            onApplyInlineTimelineFilter = { inlineQuery ->
+                showSearchBar = true
+                timelineViewModel.setSearchQuery(inlineQuery)
+            },
+            onDismiss = { showOmniSearchOverlay = false },
+            onSelectResult = { hit ->
+                showSettingsScreen = false
+                when (hit.category) {
+                    OmniSearchCategory.PROJECTS -> {
+                        val target = hit.targetTmdbId?.let { id ->
+                            state.activeEntries.firstOrNull { it.catalog.tmdbId == id }
+                        }
+                        if (target != null) {
+                            handleEntryTapWithEpisode(target, null)
+                        }
+                    }
+
+                    OmniSearchCategory.EPISODES -> {
+                        val target = hit.targetTmdbId?.let { id ->
+                            state.activeEntries.firstOrNull { it.catalog.tmdbId == id }
+                        }
+                        if (target != null) {
+                            activeWatchLogFocusEpisode = hit.targetEpisodeNumber
+                            activeWatchLogEntry = target
+                        }
+                    }
+
+                    OmniSearchCategory.CODEX -> {
+                        loreDeepJumpRequest = LoreDeepJumpRequest(
+                            targetSubTab = LoreSectionTab.CODEX,
+                            focusCodexId = hit.targetCodexId,
+                            searchQuerySeed = hit.title
+                        )
+                        currentTab = MainTab.LORE
+                    }
+
+                    OmniSearchCategory.STINGERS -> {
+                        val target = hit.targetTmdbId?.let { id ->
+                            state.activeEntries.firstOrNull { it.catalog.tmdbId == id }
+                        }
+                        loreDeepJumpRequest = LoreDeepJumpRequest(
+                            targetSubTab = LoreSectionTab.INTERCUTS,
+                            archiveSubViewName = "STINGER_VAULT",
+                            searchQuerySeed = target?.catalog?.title ?: hit.title.substringBefore(" —")
+                        )
+                        currentTab = MainTab.LORE
+                    }
+
+                    OmniSearchCategory.PEOPLE -> {
+                        if (hit.targetActorId != null) {
+                            loreDeepJumpRequest = LoreDeepJumpRequest(
+                                targetSubTab = LoreSectionTab.INTERCUTS,
+                                archiveSubViewName = "ACTOR_VARIANTS",
+                                searchQuerySeed = hit.title
+                            )
+                            currentTab = MainTab.LORE
+                        } else {
+                            currentTab = MainTab.STATS
+                        }
+                    }
+
+                    OmniSearchCategory.WATCHER_RETCONS -> {
+                        if (hit.targetRetconId != null) {
+                            loreDeepJumpRequest = LoreDeepJumpRequest(
+                                targetSubTab = LoreSectionTab.INTERCUTS,
+                                archiveSubViewName = "CHRONOLOGY_RETCONS",
+                                focusRetconId = hit.targetRetconId
+                            )
+                            currentTab = MainTab.LORE
+                        } else {
+                            loreDeepJumpRequest = LoreDeepJumpRequest(
+                                targetSubTab = LoreSectionTab.WATCHER_AI
+                            )
+                            currentTab = MainTab.LORE
+                        }
+                    }
+
+                    OmniSearchCategory.ALL -> Unit
+                }
+            }
         )
     }
 }

@@ -59,10 +59,16 @@ data class AppSettingsSnapshot(
     val githubGistToken: String = "",
     val githubGistId: String = "",
     val traktAccessToken: String = "",
-    val traktAutoScrobbleEnabled: Boolean = true
+    val traktAutoScrobbleEnabled: Boolean = true,
+    val customQuickViewPresetsJson: String = "",
+    val snoozedQueueRulesJson: String = "",
+    val onDeckTmdbIdsCsv: String = ""
 ) {
     val completedQuizIds: Set<String>
         get() = completedQuizIdsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+
+    val onDeckTmdbIds: List<String>
+        get() = onDeckTmdbIdsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(5)
 
     companion object {
         const val DEFAULT_GITHUB_REPO = "geisty3-design/multiverse-continuity-tracker"
@@ -107,7 +113,10 @@ class AppSettingsDataStore(private val context: Context) {
             githubGistToken = prefs[KEY_GITHUB_GIST_TOKEN].orEmpty(),
             githubGistId = prefs[KEY_GITHUB_GIST_ID].orEmpty(),
             traktAccessToken = prefs[KEY_TRAKT_ACCESS_TOKEN].orEmpty(),
-            traktAutoScrobbleEnabled = prefs[KEY_TRAKT_AUTO_SCROBBLE] ?: true
+            traktAutoScrobbleEnabled = prefs[KEY_TRAKT_AUTO_SCROBBLE] ?: true,
+            customQuickViewPresetsJson = prefs[KEY_CUSTOM_QUICK_VIEW_PRESETS_JSON].orEmpty(),
+            snoozedQueueRulesJson = prefs[KEY_SNOOZED_QUEUE_RULES_JSON].orEmpty(),
+            onDeckTmdbIdsCsv = prefs[KEY_ON_DECK_TMDB_IDS_CSV].orEmpty()
         )
     }
 
@@ -252,6 +261,29 @@ class AppSettingsDataStore(private val context: Context) {
         }
     }
 
+    suspend fun setCustomQuickViewPresetsJson(json: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_CUSTOM_QUICK_VIEW_PRESETS_JSON] = json
+        }
+    }
+
+    suspend fun setSnoozedQueueRulesJson(json: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_SNOOZED_QUEUE_RULES_JSON] = json
+        }
+    }
+
+    suspend fun setOnDeckTmdbIds(tmdbIds: List<String>) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_ON_DECK_TMDB_IDS_CSV] = tmdbIds
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .take(5)
+                .joinToString(",")
+        }
+    }
+
     companion object {
         private val KEY_TMDB_BEARER_TOKEN = stringPreferencesKey("tmdb_bearer_token")
         private val KEY_GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
@@ -281,5 +313,8 @@ class AppSettingsDataStore(private val context: Context) {
         private val KEY_GITHUB_GIST_ID = stringPreferencesKey("github_gist_id")
         private val KEY_TRAKT_ACCESS_TOKEN = stringPreferencesKey("trakt_access_token")
         private val KEY_TRAKT_AUTO_SCROBBLE = booleanPreferencesKey("trakt_auto_scrobble_enabled")
+        private val KEY_CUSTOM_QUICK_VIEW_PRESETS_JSON = stringPreferencesKey("custom_quick_view_presets_json")
+        private val KEY_SNOOZED_QUEUE_RULES_JSON = stringPreferencesKey("snoozed_queue_rules_json")
+        private val KEY_ON_DECK_TMDB_IDS_CSV = stringPreferencesKey("on_deck_tmdb_ids_csv")
     }
 }
