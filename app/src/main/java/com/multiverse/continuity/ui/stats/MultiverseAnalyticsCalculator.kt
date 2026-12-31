@@ -415,8 +415,8 @@ object MultiverseAnalyticsCalculator {
     ): Pair<Int, LocalDate>? {
         if (remainingMinutes <= 0) return 0 to today
         if (weeklyHoursTarget <= 0.1f) return null
-        val minutesPerDay = (weeklyHoursTarget * 60.0) / 7.0
-        val daysNeeded = ceil(remainingMinutes / minutesPerDay).toInt().coerceIn(1, 3650)
+        val exactDays = (remainingMinutes.toDouble() * 7.0) / (weeklyHoursTarget.toDouble() * 60.0)
+        val daysNeeded = ceil(exactDays - 1e-9).toInt().coerceIn(1, 3650)
         return daysNeeded to today.plusDays(daysNeeded.toLong())
     }
 
