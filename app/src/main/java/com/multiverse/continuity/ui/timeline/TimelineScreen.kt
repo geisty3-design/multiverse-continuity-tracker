@@ -59,6 +59,7 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -1903,6 +1904,7 @@ private fun SwipeableTimelineEntryWrapper(
  * 2. Title: Bold `titleMedium`
  * 3. Subtitle: `Movie • 143m • PG-13 • 2 Stingers` (or `S1 • Eps 1–7 • 3/7 watched`) + inline `★ 4.5`
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TimelineEntryCard(
     positionNumber: Int?,
