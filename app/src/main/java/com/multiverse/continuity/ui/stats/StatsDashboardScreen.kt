@@ -2295,8 +2295,8 @@ fun StatsDashboardScreen(
                 }
                 val todayIso = LocalDate.now().toString()
                 val upcomingPremieres = activeEntries
-                    .filter { it.catalog.releaseDate >= todayIso }
-                    .sortedBy { it.catalog.releaseDate }
+                    .filter { (it.catalog.releaseDate ?: "") >= todayIso }
+                    .sortedBy { it.catalog.releaseDate.orEmpty() }
                     .take(5)
 
                 Card(
@@ -2446,7 +2446,7 @@ fun StatsDashboardScreen(
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = upcoming.catalog.releaseDate,
+                                            text = upcoming.catalog.releaseDate ?: "TBA",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.SemiBold,
                                             color = SacredAmber

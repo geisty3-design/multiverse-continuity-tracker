@@ -363,8 +363,15 @@ object MultiverseAnalyticsCalculator {
         // Premiere deadline readiness checks for Avengers: Doomsday & Avengers: Secret Wars
         fun computeEventDeadline(targetTmdbId: String, fallbackDateIso: String): Triple<Int, Float, Boolean> {
             val targetEntry = activeEntries.firstOrNull { it.catalog.tmdbId == targetTmdbId }
-            val plan = ContinuityGraphAnalyzer.buildPrepPlan(targetTmdbId, activeEntries)
-            val prereqMinsLeft = plan?.remainingMinutes ?: 0
+            val plan = ContinuityGraphAnalyzer.computePrepPlan(
+                targetTmdbId = targetTmdbId,
+                allActiveEntries = activeEntries,
+                includeTransitiveChain = false,
+                unwatchedOnly = true,
+                dailyHoursBudget = 1.0f,
+                today = today
+            )
+            val prereqMinsLeft = plan?.remainingRuntimeMinutes ?: 0
             if (prereqMinsLeft <= 0) return Triple(0, 0f, true)
             val releaseDate = targetEntry?.catalog?.releaseDate
                 ?.takeIf { it.length >= 10 }
