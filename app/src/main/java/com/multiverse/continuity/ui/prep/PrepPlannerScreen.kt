@@ -246,7 +246,11 @@ fun PrepPlannerScreen(
                 onComparePartnerCode = onComparePartnerCode,
                 onComparePartnerJsonUri = onComparePartnerJsonUri,
                 onClearCoWatchReport = onClearCoWatchReport,
-                onOpenEntryDetails = onSelectEntryForSheet
+                onOpenEntryDetails = onSelectEntryForSheet,
+                onSaveJointWatchlist = { wl ->
+                    onSaveCustomWatchlist(wl)
+                    selectedSection = PlanHubSection.PLAYLISTS
+                }
             )
         }
     }
@@ -665,7 +669,8 @@ private fun WatchPartyAndCoWatchSubScreen(
     onComparePartnerCode: (String) -> Unit,
     onComparePartnerJsonUri: (Uri) -> Unit,
     onClearCoWatchReport: () -> Unit,
-    onOpenEntryDetails: (TimelineEntryRelation) -> Unit
+    onOpenEntryDetails: (TimelineEntryRelation) -> Unit,
+    onSaveJointWatchlist: (CustomWatchlistEntity) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1144,11 +1149,35 @@ private fun WatchPartyAndCoWatchSubScreen(
 
                                 if (report.upNextTogetherQueue.isNotEmpty()) {
                                     HorizontalDivider()
-                                    Text(
-                                        text = "Up Next Together Queue:",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Up Next Together Queue:",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        TextButton(
+                                            onClick = {
+                                                onSaveJointWatchlist(
+                                                    CustomWatchlistEntity(
+                                                        listId = "cowatch_${System.currentTimeMillis()}",
+                                                        name = "Co-Watch Together (${report.compatibilityPercent}% Match)",
+                                                        description = "Joint unwatched queue (${report.upNextTogetherQueue.take(20).size} blocks)",
+                                                        tmdbIds = report.upNextTogetherQueue.take(20).map { it.catalog.tmdbId },
+                                                        createdAtEpochMs = System.currentTimeMillis()
+                                                    )
+                                                )
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                        ) {
+                                            Icon(Icons.Default.PlaylistAddCheck, contentDescription = null, modifier = Modifier.size(15.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Save to Playlists", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
                                     report.upNextTogetherQueue.take(5).forEachIndexed { idx, item ->
                                         val epSuffix = item.catalog.episodeRangeLabel
                                             .takeIf { it.isNotBlank() }

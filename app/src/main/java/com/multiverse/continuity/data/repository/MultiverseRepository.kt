@@ -507,6 +507,15 @@ class MultiverseRepository(
                             overwriteExistingPlacement = false,
                             updatePrerequisites = false
                         )
+                        vaultAndLoreDao?.insertSyncChangelog(
+                            com.multiverse.continuity.data.local.entity.SyncChangelogEntity(
+                                timestampEpochMs = now,
+                                changeType = "NEW_DISCOVERY",
+                                tmdbId = newEntity.tmdbId,
+                                title = newEntity.title,
+                                detailMessage = "Auto-discovered ${newEntity.mediaType.displayLabel} (${newEntity.releaseDate ?: "TBA"}) → ${newEntity.earthId.canonicalName} via ${newEntity.placementSource.badgeLabel}."
+                            )
+                        )
                         existingById[newEntity.tmdbId] = newEntity
                         newDiscovered++
                     }
@@ -597,6 +606,15 @@ class MultiverseRepository(
                                 items = listOf(newEntity),
                                 overwriteExistingPlacement = false,
                                 updatePrerequisites = false
+                            )
+                            vaultAndLoreDao?.insertSyncChangelog(
+                                com.multiverse.continuity.data.local.entity.SyncChangelogEntity(
+                                    timestampEpochMs = now,
+                                    changeType = "NEW_DISCOVERY",
+                                    tmdbId = newEntity.tmdbId,
+                                    title = newEntity.title,
+                                    detailMessage = "Auto-discovered TV Season ($epCount eps • ${newEntity.releaseDate ?: "TBA"}) → ${newEntity.earthId.canonicalName}."
+                                )
                             )
                             existingById[newEntity.tmdbId] = newEntity
                             newDiscovered++
@@ -757,14 +775,26 @@ class MultiverseRepository(
                 "User-pinned custom timeline order (key ${"%.4f".format(fractionalKey)})."
         }
 
+        val now = System.currentTimeMillis()
         mediaCatalogDao.pinCustomPlacement(
             tmdbId = tmdbId,
             newChronologicalKey = chronoKey,
             newNarrativeKey = fractionalKey,
             pinReason = reason,
-            updatedAtEpochMs = System.currentTimeMillis()
+            updatedAtEpochMs = now
         )
         userWatchStateDao.updateSortOverrideKey(tmdbId = tmdbId, overrideKey = fractionalKey)
+        if (existing != null) {
+            vaultAndLoreDao?.insertSyncChangelog(
+                com.multiverse.continuity.data.local.entity.SyncChangelogEntity(
+                    timestampEpochMs = now,
+                    changeType = "USER_PIN",
+                    tmdbId = tmdbId,
+                    title = existing.title,
+                    detailMessage = reason
+                )
+            )
+        }
         onHomeWidgetRefreshRequested()
     }
 
@@ -820,6 +850,16 @@ class MultiverseRepository(
                     tmdbId = existing.tmdbId,
                     title = detail.title.ifBlank { existing.title },
                     detailMessage = "Release date shifted from ${existing.releaseDate ?: "TBA"} to $freshRelease."
+                )
+            )
+        } else if (detail.title.isNotBlank() && detail.title != existing.title) {
+            vaultAndLoreDao?.insertSyncChangelog(
+                com.multiverse.continuity.data.local.entity.SyncChangelogEntity(
+                    timestampEpochMs = now,
+                    changeType = "TITLE_UPDATE",
+                    tmdbId = existing.tmdbId,
+                    title = detail.title,
+                    detailMessage = "Official title updated from \"${existing.title}\" to \"${detail.title}\"."
                 )
             )
         }

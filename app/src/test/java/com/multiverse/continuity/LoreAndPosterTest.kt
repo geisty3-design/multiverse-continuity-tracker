@@ -1506,7 +1506,147 @@ class LoreAndPosterTest {
         assertFalse(spoken.contains("•"))
         assertTrue(spoken.startsWith("60s Primer: Thunderbolts*."))
     }
+
+    @Test
+    fun `Wave 9 velocity deadline forecast, pace simulator, composer affinity, phase sparkline, runtime heatmap, stinger audit, and 25-medal closest-next validate accurately`() {
+        val candidates = listOf(
+            File("src/main/assets/multiverse_seed.json"),
+            File("app/src/main/assets/multiverse_seed.json")
+        )
+        val seedFile = candidates.firstOrNull { it.exists() }
+        assertTrue("Expected multiverse_seed.json to exist", seedFile != null)
+
+        val root = Json.parseToJsonElement(seedFile!!.readText()).jsonObject
+        val seedEntries = root.getValue("items").jsonArray.map { obj ->
+            val j = obj.jsonObject
+            val id = j.getValue("tmdbId").jsonPrimitive.content
+            val title = j.getValue("title").jsonPrimitive.content
+            val releaseDate = j["releaseDate"]?.jsonPrimitive?.content ?: "2026-01-01"
+            val studio = j["productionStudio"]?.jsonPrimitive?.content ?: "Marvel Studios"
+            val runtime = j["runtimeMinutes"]?.jsonPrimitive?.content?.toIntOrNull() ?: 120
+            val postCredits = j["postCreditsCount"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
+            val prereqs = j["prerequisiteTmdbIds"]?.jsonArray
+                ?.map { it.jsonPrimitive.content }
+                .orEmpty()
+            val sagaName = j["sagaName"]?.jsonPrimitive?.content ?: "Multiverse Saga"
+
+            val watchState = when (id) {
+                "movie:1726" -> UserWatchStateEntity(
+                    tmdbId = id,
+                    isWatched = true,
+                    watchedDate = "2026-12-10",
+                    personalRating = 4.5f,
+                    midCreditsWatched = true
+                )
+                "movie:24428" -> UserWatchStateEntity(
+                    tmdbId = id,
+                    isWatched = true,
+                    watchedDate = "2026-12-11",
+                    personalRating = 5.0f,
+                    midCreditsWatched = false, // intentionally unverified stinger!
+                    postCreditsWatched = false
+                )
+                "movie:299536" -> UserWatchStateEntity(
+                    tmdbId = id,
+                    isWatched = true,
+                    watchedDate = "2026-12-12",
+                    rewatchCount = 1,
+                    rewatchHistoryDates = listOf("2026-12-12"),
+                    personalRating = 5.0f,
+                    midCreditsWatched = true
+                )
+                "movie:617126" -> UserWatchStateEntity(
+                    tmdbId = id,
+                    isWatched = true,
+                    watchedDate = "2026-12-13",
+                    personalRating = 4.5f,
+                    midCreditsWatched = true,
+                    postCreditsWatched = true
+                )
+                else -> null
+            }
+
+            TimelineEntryRelation(
+                catalog = MediaCatalogEntity(
+                    tmdbId = id,
+                    mediaType = MediaType.MOVIE,
+                    title = title,
+                    posterUrl = null,
+                    releaseDate = releaseDate,
+                    productionStudio = studio,
+                    earthId = EarthId.EARTH_616,
+                    inUniverseYearStart = 2026,
+                    chronologicalSortKey = 10.0,
+                    narrativeMultiverseSortKey = 10.0,
+                    placementSource = PlacementSource.CURATED,
+                    placementReasoning = "Wave 9 test",
+                    runtimeMinutes = runtime,
+                    postCreditsCount = postCredits,
+                    prerequisiteTmdbIds = prereqs,
+                    sagaName = sagaName
+                ),
+                watchState = watchState
+            )
+        }
+
+        val calc = com.multiverse.continuity.ui.stats.MultiverseAnalyticsCalculator
+        val refToday = java.time.LocalDate.of(2026, 12, 15)
+
+        // 1. Velocity forecast + Doomsday/Secret Wars deadline pace + Interactive Pace Simulator
+        val velocity = calc.computeVelocityForecast(seedEntries, today = refToday)
+        assertEquals(4, velocity.activeDaysLast30)
+        assertTrue(velocity.blocksLast30Days >= 5) // 4 first-watches + 1 rewatch on Dec 12
+        assertTrue(velocity.weeklyHoursPace > 0f)
+        assertTrue(velocity.secretWarsPrereqMinutesLeft >= 0)
+
+        val simProjection = calc.projectCompletionForWeeklyHours(
+            remainingMinutes = 1200, // 20 hours left
+            weeklyHoursTarget = 10f, // 10 hours/week -> 14 days
+            today = refToday
+        )
+        assertEquals(14, simProjection?.first)
+        assertEquals(refToday.plusDays(14), simProjection?.second)
+
+        // 2. Creator & Composer Affinity Rankings 2.0
+        val allCreators = calc.computeCreatorAffinity(
+            seedEntries,
+            com.multiverse.continuity.ui.stats.CreatorRoleCategory.ALL
+        )
+        assertTrue("Expected >= 25 curated creators across directors, showrunners, and composers", allCreators.size >= 25)
+        val composersOnly = calc.computeCreatorAffinity(
+            seedEntries,
+            com.multiverse.continuity.ui.stats.CreatorRoleCategory.COMPOSERS
+        )
+        assertTrue("Expected >= 8 curated Marvel composers", composersOnly.size >= 8)
+        val silvestri = composersOnly.first { it.creatorName == "Alan Silvestri" }
+        assertTrue(silvestri.watchedCount >= 2)
+        assertEquals(5.0f, silvestri.averageRating ?: 0f, 0.01f)
+
+        // 3. Phase & Era Sparkline 2.0
+        val phaseSparkline = calc.computePhaseEraRatingSparkline(seedEntries)
+        assertTrue(phaseSparkline.size >= 3)
+        val ph1 = phaseSparkline.first { it.shortLabel == "Ph 1" }
+        assertEquals("The Avengers", ph1.topRatedTitle)
+
+        // 4. 84-Day Runtime Heatmap & Active Day Streak
+        val heatmap = calc.computeDailyRuntimeHeatmap(seedEntries, today = refToday)
+        assertEquals(84, heatmap.cells.size)
+        assertEquals(4, heatmap.activeDaysLast84)
+        assertEquals(4, heatmap.longestActiveDayStreak)
+        assertEquals(java.time.LocalDate.of(2026, 12, 12), heatmap.busiestDayDate)
+        assertTrue(heatmap.busiestDayMinutes >= 240) // Infinity War watched + rewatched on Dec 12
+
+        // 5. Saga Stinger Matrix & Unverified Watched Stinger Audit
+        val stingerMatrix = calc.computeSagaStingerCompletionMatrix(seedEntries)
+        assertTrue(stingerMatrix.isNotEmpty())
+        val unverified = calc.findWatchedWithUnverifiedStingers(seedEntries)
+        assertTrue("The Avengers (movie:24428) was watched with unchecked stingers", unverified.any { it.catalog.tmdbId == "movie:24428" })
+        assertFalse("Fantastic Four: First Steps had both stingers verified", unverified.any { it.catalog.tmdbId == "movie:617126" })
+
+        // 6. 25-Medal Tiered Achievement Vault & Closest Next Medal Spotlight
+        val medals = calc.computeTieredAchievements(seedEntries)
+        assertEquals(25, medals.size)
+        val closest = calc.findClosestNextAchievement(medals)
+        assertTrue(closest != null && closest.tier != com.multiverse.continuity.ui.stats.MedalTier.GOLD)
+    }
 }
-
-
-

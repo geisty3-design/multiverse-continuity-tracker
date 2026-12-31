@@ -1,7 +1,9 @@
 package com.multiverse.continuity.ui.stats
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoGraph
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Group
@@ -28,6 +31,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MovieCreation
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
@@ -38,6 +42,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -46,12 +51,15 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +68,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -67,6 +76,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -93,6 +103,20 @@ private enum class StatsSubView(val label: String) {
     ANALYTICS("Overview"),
     RANKINGS("Rankings"),
     DIARY("Watch Diary")
+}
+
+private enum class AchievementVaultFilter(val label: String) {
+    ALL("All (25)"),
+    EARNED("Earned"),
+    CLOSEST_NEXT("Closest Next"),
+    GOLD("Gold ★")
+}
+
+private enum class ChangelogTypeFilter(val label: String) {
+    ALL("All"),
+    RELEASE_SHIFTS("Date Shifts"),
+    DISCOVERIES("New Discoveries"),
+    PINS_CUSTOM("Pins & Custom")
 }
 
 private data class DiarySessionItem(
@@ -125,10 +149,12 @@ fun StatsDashboardScreen(
     activeProfileBadge: String = "616",
     onToggleExpandedLegacyLayer: (Boolean) -> Unit,
     onOpenWatchLog: ((TimelineEntryRelation) -> Unit)? = null,
+    onVerifyStinger: ((String, Boolean) -> Unit)? = null,
     onQuickRateEntry: ((TimelineEntryRelation, Float) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val byId = remember(activeEntries) { activeEntries.associateBy { it.catalog.tmdbId } }
     var activeSubView by rememberSaveable { mutableStateOf(StatsSubView.ANALYTICS) }
     var expandOrganizations by rememberSaveable { mutableStateOf(false) }
     var expandSagas by rememberSaveable { mutableStateOf(false) }
@@ -136,8 +162,18 @@ fun StatsDashboardScreen(
     var expandFormats by rememberSaveable { mutableStateOf(false) }
     var expandTagLeaderboards by rememberSaveable { mutableStateOf(false) }
     var expandAchievements by rememberSaveable { mutableStateOf(false) }
+    var achievementFilter by rememberSaveable { mutableStateOf(AchievementVaultFilter.ALL) }
+    var expandPaceSimulator by rememberSaveable { mutableStateOf(false) }
+    var simulatedWeeklyHours by rememberSaveable { mutableFloatStateOf(5.0f) }
     var expandCreators by rememberSaveable { mutableStateOf(false) }
+    var creatorRoleFilter by rememberSaveable { mutableStateOf(CreatorRoleCategory.ALL) }
+    var expandedCreatorName by rememberSaveable { mutableStateOf<String?>(null) }
+    var sparklineByPhaseEra by rememberSaveable { mutableStateOf(false) }
+    var selectedSparklineLabel by rememberSaveable { mutableStateOf<String?>(null) }
+    var expandStingerMatrix by rememberSaveable { mutableStateOf(false) }
     var expandSyncChangelog by rememberSaveable { mutableStateOf(false) }
+    var changelogFilter by rememberSaveable { mutableStateOf(ChangelogTypeFilter.ALL) }
+    var selectedHeatmapIdx by rememberSaveable { mutableIntStateOf(-1) }
     var expandUndatedDiary by rememberSaveable { mutableStateOf(false) }
     var expandUnratedQuickTier by rememberSaveable { mutableStateOf(false) }
     var showWrappedYearPicker by remember { mutableStateOf(false) }
@@ -172,12 +208,10 @@ fun StatsDashboardScreen(
     val titlesWithStingers = remember(activeEntries) {
         activeEntries.count { it.catalog.postCreditsCount > 0 }
     }
-    val watchedWithUnverifiedStingers = remember(activeEntries) {
-        activeEntries.count {
-            it.isWatched && it.catalog.postCreditsCount > 0 &&
-                it.watchState?.midCreditsWatched != true
-        }
+    val unverifiedWatchedStingersList = remember(activeEntries) {
+        MultiverseAnalyticsCalculator.findWatchedWithUnverifiedStingers(activeEntries)
     }
+    val watchedWithUnverifiedStingers = unverifiedWatchedStingersList.size
 
     val avgRating = remember(activeEntries) {
         val ratings = activeEntries.mapNotNull { it.watchState?.personalRating }
@@ -195,12 +229,12 @@ fun StatsDashboardScreen(
             .take(5)
     }
 
-    // Wave 8 & Wave 9 Analytics Computations
+    // Wave 8 & Wave 9 2.0 Analytics Computations
     val velocityReport = remember(activeEntries) {
         MultiverseAnalyticsCalculator.computeVelocityForecast(activeEntries)
     }
-    val creatorAffinities = remember(activeEntries) {
-        MultiverseAnalyticsCalculator.computeCreatorAffinity(activeEntries)
+    val creatorAffinities = remember(activeEntries, creatorRoleFilter) {
+        MultiverseAnalyticsCalculator.computeCreatorAffinity(activeEntries, creatorRoleFilter)
     }
     val tagLeaderboards = remember(activeEntries) {
         MultiverseAnalyticsCalculator.computeWatchTagLeaderboards(activeEntries)
@@ -208,11 +242,20 @@ fun StatsDashboardScreen(
     val sagaSparkline = remember(activeEntries) {
         MultiverseAnalyticsCalculator.computeSagaRatingSparkline(activeEntries)
     }
-    val dailyHeatmap = remember(activeEntries) {
-        MultiverseAnalyticsCalculator.computeDailyHeatmapCounts(activeEntries)
+    val phaseEraSparkline = remember(activeEntries) {
+        MultiverseAnalyticsCalculator.computePhaseEraRatingSparkline(activeEntries)
+    }
+    val heatmapSummary = remember(activeEntries) {
+        MultiverseAnalyticsCalculator.computeDailyRuntimeHeatmap(activeEntries)
+    }
+    val stingerSagaMatrix = remember(activeEntries) {
+        MultiverseAnalyticsCalculator.computeSagaStingerCompletionMatrix(activeEntries)
     }
     val tieredAchievements = remember(activeEntries) {
         MultiverseAnalyticsCalculator.computeTieredAchievements(activeEntries)
+    }
+    val closestNextMedal = remember(tieredAchievements) {
+        MultiverseAnalyticsCalculator.findClosestNextAchievement(tieredAchievements)
     }
 
     val diarySessionsByMonth = remember(activeEntries) {
@@ -592,8 +635,21 @@ fun StatsDashboardScreen(
                 }
             }
 
-            // 2. Wave 9 #1: 30-Day Viewing Velocity & Projected 100% Completion Forecast
+            // 2. Wave 9 #1: 30-Day Viewing Velocity, Premiere-Deadline Pace Check & Interactive Pace Simulator
             item {
+                val simulatedFullProjection = remember(velocityReport.remainingMinutes, simulatedWeeklyHours) {
+                    MultiverseAnalyticsCalculator.projectCompletionForWeeklyHours(
+                        remainingMinutes = velocityReport.remainingMinutes,
+                        weeklyHoursTarget = simulatedWeeklyHours
+                    )
+                }
+                val simulatedDoomsdayProjection = remember(velocityReport.doomsdayPrereqMinutesLeft, simulatedWeeklyHours) {
+                    MultiverseAnalyticsCalculator.projectCompletionForWeeklyHours(
+                        remainingMinutes = velocityReport.doomsdayPrereqMinutesLeft,
+                        weeklyHoursTarget = simulatedWeeklyHours
+                    )
+                }
+
                 Card(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -601,21 +657,37 @@ fun StatsDashboardScreen(
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Default.AutoGraph,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.tertiary
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "30-Day Viewing Velocity & Completion Forecast",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Icon(
+                                    Icons.Default.AutoGraph,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.tertiary
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "30-Day Velocity & Premiere Pace Forecast",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            TextButton(
+                                onClick = { expandPaceSimulator = !expandPaceSimulator },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Text(
+                                    text = if (expandPaceSimulator) "Hide Sim" else "Pace Sim",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
                         }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -632,7 +704,10 @@ fun StatsDashboardScreen(
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary
                                     )
-                                    Text("Last 30 Days", style = MaterialTheme.typography.labelSmall)
+                                    Text(
+                                        text = "${velocityReport.activeDaysLast30} active days",
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
                                 }
                             }
                             Surface(
@@ -666,6 +741,7 @@ fun StatsDashboardScreen(
                                 }
                             }
                         }
+
                         Text(
                             text = when {
                                 velocityReport.remainingMinutes <= 0 ->
@@ -673,11 +749,107 @@ fun StatsDashboardScreen(
                                 velocityReport.projectedCompletionDate != null ->
                                     "Projected 100% Completion Date at current pace: ${velocityReport.projectedCompletionDate} (~${velocityReport.estimatedDaysRemaining} days)"
                                 else ->
-                                    "Mark titles watched with today's date to unlock your live 100% completion forecast."
+                                    "Log a watched date or open Pace Sim above to model your target 100% completion date."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+
+                        // Premiere-Deadline Readiness Check (Doomsday & Secret Wars)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(modifier = Modifier.padding(8.dp)) {
+                                    Text(
+                                        text = "Avengers: Doomsday",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    val doomsdayText = when {
+                                        velocityReport.doomsdayPrereqMinutesLeft <= 0 -> "✓ 100% Prereqs Ready"
+                                        velocityReport.isOnTrackForDoomsday ->
+                                            "✓ On Track (${velocityReport.doomsdayPrereqMinutesLeft / 60}h left)"
+                                        else ->
+                                            "${velocityReport.doomsdayPrereqMinutesLeft / 60}h left (need ${"%.1f".format(velocityReport.doomsdayRequiredWeeklyHours)}h/wk)"
+                                    }
+                                    Text(
+                                        text = doomsdayText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (velocityReport.doomsdayPrereqMinutesLeft <= 0 || velocityReport.isOnTrackForDoomsday) {
+                                            YggdrasilEmerald
+                                        } else {
+                                            SacredAmber
+                                        }
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(modifier = Modifier.padding(8.dp)) {
+                                    Text(
+                                        text = "Avengers: Secret Wars",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    val swText = when {
+                                        velocityReport.secretWarsPrereqMinutesLeft <= 0 -> "✓ 100% Prereqs Ready"
+                                        velocityReport.isOnTrackForSecretWars ->
+                                            "✓ On Track (${velocityReport.secretWarsPrereqMinutesLeft / 60}h left)"
+                                        else ->
+                                            "${velocityReport.secretWarsPrereqMinutesLeft / 60}h left (need ${"%.1f".format(velocityReport.secretWarsRequiredWeeklyHours)}h/wk)"
+                                    }
+                                    Text(
+                                        text = swText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (velocityReport.secretWarsPrereqMinutesLeft <= 0 || velocityReport.isOnTrackForSecretWars) {
+                                            YggdrasilEmerald
+                                        } else {
+                                            SacredAmber
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        if (expandPaceSimulator && velocityReport.remainingMinutes > 0) {
+                            HorizontalDivider()
+                            Text(
+                                text = "What-If Marathon Pace Simulator: ${"%.1f".format(simulatedWeeklyHours)} hours / week",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Slider(
+                                value = simulatedWeeklyHours,
+                                onValueChange = { simulatedWeeklyHours = it },
+                                valueRange = 1.5f..20f,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            simulatedFullProjection?.let { (days, targetDate) ->
+                                Text(
+                                    text = "• 100% Full Multiverse Finish: $targetDate (~$days days)",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            if (velocityReport.doomsdayPrereqMinutesLeft > 0) {
+                                simulatedDoomsdayProjection?.let { (dDays, dDate) ->
+                                    Text(
+                                        text = "• Doomsday Prerequisites Finish: $dDate (~$dDays days)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -839,26 +1011,37 @@ fun StatsDashboardScreen(
                 }
             }
 
-            // Wave 9 #5: Expanded 25-Medal Tiered Achievement Vault (Bronze / Silver / Gold)
+            // Wave 9 #5: Expanded 25-Medal Tiered Achievement Vault 2.0 (Closest Next Spotlight + Tier Filters)
             item {
                 val earnedAnyTier = tieredAchievements.count { it.tier != MedalTier.NONE }
                 val goldCount = tieredAchievements.count { it.tier == MedalTier.GOLD }
+                val displayedAchievements = remember(tieredAchievements, achievementFilter) {
+                    when (achievementFilter) {
+                        AchievementVaultFilter.ALL -> tieredAchievements
+                        AchievementVaultFilter.EARNED -> tieredAchievements.filter { it.tier != MedalTier.NONE }
+                        AchievementVaultFilter.CLOSEST_NEXT -> tieredAchievements
+                            .filter { it.tier != MedalTier.GOLD }
+                            .sortedByDescending { it.nextTierProgressFraction }
+                            .take(8)
+                        AchievementVaultFilter.GOLD -> tieredAchievements.filter { it.tier == MedalTier.GOLD }
+                    }
+                }
 
                 Card(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer
                     ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { expandAchievements = !expandAchievements }
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { expandAchievements = !expandAchievements },
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -880,9 +1063,66 @@ fun StatsDashboardScreen(
                             )
                         }
 
+                        closestNextMedal?.let { nextUp ->
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { expandAchievements = !expandAchievements }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Closest Next Medal → ${nextUp.title}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = "${nextUp.remainingToNextTier} more needed for ${nextUp.nextTierLabel} (${nextUp.currentValue}/${nextUp.nextTarget})",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Text(
+                                        text = "${(nextUp.nextTierProgressFraction * 100).roundToInt()}%",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = SacredAmber
+                                    )
+                                }
+                            }
+                        }
+
                         if (expandAchievements) {
                             HorizontalDivider()
-                            tieredAchievements.forEach { ach ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                AchievementVaultFilter.entries.forEach { f ->
+                                    FilterChip(
+                                        selected = achievementFilter == f,
+                                        onClick = { achievementFilter = f },
+                                        label = { Text(f.label, style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                            }
+                            if (displayedAchievements.isEmpty()) {
+                                Text(
+                                    text = "No medals in this filter yet — keep watching to unlock Bronze, Silver & Gold tiers!",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            displayedAchievements.forEach { ach ->
                                 val medalColor = Color(ach.tier.badgeHexRgb)
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Row(
@@ -898,7 +1138,7 @@ fun StatsDashboardScreen(
                                                 color = if (ach.tier == MedalTier.NONE) MaterialTheme.colorScheme.onSurfaceVariant else medalColor
                                             )
                                             Text(
-                                                text = "${ach.description} (${ach.currentValue}/${ach.nextTarget})",
+                                                text = "${ach.description} (${ach.currentValue}/${ach.nextTarget} → ${ach.nextTierLabel})",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -1065,9 +1305,17 @@ fun StatsDashboardScreen(
                 }
             }
 
-            // Wave 9 #3: Saga & Era Rating Sparkline Chart
-            if (sagaSparkline.size >= 2) {
+            // Wave 9 #3: Interactive Saga & Phase/Era Rating Sparkline Chart 2.0
+            if (sagaSparkline.size >= 2 || phaseEraSparkline.size >= 2) {
                 item(key = "saga_rating_sparkline") {
+                    val activeSparkline = if (sparklineByPhaseEra && phaseEraSparkline.size >= 2) {
+                        phaseEraSparkline
+                    } else {
+                        sagaSparkline
+                    }
+                    val inspectedPoint = activeSparkline.firstOrNull { it.shortLabel == selectedSparklineLabel }
+                        ?: activeSparkline.maxByOrNull { it.averageRating }
+
                     Card(
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -1077,23 +1325,84 @@ fun StatsDashboardScreen(
                             modifier = Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text(
-                                text = "Saga Average Rating Sparkline",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.AutoGraph,
+                                        contentDescription = null,
+                                        tint = YggdrasilEmerald
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column {
+                                        Text(
+                                            text = "Saga & Era Rating Sparkline",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = "Tap any era node below to inspect average score & #1 chapter",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (phaseEraSparkline.size >= 2 && sagaSparkline.size >= 2) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilterChip(
+                                        selected = !sparklineByPhaseEra,
+                                        onClick = {
+                                            sparklineByPhaseEra = false
+                                            selectedSparklineLabel = null
+                                        },
+                                        label = { Text("By Saga (${sagaSparkline.size})") }
+                                    )
+                                    FilterChip(
+                                        selected = sparklineByPhaseEra,
+                                        onClick = {
+                                            sparklineByPhaseEra = true
+                                            selectedSparklineLabel = null
+                                        },
+                                        label = { Text("By Phase & Era (${phaseEraSparkline.size})") }
+                                    )
+                                }
+                            }
+
                             Canvas(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(86.dp)
+                                    .height(100.dp)
                                     .semantics {
-                                        contentDescription = "Saga average rating sparkline across ${sagaSparkline.size} Marvel eras"
+                                        contentDescription = "Average rating sparkline across ${activeSparkline.size} Marvel eras"
                                     }
                             ) {
-                                val stepX = size.width / (sagaSparkline.size - 1).coerceAtLeast(1)
+                                val padX = 16f
+                                val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
+                                val stepX = usableW / (activeSparkline.size - 1).coerceAtLeast(1)
+
+                                // 3★, 4★, 5★ subtle horizontal reference guides
+                                listOf(3f, 4f, 5f).forEach { starGuide ->
+                                    val normGuide = ((starGuide - 1f) / 4f).coerceIn(0f, 1f)
+                                    val guideY = size.height - 14f - (normGuide * (size.height - 28f))
+                                    drawLine(
+                                        color = Color(0xFF334155).copy(alpha = 0.55f),
+                                        start = Offset(0f, guideY),
+                                        end = Offset(size.width, guideY),
+                                        strokeWidth = 1.5f
+                                    )
+                                }
+
                                 val path = Path()
-                                val pts = sagaSparkline.mapIndexed { idx, pt ->
-                                    val x = idx * stepX
+                                val pts = activeSparkline.mapIndexed { idx, pt ->
+                                    val x = padX + idx * stepX
                                     val normY = ((pt.averageRating - 1f) / 4f).coerceIn(0f, 1f)
                                     val y = size.height - 14f - (normY * (size.height - 28f))
                                     Offset(x, y)
@@ -1101,19 +1410,92 @@ fun StatsDashboardScreen(
                                 pts.forEachIndexed { idx, p ->
                                     if (idx == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
                                 }
-                                drawPath(path = path, color = YggdrasilEmerald, style = Stroke(width = 5f, cap = StrokeCap.Round))
-                                pts.forEach { p ->
-                                    drawCircle(color = SacredAmber, radius = 7f, center = p)
+                                drawPath(
+                                    path = path,
+                                    color = YggdrasilEmerald,
+                                    style = Stroke(width = 5f, cap = StrokeCap.Round)
+                                )
+                                pts.forEachIndexed { idx, p ->
+                                    val pt = activeSparkline[idx]
+                                    val isSelected = inspectedPoint?.shortLabel == pt.shortLabel
+                                    if (isSelected) {
+                                        drawCircle(
+                                            color = SacredAmber.copy(alpha = 0.30f),
+                                            radius = 14f,
+                                            center = p
+                                        )
+                                    }
+                                    drawCircle(
+                                        color = if (isSelected) SacredAmber else Color(0xFF38BDF8),
+                                        radius = if (isSelected) 8.5f else 6.5f,
+                                        center = p
+                                    )
                                 }
                             }
+
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                sagaSparkline.forEach { pt ->
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text(pt.shortLabel, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                        Text("${"%.1f".format(pt.averageRating)}★", style = MaterialTheme.typography.labelSmall, color = SacredAmber)
+                                activeSparkline.forEach { pt ->
+                                    val isSelected = inspectedPoint?.shortLabel == pt.shortLabel
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerHigh
+                                        },
+                                        modifier = Modifier.clickable {
+                                            selectedSparklineLabel = pt.shortLabel
+                                        }
+                                    ) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        ) {
+                                            Text(
+                                                text = pt.shortLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = "${"%.2f".format(pt.averageRating)}★",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = SacredAmber,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            inspectedPoint?.let { pt ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = "${pt.fullName} • ${"%.2f".format(pt.averageRating)}★ avg (${pt.ratedCount} rated)",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        pt.topRatedTitle?.let { crownTitle ->
+                                            val ratingTag = pt.topRating?.let { " (${"%.1f".format(it)}★)" }.orEmpty()
+                                            Text(
+                                                text = "Era Standout: $crownTitle$ratingTag",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1122,53 +1504,166 @@ fun StatsDashboardScreen(
                 }
             }
 
-            // Wave 9 #2: Director & Showrunner Affinity Rankings
+            // Wave 9 #2: Director, Showrunner & Composer Affinity Rankings 2.0
             item(key = "creator_affinity_card") {
                 Card(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { expandCreators = !expandCreators }
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { expandCreators = !expandCreators },
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Default.MovieCreation, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Icon(
+                                    imageVector = if (creatorRoleFilter == CreatorRoleCategory.COMPOSERS) {
+                                        Icons.Default.MusicNote
+                                    } else {
+                                        Icons.Default.MovieCreation
+                                    },
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column {
-                                    Text("Director & Showrunner Affinity", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                    Text("Ranked by your personal ★ scores & watched chapters", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        text = "Director, Showrunner & Composer Affinity",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "${creatorAffinities.size} Marvel creators ranked by your ★ scores & watched chapters",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
-                            Icon(if (expandCreators) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null)
+                            Icon(
+                                imageVector = if (expandCreators) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = null
+                            )
                         }
+
                         if (expandCreators) {
                             HorizontalDivider()
-                            creatorAffinities.take(8).forEachIndexed { idx, row ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("#${idx + 1} ${row.creatorName}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
-                                        Text(row.roleSubtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = (row.averageRating?.let { "${"%.2f".format(it)}★ • " } ?: "") + "${row.watchedCount}/${row.totalCount}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.tertiary
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CreatorRoleCategory.entries.forEach { roleCat ->
+                                    FilterChip(
+                                        selected = creatorRoleFilter == roleCat,
+                                        onClick = {
+                                            creatorRoleFilter = roleCat
+                                            expandedCreatorName = null
+                                        },
+                                        label = { Text(roleCat.label) }
                                     )
+                                }
+                            }
+
+                            creatorAffinities.take(14).forEachIndexed { idx, row ->
+                                val isRowExpanded = expandedCreatorName == row.creatorName
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            expandedCreatorName = if (isRowExpanded) null else row.creatorName
+                                        }
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "#${idx + 1} ${row.creatorName}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Text(
+                                                    text = row.roleSubtitle,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = (row.averageRating?.let { "${"%.2f".format(it)}★ • " } ?: "") +
+                                                    "${row.watchedCount}/${row.totalCount}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.tertiary
+                                            )
+                                        }
+
+                                        if (isRowExpanded) {
+                                            HorizontalDivider()
+                                            val credits = row.creditTmdbIds.mapNotNull { byId[it] }
+                                            credits.forEach { credit ->
+                                                val epSuffix = credit.catalog.episodeRangeLabel
+                                                    .takeIf { it.isNotBlank() }
+                                                    ?.let { " ($it)" }
+                                                    .orEmpty()
+                                                val ratingLabel = credit.watchState?.personalRating
+                                                    ?.let { "${"%.1f".format(it)}★" }
+                                                    ?: if (credit.isWatched) "Watched" else "Unwatched"
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clickable(enabled = onOpenWatchLog != null) {
+                                                            onOpenWatchLog?.invoke(credit)
+                                                        }
+                                                        .padding(vertical = 2.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        text = "${if (credit.isWatched) "✓" else "○"} ${credit.catalog.title}$epSuffix",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (credit.isWatched) {
+                                                            MaterialTheme.colorScheme.onSurface
+                                                        } else {
+                                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                                        },
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                    Text(
+                                                        text = ratingLabel,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = if (credit.watchState?.personalRating != null) {
+                                                            SacredAmber
+                                                        } else {
+                                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1481,19 +1976,35 @@ fun StatsDashboardScreen(
                             }
                         }
 
-                        // Wave 9 #6: 12-Week Viewing Activity Heatmap Canvas
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        // Wave 9 #6a: Interactive 12-Week Runtime & Viewing Activity Heatmap 2.0
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val total84Hours = heatmapSummary.totalMinutesLast84 / 60
+                            val rem84Mins = heatmapSummary.totalMinutesLast84 % 60
                             Text(
-                                text = "Trailing 12-Week Viewing Activity Heatmap",
+                                text = "Trailing 12-Week Runtime Heatmap • ${heatmapSummary.activeDaysLast84} active days • ${total84Hours}h ${rem84Mins}m • ${heatmapSummary.longestActiveDayStreak}d best streak",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Canvas(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(78.dp)
+                                    .height(84.dp)
+                                    .pointerInput(heatmapSummary) {
+                                        detectTapGestures { offset ->
+                                            val cols = 12
+                                            val rows = 7
+                                            val colW = size.width.toFloat() / cols
+                                            val rowH = size.height.toFloat() / rows
+                                            val col = (offset.x / colW).toInt().coerceIn(0, cols - 1)
+                                            val row = (offset.y / rowH).toInt().coerceIn(0, rows - 1)
+                                            val tappedIdx = col * rows + row
+                                            if (tappedIdx in heatmapSummary.cells.indices) {
+                                                selectedHeatmapIdx = if (selectedHeatmapIdx == tappedIdx) -1 else tappedIdx
+                                            }
+                                        }
+                                    }
                                     .semantics {
-                                        contentDescription = "12-week Marvel viewing activity heatmap"
+                                        contentDescription = "Interactive 12-week Marvel runtime heatmap, tap any day cell to inspect"
                                     }
                             ) {
                                 val cols = 12
@@ -1501,21 +2012,84 @@ fun StatsDashboardScreen(
                                 val gap = 4f
                                 val cellW = (size.width - gap * (cols - 1)) / cols
                                 val cellH = (size.height - gap * (rows - 1)) / rows
-                                dailyHeatmap.forEachIndexed { i, (_, count) ->
+                                heatmapSummary.cells.forEachIndexed { i, cell ->
                                     val c = i / rows
                                     val r = i % rows
+                                    val mins = cell.minutesWatched
                                     val fill = when {
-                                        count >= 3 -> YggdrasilEmerald
-                                        count == 2 -> YggdrasilEmerald.copy(alpha = 0.65f)
-                                        count == 1 -> YggdrasilEmerald.copy(alpha = 0.35f)
+                                        mins >= 240 -> SacredAmber
+                                        mins >= 120 -> YggdrasilEmerald
+                                        mins >= 45 -> YggdrasilEmerald.copy(alpha = 0.65f)
+                                        mins > 0 -> YggdrasilEmerald.copy(alpha = 0.35f)
                                         else -> Color(0xFF1F283D)
                                     }
+                                    val topLeft = Offset(c * (cellW + gap), r * (cellH + gap))
+                                    val cellSize = Size(cellW, cellH)
                                     drawRoundRect(
                                         color = fill,
-                                        topLeft = Offset(c * (cellW + gap), r * (cellH + gap)),
-                                        size = Size(cellW, cellH),
+                                        topLeft = topLeft,
+                                        size = cellSize,
                                         cornerRadius = CornerRadius(4f, 4f)
                                     )
+                                    if (i == selectedHeatmapIdx) {
+                                        drawRoundRect(
+                                            color = Color.White,
+                                            topLeft = topLeft,
+                                            size = cellSize,
+                                            cornerRadius = CornerRadius(4f, 4f),
+                                            style = Stroke(width = 2.5f)
+                                        )
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Tap any square to inspect • Gold = 4h+ Marathon Day",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                heatmapSummary.busiestDayDate?.let { peakDate ->
+                                    Text(
+                                        text = "Peak: $peakDate (${heatmapSummary.busiestDayMinutes / 60}h ${heatmapSummary.busiestDayMinutes % 60}m)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = SacredAmber
+                                    )
+                                }
+                            }
+
+                            if (selectedHeatmapIdx in heatmapSummary.cells.indices) {
+                                val cell = heatmapSummary.cells[selectedHeatmapIdx]
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = "${cell.date} • ${cell.minutesWatched} min (${cell.sessionCount} session${if (cell.sessionCount == 1) "" else "s"})",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (cell.minutesWatched >= 240) SacredAmber else MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = if (cell.titles.isEmpty()) {
+                                                "No logged watch sessions on this day."
+                                            } else {
+                                                cell.titles.joinToString(" • ")
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1563,21 +2137,181 @@ fun StatsDashboardScreen(
                 }
             }
 
-            // Wave 9 #4: TMDB Release-Date Shift & Discovery Changelog
-            item(key = "sync_changelog_card") {
+            // Wave 9 #6b: Post-Credits Stinger Completion Heatmap Matrix & 1-Tap Audit
+            item(key = "stinger_heatmap_audit_card") {
                 Card(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { expandSyncChangelog = !expandSyncChangelog }
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { expandStingerMatrix = !expandStingerMatrix },
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = if (watchedWithUnverifiedStingers == 0) YggdrasilEmerald else SacredAmber
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    Text(
+                                        text = "Post-Credits Stinger Heatmap & 1-Tap Audit",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "$stingersChecked/$titlesWithStingers stinger chapters verified • $watchedWithUnverifiedStingers watched unchecked",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Icon(
+                                imageVector = if (expandStingerMatrix) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = null
+                            )
+                        }
+
+                        if (expandStingerMatrix) {
+                            HorizontalDivider()
+                            stingerSagaMatrix.forEach { row ->
+                                val barColor = when {
+                                    row.watchedStingerTitles == 0 -> MaterialTheme.colorScheme.outline
+                                    row.unverifiedWatchedCount == 0 -> YggdrasilEmerald
+                                    else -> SacredAmber
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = row.sagaName,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            text = "${row.verifiedStingerTitles}/${row.watchedStingerTitles} watched (${row.totalStingerTitles} total)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = barColor,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    LinearProgressIndicator(
+                                        progress = { row.verifiedOfWatchedFraction },
+                                        color = barColor,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(5.dp)
+                                    )
+                                }
+                            }
+
+                            if (unverifiedWatchedStingersList.isNotEmpty()) {
+                                HorizontalDivider()
+                                Text(
+                                    text = "Watched Chapters With Unchecked Stingers (${unverifiedWatchedStingersList.size})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = SacredAmber
+                                )
+                                unverifiedWatchedStingersList.take(12).forEach { entry ->
+                                    val stingerCnt = entry.catalog.postCreditsCount
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable(enabled = onOpenWatchLog != null) {
+                                                    onOpenWatchLog?.invoke(entry)
+                                                }
+                                        ) {
+                                            Text(
+                                                text = entry.catalog.title,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "$stingerCnt post-credits scene${if (stingerCnt == 1) "" else "s"} • ${entry.catalog.sagaName}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        if (onVerifyStinger != null) {
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = YggdrasilEmerald.copy(alpha = 0.20f),
+                                                modifier = Modifier.clickable {
+                                                    onVerifyStinger(entry.catalog.tmdbId, true)
+                                                }
+                                            ) {
+                                                Text(
+                                                    text = "✓ Verify",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = YggdrasilEmerald,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Wave 9 #4: Release Radar & Catalog Sync Changelog 2.0
+            item(key = "sync_changelog_card") {
+                val filteredChangelogs = when (changelogFilter) {
+                    ChangelogTypeFilter.ALL -> syncChangelogs
+                    ChangelogTypeFilter.RELEASE_SHIFTS -> syncChangelogs.filter {
+                        it.changeType == "RELEASE_SHIFT" || it.changeType == "TITLE_UPDATE"
+                    }
+                    ChangelogTypeFilter.DISCOVERIES -> syncChangelogs.filter {
+                        it.changeType == "NEW_DISCOVERY"
+                    }
+                    ChangelogTypeFilter.PINS_CUSTOM -> syncChangelogs.filter {
+                        it.changeType == "USER_PIN" || it.changeType == "CUSTOM_ENTRY"
+                    }
+                }
+                val todayIso = LocalDate.now().toString()
+                val upcomingPremieres = activeEntries
+                    .filter { it.catalog.releaseDate >= todayIso }
+                    .sortedBy { it.catalog.releaseDate }
+                    .take(5)
+
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { expandSyncChangelog = !expandSyncChangelog },
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -1585,34 +2319,137 @@ fun StatsDashboardScreen(
                                 Icon(Icons.Default.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column {
-                                    Text("Release Radar & Catalog Sync Changelog", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                    Text("${syncChangelogs.size} logged release-date shifts, discoveries & custom pins", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        text = "Release Radar & Catalog Sync Changelog",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "${syncChangelogs.size} logged date shifts, TMDB discoveries & custom pins",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
-                            Icon(if (expandSyncChangelog) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null)
+                            Icon(
+                                imageVector = if (expandSyncChangelog) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = null
+                            )
                         }
                         if (expandSyncChangelog) {
                             HorizontalDivider()
-                            if (syncChangelogs.isEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                ChangelogTypeFilter.entries.forEach { cf ->
+                                    FilterChip(
+                                        selected = changelogFilter == cf,
+                                        onClick = { changelogFilter = cf },
+                                        label = { Text(cf.label) }
+                                    )
+                                }
+                            }
+
+                            if (filteredChangelogs.isEmpty()) {
                                 Text(
-                                    text = "No TMDB release-date shifts or newly discovered Marvel announcements logged yet. Whenever TMDB moves a premiere date or announces a new series during Sync, it will appear here.",
+                                    text = "No entries in '${changelogFilter.label}' yet. Whenever TMDB shifts a premiere date, renames an announced project, discovers a new Marvel movie/season, or you pin a custom placement, it is logged automatically here.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             } else {
                                 val fmt = DateTimeFormatter.ofPattern("MMM d, yyyy").withZone(ZoneId.systemDefault())
-                                syncChangelogs.take(20).forEach { log ->
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                filteredChangelogs.take(25).forEach { log ->
+                                    val badgeColor = when (log.changeType) {
+                                        "RELEASE_SHIFT" -> SacredAmber
+                                        "NEW_DISCOVERY" -> YggdrasilEmerald
+                                        "TITLE_UPDATE" -> Color(0xFF38BDF8)
+                                        "USER_PIN" -> MaterialTheme.colorScheme.primary
+                                        else -> MaterialTheme.colorScheme.tertiary
+                                    }
+                                    val matchedEntry = byId[log.tmdbId]
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable(enabled = matchedEntry != null && onOpenWatchLog != null) {
+                                                matchedEntry?.let { onOpenWatchLog?.invoke(it) }
+                                            }
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = log.title,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.weight(1f),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = badgeColor.copy(alpha = 0.20f)
+                                                ) {
+                                                    Text(
+                                                        text = log.changeType.replace('_', ' '),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = badgeColor,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = "${fmt.format(Instant.ofEpochMilli(log.timestampEpochMs))} • ${log.detailMessage}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (upcomingPremieres.isNotEmpty()) {
+                                HorizontalDivider()
+                                Text(
+                                    text = "Tracked Upcoming Multiverse Slate",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                upcomingPremieres.forEach { upcoming ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable(enabled = onOpenWatchLog != null) {
+                                                onOpenWatchLog?.invoke(upcoming)
+                                            },
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
                                         Text(
-                                            text = "${log.title} • ${fmt.format(Instant.ofEpochMilli(log.timestampEpochMs))}",
+                                            text = upcoming.catalog.title,
                                             style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
                                         )
+                                        Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = log.detailMessage,
+                                            text = upcoming.catalog.releaseDate,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = SacredAmber
                                         )
                                     }
                                 }

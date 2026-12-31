@@ -889,6 +889,7 @@ private fun MultiverseAppShell(
                                             MultiverseUpNextWidgetProvider.refreshAllWidgets(appContext)
                                         },
                                         onOpenWatchLog = handleEntryTap,
+                                        onVerifyStinger = timelineViewModel::verifyPostCreditsStinger,
                                         onQuickRateEntry = { entry, newRating ->
                                             val base = entry.watchState ?: UserWatchStateEntity(
                                                 tmdbId = entry.catalog.tmdbId,
