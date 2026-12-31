@@ -16,6 +16,7 @@ import com.multiverse.continuity.data.local.entity.SyncChangelogEntity
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
 import com.multiverse.continuity.data.local.entity.UserWatchStateEntity
 import com.multiverse.continuity.data.preferences.AppSettingsDataStore
+import com.multiverse.continuity.data.preferences.SpoilerShieldLevel
 import com.multiverse.continuity.data.repository.MultiverseRepository
 import com.multiverse.continuity.domain.continuity.EpisodeKeywordMatch
 import com.multiverse.continuity.domain.continuity.SmartQueueAndSearchEngine
@@ -76,6 +77,8 @@ data class TimelineUiState(
     val searchQuery: String = "",
     val includeExpandedLegacyLayer: Boolean = true,
     val kidSafeFamilyMode: Boolean = false,
+    val spoilerShieldLevel: SpoilerShieldLevel = SpoilerShieldLevel.STRICT_FIRST_WATCH,
+    val spottedCreatorCameoIds: Set<String> = emptySet(),
     val hiddenMatureCount: Int = 0,
     val swipeActionsEnabled: Boolean = true,
     val activeProfileName: String = "Primary Canon",
@@ -321,6 +324,8 @@ class TimelineViewModel(
             searchQuery = ctrl.query,
             includeExpandedLegacyLayer = settings.includeExpandedLegacyLayer,
             kidSafeFamilyMode = settings.kidSafeFamilyMode,
+            spoilerShieldLevel = settings.spoilerShieldLevel,
+            spottedCreatorCameoIds = settings.spottedCreatorCameoIds,
             hiddenMatureCount = matureHidden,
             swipeActionsEnabled = settings.swipeActionsEnabled,
             activeProfileName = settings.activeViewerProfileName,
@@ -353,6 +358,18 @@ class TimelineViewModel(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = TimelineUiState()
     )
+
+    fun toggleSpottedCreatorCameo(cameoId: String) {
+        viewModelScope.launch {
+            settingsDataStore.toggleSpottedCreatorCameo(cameoId)
+        }
+    }
+
+    fun setSpoilerShieldLevel(level: SpoilerShieldLevel) {
+        viewModelScope.launch {
+            settingsDataStore.setSpoilerShieldLevel(level)
+        }
+    }
 
     val customWatchlists: StateFlow<List<CustomWatchlistEntity>> =
         repository.customWatchlistsFlow.stateIn(

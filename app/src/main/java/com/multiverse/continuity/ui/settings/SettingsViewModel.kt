@@ -206,6 +206,12 @@ class SettingsViewModel(
         }
     }
 
+    fun setSpoilerShieldLevel(level: com.multiverse.continuity.data.preferences.SpoilerShieldLevel) {
+        viewModelScope.launch {
+            settingsDataStore.setSpoilerShieldLevel(level)
+        }
+    }
+
     fun switchOrCreateProfile(
         profileId: String,
         displayName: String,

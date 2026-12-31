@@ -1943,5 +1943,111 @@ class LoreAndPosterTest {
         assertEquals(5, onDeck.size) // Deduplicated + capped at 5 in exact pinned order
         assertEquals("movie:1003596", onDeck.first().catalog.tmdbId)
     }
+
+    @Test
+    fun `Wave 12 Scene Flashback Maps, Cameo Radar, Relic Custody, World-Building Index, Musical Leitmotifs and 3-Tier SpoilerShieldLevel work accurately`() {
+        val seedFile = listOf(
+            File("src/main/assets/multiverse_seed.json"),
+            File("app/src/main/assets/multiverse_seed.json")
+        ).first { it.exists() }
+        val jsonCodec = Json { ignoreUnknownKeys = true }
+        val root = Json.parseToJsonElement(seedFile.readText()).jsonObject
+        val items = root.getValue("items").jsonArray.map {
+            jsonCodec.decodeFromJsonElement(MediaCatalogEntity.serializer(), it)
+        }
+        val seedIds = items.mapTo(HashSet()) { it.tmdbId }
+
+        val micro = com.multiverse.continuity.domain.lore.MicroChronologyCatalog
+        val wb = com.multiverse.continuity.domain.lore.WorldBuildingAndCameoCatalog
+
+        // 1. Validate 100% of tmdbIds across all Wave 12 catalogs exist in multiverse_seed.json
+        assertTrue("Expected at least 12 films in SCENE_FLASHBACK_MAP", micro.SCENE_FLASHBACK_MAP.size >= 12)
+        for (breakdown in micro.SCENE_FLASHBACK_MAP) {
+            assertTrue("Unknown film in SCENE_FLASHBACK_MAP: ${breakdown.tmdbId}", breakdown.tmdbId in seedIds)
+            assertTrue("Segments must not be empty for ${breakdown.filmTitle}", breakdown.segments.isNotEmpty())
+        }
+        assertTrue(micro.sceneBreakdownFor("movie:299534")?.segments?.size ?: 0 >= 7) // Endgame Time Heist
+
+        assertTrue("Expected at least 20 Multiverse Variant Cameos", wb.CAMEO_RADAR.size >= 20)
+        assertEquals(wb.CAMEO_RADAR.size, wb.CAMEO_RADAR.map { it.id }.toSet().size)
+        for (cameo in wb.CAMEO_RADAR) {
+            assertTrue("Unknown appearingInTmdbId ${cameo.appearingInTmdbId}", cameo.appearingInTmdbId in seedIds)
+            cameo.priorAppearanceTmdbId?.let { priorId ->
+                assertTrue("Unknown priorAppearanceTmdbId $priorId", priorId in seedIds)
+            }
+        }
+
+        assertTrue("Expected at least 9 Relic Custody Timelines", wb.RELIC_CUSTODY_TIMELINES.size >= 9)
+        for (relic in wb.RELIC_CUSTODY_TIMELINES) {
+            assertTrue(relic.steps.size >= 3)
+            for (step in relic.steps) {
+                assertTrue("Unknown relic step tmdbId ${step.tmdbId}", step.tmdbId in seedIds)
+            }
+        }
+
+        assertTrue("Expected at least 44 Stan Lee & Comic Creator Cameos", wb.STAN_LEE_AND_CREATOR_CAMEOS.size >= 44)
+        assertEquals(wb.STAN_LEE_AND_CREATOR_CAMEOS.size, wb.STAN_LEE_AND_CREATOR_CAMEOS.map { it.id }.toSet().size)
+        for (cc in wb.STAN_LEE_AND_CREATOR_CAMEOS) {
+            assertTrue("Unknown creator cameo tmdbId ${cc.tmdbId}", cc.tmdbId in seedIds)
+        }
+
+        assertTrue("Expected at least 10 Mega-Corp & World-Building Threads", wb.WORLD_BUILDING_INDEX.size >= 10)
+        for (thread in wb.WORLD_BUILDING_INDEX) {
+            assertTrue(thread.appearanceTmdbIds.size >= 4)
+            for (id in thread.appearanceTmdbIds) {
+                assertTrue("Unknown world-building tmdbId $id", id in seedIds)
+            }
+        }
+
+        assertTrue("Expected at least 20 Musical Leitmotifs", wb.MUSICAL_LEITMOTIFS.size >= 20)
+        for (motif in wb.MUSICAL_LEITMOTIFS) {
+            assertTrue("Unknown leitmotif tmdbId ${motif.tmdbId}", motif.tmdbId in seedIds)
+        }
+
+        // 2. Validate 3-Tier SpoilerShieldLevel policy
+        val strict = com.multiverse.continuity.data.preferences.SpoilerShieldLevel.STRICT_FIRST_WATCH
+        val synopsisSafe = com.multiverse.continuity.data.preferences.SpoilerShieldLevel.SYNOPSIS_SAFE
+        val rewatcherOpen = com.multiverse.continuity.data.preferences.SpoilerShieldLevel.REWATCHER_OPEN
+
+        assertFalse(strict.shouldRevealEpisodeSynopsis(isEpisodeWatched = false))
+        assertTrue(strict.shouldRevealEpisodeSynopsis(isEpisodeWatched = true))
+        assertFalse(strict.shouldRevealTwistOrCameo(isEntryWatched = false))
+
+        assertTrue(synopsisSafe.shouldRevealEpisodeSynopsis(isEpisodeWatched = false))
+        assertFalse(synopsisSafe.shouldRevealTwistOrCameo(isEntryWatched = false))
+        assertTrue(synopsisSafe.shouldRevealTwistOrCameo(isEntryWatched = true))
+
+        assertTrue(rewatcherOpen.shouldRevealEpisodeSynopsis(isEpisodeWatched = false))
+        assertTrue(rewatcherOpen.shouldRevealTwistOrCameo(isEntryWatched = false))
+
+        // 3. Validate Omni-Search indexing & 3-tier spoiler gating across Wave 12 entities
+        val unwatchedCatalog = items.map { TimelineEntryRelation(catalog = it, watchState = null) }
+        val engine = com.multiverse.continuity.domain.continuity.SmartQueueAndSearchEngine
+
+        val roxxonHits = engine.executeOmniSearch("Roxxon", unwatchedCatalog, spoilerShieldLevel = strict)
+        assertTrue(roxxonHits.any { it.targetArchiveSubView == "WORLD_EASTER_EGGS" })
+
+        val stanHits = engine.executeOmniSearch("Stan Lee", unwatchedCatalog, spoilerShieldLevel = strict)
+        assertTrue(stanHits.any { it.targetArchiveSubView == "CAMEO_CHECKLIST" })
+
+        val tesseractHits = engine.executeOmniSearch("Tesseract", unwatchedCatalog, spoilerShieldLevel = strict)
+        assertTrue(tesseractHits.any { it.targetArchiveSubView == "RELIC_CUSTODY" })
+
+        val silvestriHits = engine.executeOmniSearch("Silvestri", unwatchedCatalog, spoilerShieldLevel = strict)
+        assertTrue(silvestriHits.any { it.targetArchiveSubView == "WORLD_EASTER_EGGS" })
+
+        val campLehighHits = engine.executeOmniSearch("Camp Lehigh", unwatchedCatalog, spoilerShieldLevel = strict)
+        assertTrue(campLehighHits.any { it.targetArchiveSubView == "INTERCUTS" })
+
+        // Unwatched surprise multiverse cameo ('Cavillrine') must NOT leak under STRICT_FIRST_WATCH or SYNOPSIS_SAFE,
+        // but unlocks immediately under REWATCHER_OPEN!
+        val cavillStrict = engine.executeOmniSearch("Cavillrine", unwatchedCatalog, spoilerShieldLevel = strict)
+        assertTrue(cavillStrict.none { it.badge == "Variant Radar" })
+        val cavillSynopsisSafe = engine.executeOmniSearch("Cavillrine", unwatchedCatalog, spoilerShieldLevel = synopsisSafe)
+        assertTrue(cavillSynopsisSafe.none { it.badge == "Variant Radar" })
+        val cavillRewatcher = engine.executeOmniSearch("Cavillrine", unwatchedCatalog, spoilerShieldLevel = rewatcherOpen)
+        assertTrue(cavillRewatcher.any { it.badge == "Variant Radar" && it.targetTmdbId == "movie:533535" })
+    }
 }
+
 

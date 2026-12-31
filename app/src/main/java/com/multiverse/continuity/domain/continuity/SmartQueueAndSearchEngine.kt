@@ -9,9 +9,12 @@ import com.multiverse.continuity.core.model.TimelineViewMode
 import com.multiverse.continuity.data.local.entity.MediaCatalogEntity
 import com.multiverse.continuity.data.local.entity.SavedWatcherThreadEntity
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
+import com.multiverse.continuity.data.preferences.SpoilerShieldLevel
 import com.multiverse.continuity.data.repository.MultiverseRepository
 import com.multiverse.continuity.data.repository.OfflineEpisodeCatalog
+import com.multiverse.continuity.domain.lore.MicroChronologyCatalog
 import com.multiverse.continuity.domain.lore.MultiverseCodexCatalog
+import com.multiverse.continuity.domain.lore.WorldBuildingAndCameoCatalog
 import com.multiverse.continuity.ui.stats.MultiverseAnalyticsCalculator
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -111,7 +114,7 @@ enum class OmniSearchCategory(val label: String) {
     CODEX("Codex"),
     STINGERS("Stingers"),
     PEOPLE("Cast & Creators"),
-    WATCHER_RETCONS("Watcher & Retcons")
+    WATCHER_RETCONS("Lore & Easter Eggs")
 }
 
 data class OmniSearchResultItem(
@@ -129,6 +132,7 @@ data class OmniSearchResultItem(
     val targetRetconId: String? = null,
     val targetWatcherThreadId: String? = null,
     val targetCreatorName: String? = null,
+    val targetArchiveSubView: String? = null,
     val openStingerVault: Boolean = false
 )
 
@@ -481,7 +485,8 @@ object SmartQueueAndSearchEngine {
     fun searchEpisodesAcrossCatalog(
         activeEntries: List<TimelineEntryRelation>,
         rawQuery: String,
-        limit: Int = 25
+        limit: Int = 25,
+        spoilerShieldLevel: SpoilerShieldLevel = SpoilerShieldLevel.STRICT_FIRST_WATCH
     ): List<EpisodeKeywordMatch> {
         val q = rawQuery.trim()
         if (q.length < 2) return emptyList()
@@ -514,7 +519,7 @@ object SmartQueueAndSearchEngine {
                     userNote.isNotBlank() && userNote.contains(q, ignoreCase = true) ->
                         84 to "${entry.catalog.title} ($code) • Note: $userNote"
                     meta.synopsis.contains(q, ignoreCase = true) -> {
-                        val sub = if (epWatched) {
+                        val sub = if (spoilerShieldLevel.shouldRevealEpisodeSynopsis(epWatched)) {
                             "${entry.catalog.title} ($code) • ${meta.synopsis.take(64)}…"
                         } else {
                             "${entry.catalog.title} ($code) • Spoiler-shielded synopsis match"
@@ -552,20 +557,23 @@ object SmartQueueAndSearchEngine {
     }
 
     /**
-     * Wave 11 #1: Universal Cross-Tab Omni-Search across Timeline Projects, Individual Episodes,
-     * 111 Codex Entries, Stinger Vault, 24 Actor Variants, 28 Directors/Showrunners/Composers,
-     * 12 TVA Retcons, and Saved Watcher Briefings — 100% spoiler-guarded by active watched state.
+     * Wave 11 & Wave 12 Universal Cross-Tab Omni-Search across Timeline Projects, Individual Episodes,
+     * 111 Codex Entries, Relic Custody Timelines, Stinger Vault, 24 Actor Variants, Stan Lee & Comic-Creator Cameos,
+     * Multiverse Cameo Radar, 28 Directors/Showrunners/Composers, Scene-by-Scene Flashback Maps,
+     * Mega-Corp World-Building Easter Eggs, Musical Leitmotifs, 12 TVA Retcons, and Saved Watcher Briefings.
      */
     fun executeOmniSearch(
         rawQuery: String,
         activeEntries: List<TimelineEntryRelation>,
         savedWatcherThreads: List<SavedWatcherThreadEntity> = emptyList(),
+        spoilerShieldLevel: SpoilerShieldLevel = SpoilerShieldLevel.STRICT_FIRST_WATCH,
         categoryFilter: OmniSearchCategory = OmniSearchCategory.ALL,
         limitPerCategory: Int = 14
     ): List<OmniSearchResultItem> {
         val q = rawQuery.trim()
         if (q.isBlank()) return emptyList()
         val watchedIds = activeEntries.filter { it.isWatched }.mapTo(HashSet()) { it.catalog.tmdbId }
+        val byId = activeEntries.associateBy { it.catalog.tmdbId }
         val results = mutableListOf<OmniSearchResultItem>()
 
         // 1. Timeline Projects (Movies, TV Blocks, Specials, Shorts, Comic Pointers, Personal Notes)
@@ -576,6 +584,7 @@ object SmartQueueAndSearchEngine {
                 val notes = entry.watchState?.continuityNotes.orEmpty()
                 val formats = entry.watchState?.ownedFormats.orEmpty()
                 val tags = entry.watchState?.watchedWithTags.orEmpty()
+                val overviewRevealed = spoilerShieldLevel.shouldRevealEpisodeSynopsis(entry.isWatched)
 
                 val score = when {
                     entry.catalog.title.equals(q, ignoreCase = true) -> 105
@@ -589,7 +598,7 @@ object SmartQueueAndSearchEngine {
                         org.displayName.contains(q, ignoreCase = true) -> 76
                     formats.any { it.contains(q, ignoreCase = true) } ||
                         tags.any { it.contains(q, ignoreCase = true) } -> 74
-                    entry.isWatched && entry.catalog.overview.contains(q, ignoreCase = true) -> 70
+                    overviewRevealed && entry.catalog.overview.contains(q, ignoreCase = true) -> 70
                     else -> 0
                 }
                 if (score <= 0) return@mapNotNull null
@@ -626,7 +635,12 @@ object SmartQueueAndSearchEngine {
 
         // 2. Individual TV Episodes & Episode Notes (auto-scrolls directly into WatchLogBottomSheet)
         if (categoryFilter == OmniSearchCategory.ALL || categoryFilter == OmniSearchCategory.EPISODES) {
-            val epMatches = searchEpisodesAcrossCatalog(activeEntries, q, limit = limitPerCategory)
+            val epMatches = searchEpisodesAcrossCatalog(
+                activeEntries = activeEntries,
+                rawQuery = q,
+                limit = limitPerCategory,
+                spoilerShieldLevel = spoilerShieldLevel
+            )
             results += epMatches.map { hit ->
                 OmniSearchResultItem(
                     id = "ep:${hit.blockTmdbId}:${hit.episodeNumber}",
@@ -642,9 +656,8 @@ object SmartQueueAndSearchEngine {
             }
         }
 
-        // 3. 111 Lore Codex Entries (Heroes, Villains, Teams, Relics, Nexus Locations)
+        // 3. 111 Lore Codex Entries + 9 Relic Chain-of-Custody Timelines
         if (categoryFilter == OmniSearchCategory.ALL || categoryFilter == OmniSearchCategory.CODEX) {
-            val byId = activeEntries.associateBy { it.catalog.tmdbId }
             val codexHits = MultiverseCodexCatalog.CODEX_ENTRIES.mapNotNull { codex ->
                 val score = when {
                     codex.name.equals(q, ignoreCase = true) -> 102
@@ -653,6 +666,8 @@ object SmartQueueAndSearchEngine {
                     codex.subtitle.contains(q, ignoreCase = true) ||
                         codex.searchKeywords.any { it.contains(q, ignoreCase = true) } -> 81
                     codex.spoilerSafePremise.contains(q, ignoreCase = true) -> 75
+                    spoilerShieldLevel == SpoilerShieldLevel.REWATCHER_OPEN &&
+                        codex.loreSummary.contains(q, ignoreCase = true) -> 72
                     else -> 0
                 }
                 if (score <= 0) return@mapNotNull null
@@ -661,7 +676,7 @@ object SmartQueueAndSearchEngine {
                 val report = MultiverseCodexCatalog.progressiveReport(
                     codex = codex,
                     appearances = appearances,
-                    spoilerShieldOn = true
+                    spoilerShieldOn = spoilerShieldLevel != SpoilerShieldLevel.REWATCHER_OPEN
                 )
                 OmniSearchResultItem(
                     id = "codex:${codex.id}",
@@ -672,17 +687,44 @@ object SmartQueueAndSearchEngine {
                     relevanceScore = score,
                     targetCodexId = codex.id
                 )
-            }.sortedByDescending { it.relevanceScore }.take(limitPerCategory)
-            results += codexHits
+            }
+
+            val relicHits = WorldBuildingAndCameoCatalog.RELIC_CUSTODY_TIMELINES.mapNotNull { relic ->
+                val matches = relic.relicName.contains(q, ignoreCase = true) ||
+                    relic.categoryTag.contains(q, ignoreCase = true) ||
+                    relic.accentSubtitle.contains(q, ignoreCase = true) ||
+                    relic.steps.any { step ->
+                        (!step.isTwistSpoiler || spoilerShieldLevel.shouldRevealTwistOrCameo(step.tmdbId in watchedIds)) &&
+                            (step.holderOrGuardian.contains(q, ignoreCase = true) ||
+                                step.custodyTransitionNote.contains(q, ignoreCase = true))
+                    }
+                if (!matches) return@mapNotNull null
+                val watchedSteps = relic.steps.count { it.tmdbId in watchedIds }
+                OmniSearchResultItem(
+                    id = "relic:${relic.id}",
+                    category = OmniSearchCategory.CODEX,
+                    title = "${relic.relicName} — Custody Chain",
+                    subtitle = "${relic.categoryTag} • $watchedSteps/${relic.steps.size} custody milestones watched",
+                    badge = "Relic Custody",
+                    relevanceScore = if (relic.relicName.contains(q, ignoreCase = true)) 94 else 80,
+                    targetArchiveSubView = "RELIC_CUSTODY",
+                    targetTmdbId = relic.steps.firstOrNull()?.tmdbId
+                )
+            }
+
+            results += (codexHits + relicHits)
+                .sortedByDescending { it.relevanceScore }
+                .take(limitPerCategory)
         }
 
-        // 4. Post-Credits Stinger Vault (Strictly spoiler-guarded until parent movie/show is watched!)
+        // 4. Post-Credits Stinger Vault (3-tier spoiler-guarded!)
         if (categoryFilter == OmniSearchCategory.ALL || categoryFilter == OmniSearchCategory.STINGERS) {
             val stingerHits = activeEntries
                 .filter { it.catalog.postCreditsCount > 0 }
                 .mapNotNull { entry ->
                     val analysis = MultiverseCodexCatalog.resolveStingerVaultAnalysis(entry, activeEntries)
-                    val matchesWatchedText = entry.isWatched && (
+                    val twistUnlocked = spoilerShieldLevel.shouldRevealTwistOrCameo(entry.isWatched)
+                    val matchesUnlockedText = twistUnlocked && (
                         entry.catalog.postCreditsHint.contains(q, ignoreCase = true) ||
                             analysis.payoffNote.contains(q, ignoreCase = true)
                         )
@@ -691,9 +733,9 @@ object SmartQueueAndSearchEngine {
                         q.equals("stinger", ignoreCase = true) ||
                         q.equals("post-credits", ignoreCase = true)
 
-                    if (!matchesWatchedText && !matchesSafeTitleOrStatus) return@mapNotNull null
+                    if (!matchesUnlockedText && !matchesSafeTitleOrStatus) return@mapNotNull null
 
-                    val safeSubtitle = if (entry.isWatched) {
+                    val safeSubtitle = if (twistUnlocked) {
                         "${entry.catalog.postCreditsCount} scene(s) • ${analysis.status.label}: ${analysis.payoffNote.take(68)}"
                     } else {
                         "${entry.catalog.postCreditsCount} scene(s) • ${analysis.status.label} (Spoiler-shielded until watched)"
@@ -704,7 +746,7 @@ object SmartQueueAndSearchEngine {
                         title = "${entry.catalog.title} — Credits Stinger",
                         subtitle = safeSubtitle,
                         badge = if (analysis.isFullyVerifiedByViewer) "✓ Verified" else "${entry.catalog.postCreditsCount} Stinger(s)",
-                        relevanceScore = if (matchesWatchedText) 84 else 73,
+                        relevanceScore = if (matchesUnlockedText) 84 else 73,
                         accentEarthId = entry.catalog.earthId,
                         targetTmdbId = entry.catalog.tmdbId,
                         openStingerVault = true
@@ -713,10 +755,11 @@ object SmartQueueAndSearchEngine {
             results += stingerHits
         }
 
-        // 5. Multiverse Actor Variants & Directors / Showrunners / Composers
+        // 5. Multiverse Actor Variants, Stan Lee & Comic-Creator Cameos, Variant Cameo Radar & Directors/Composers
         if (categoryFilter == OmniSearchCategory.ALL || categoryFilter == OmniSearchCategory.PEOPLE) {
             val actorHits = MultiverseCodexCatalog.ACTOR_VARIANT_DIRECTORY.mapNotNull { actor ->
-                val gateUnlocked = actor.twistGateTmdbId == null || actor.twistGateTmdbId in watchedIds
+                val gateWatched = actor.twistGateTmdbId == null || actor.twistGateTmdbId in watchedIds
+                val gateUnlocked = spoilerShieldLevel.shouldRevealTwistOrCameo(gateWatched)
                 val visibleRoles = if (gateUnlocked) actor.rolesSummary else actor.spoilerSafeHook
                 val matches = actor.actorName.contains(q, ignoreCase = true) ||
                     visibleRoles.contains(q, ignoreCase = true) ||
@@ -752,12 +795,52 @@ object SmartQueueAndSearchEngine {
                     )
                 }
 
-            results += (actorHits + creatorHits)
+            val stanAndCreatorCameoHits = WorldBuildingAndCameoCatalog.STAN_LEE_AND_CREATOR_CAMEOS.mapNotNull { cc ->
+                val matches = cc.creatorName.contains(q, ignoreCase = true) ||
+                    cc.projectLabel.contains(q, ignoreCase = true) ||
+                    cc.roleOrQuoteDescription.contains(q, ignoreCase = true)
+                if (!matches) return@mapNotNull null
+                OmniSearchResultItem(
+                    id = "creator_cameo:${cc.id}",
+                    category = OmniSearchCategory.PEOPLE,
+                    title = "${cc.creatorName} Cameo — ${cc.projectLabel}",
+                    subtitle = "${cc.timestampHint} • ${cc.roleOrQuoteDescription.take(72)}",
+                    badge = "Cameo Checklist",
+                    relevanceScore = if (cc.creatorName.equals(q, ignoreCase = true)) 92 else 81,
+                    targetArchiveSubView = "CAMEO_CHECKLIST",
+                    targetTmdbId = cc.tmdbId
+                )
+            }
+
+            val variantCameoHits = WorldBuildingAndCameoCatalog.CAMEO_RADAR.mapNotNull { cameo ->
+                val parentWatched = cameo.appearingInTmdbId in watchedIds
+                val cameoUnlocked = spoilerShieldLevel.shouldRevealTwistOrCameo(parentWatched)
+                if (!cameoUnlocked) return@mapNotNull null
+                val matches = cameo.characterOrVariantName.contains(q, ignoreCase = true) ||
+                    cameo.portrayedBy.contains(q, ignoreCase = true) ||
+                    cameo.originUniverseTag.contains(q, ignoreCase = true) ||
+                    cameo.cameoContextNote.contains(q, ignoreCase = true)
+                if (!matches) return@mapNotNull null
+                val hostTitle = byId[cameo.appearingInTmdbId]?.catalog?.title ?: cameo.appearingInTmdbId
+                OmniSearchResultItem(
+                    id = "variant_cameo:${cameo.id}",
+                    category = OmniSearchCategory.PEOPLE,
+                    title = "${cameo.characterOrVariantName} (${cameo.portrayedBy})",
+                    subtitle = "Cameo in $hostTitle (${cameo.timestampHint}) • ${cameo.originUniverseTag}",
+                    badge = "Variant Radar",
+                    relevanceScore = 85,
+                    accentEarthId = cameo.originEarthId,
+                    targetArchiveSubView = "CAMEO_CHECKLIST",
+                    targetTmdbId = cameo.appearingInTmdbId
+                )
+            }
+
+            results += (actorHits + creatorHits + stanAndCreatorCameoHits + variantCameoHits)
                 .sortedByDescending { it.relevanceScore }
                 .take(limitPerCategory)
         }
 
-        // 6. Saved Watcher AI Briefings & TVA Retcon / Continuity Dossiers
+        // 6. Saved Watcher Briefings, TVA Retcons, Scene-by-Scene Flashback Maps, Mega-Corp Easter Eggs & Musical Leitmotifs
         if (categoryFilter == OmniSearchCategory.ALL || categoryFilter == OmniSearchCategory.WATCHER_RETCONS) {
             val watcherHits = savedWatcherThreads.mapNotNull { thread ->
                 val matches = thread.headline.contains(q, ignoreCase = true) ||
@@ -792,7 +875,70 @@ object SmartQueueAndSearchEngine {
                 )
             }
 
-            results += (watcherHits + retconHits)
+            val worldBuildingHits = WorldBuildingAndCameoCatalog.WORLD_BUILDING_INDEX.mapNotNull { wb ->
+                val matches = wb.organizationOrMotifName.contains(q, ignoreCase = true) ||
+                    wb.summary.contains(q, ignoreCase = true) ||
+                    wb.easterEggHighlights.any { it.contains(q, ignoreCase = true) }
+                if (!matches) return@mapNotNull null
+                OmniSearchResultItem(
+                    id = "wb:${wb.id}",
+                    category = OmniSearchCategory.WATCHER_RETCONS,
+                    title = wb.organizationOrMotifName,
+                    subtitle = "${wb.categoryLabel} (${wb.appearanceTmdbIds.size} titles) • ${wb.summary.take(68)}…",
+                    badge = "Easter Egg",
+                    relevanceScore = if (wb.organizationOrMotifName.contains(q, ignoreCase = true)) 95 else 82,
+                    targetArchiveSubView = "WORLD_EASTER_EGGS",
+                    targetTmdbId = wb.appearanceTmdbIds.firstOrNull()
+                )
+            }
+
+            val leitmotifHits = WorldBuildingAndCameoCatalog.MUSICAL_LEITMOTIFS.mapNotNull { motif ->
+                val hostTitle = byId[motif.tmdbId]?.catalog?.title ?: motif.tmdbId
+                val matches = motif.composer.contains(q, ignoreCase = true) ||
+                    motif.primaryMotifTitle.contains(q, ignoreCase = true) ||
+                    motif.callbackInsight.contains(q, ignoreCase = true)
+                if (!matches) return@mapNotNull null
+                OmniSearchResultItem(
+                    id = "motif:${motif.tmdbId}",
+                    category = OmniSearchCategory.WATCHER_RETCONS,
+                    title = "${motif.primaryMotifTitle} ($hostTitle)",
+                    subtitle = "Score Callback • ${motif.composer}: ${motif.callbackInsight.take(66)}…",
+                    badge = "Leitmotif",
+                    relevanceScore = if (motif.composer.contains(q, ignoreCase = true) || motif.primaryMotifTitle.contains(q, ignoreCase = true)) 88 else 76,
+                    targetArchiveSubView = "WORLD_EASTER_EGGS",
+                    targetTmdbId = motif.tmdbId
+                )
+            }
+
+            val sceneMapHits = MicroChronologyCatalog.SCENE_FLASHBACK_MAP.mapNotNull { breakdown ->
+                val filmWatched = breakdown.tmdbId in watchedIds
+                val matchingSegment = breakdown.segments.firstOrNull { seg ->
+                    val segUnlocked = !seg.isTwistSpoiler || spoilerShieldLevel.shouldRevealTwistOrCameo(filmWatched)
+                    seg.inUniverseEraOrYear.contains(q, ignoreCase = true) ||
+                        seg.locationLabel.contains(q, ignoreCase = true) ||
+                        (segUnlocked && seg.sceneDescription.contains(q, ignoreCase = true))
+                }
+                val titleMatches = breakdown.filmTitle.contains(q, ignoreCase = true) &&
+                    (q.contains("scene", ignoreCase = true) || q.contains("heist", ignoreCase = true) || q.contains("flashback", ignoreCase = true))
+                if (matchingSegment == null && !titleMatches) return@mapNotNull null
+                val sub = if (matchingSegment != null) {
+                    "${matchingSegment.timestampRange} • ${matchingSegment.inUniverseEraOrYear} (${matchingSegment.locationLabel})"
+                } else {
+                    breakdown.primaryYearLabel
+                }
+                OmniSearchResultItem(
+                    id = "scenemap:${breakdown.tmdbId}",
+                    category = OmniSearchCategory.WATCHER_RETCONS,
+                    title = "${breakdown.filmTitle} — Scene Chronology Map",
+                    subtitle = sub,
+                    badge = "Scene Map",
+                    relevanceScore = 84,
+                    targetArchiveSubView = "INTERCUTS",
+                    targetTmdbId = breakdown.tmdbId
+                )
+            }
+
+            results += (watcherHits + retconHits + worldBuildingHits + leitmotifHits + sceneMapHits)
                 .sortedByDescending { it.relevanceScore }
                 .take(limitPerCategory)
         }

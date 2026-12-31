@@ -112,13 +112,16 @@ import com.multiverse.continuity.data.local.entity.MediaCatalogEntity
 import com.multiverse.continuity.data.local.entity.SavedWatcherThreadEntity
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
 import com.multiverse.continuity.data.local.entity.UserWatchStateEntity
+import com.multiverse.continuity.data.preferences.SpoilerShieldLevel
 import com.multiverse.continuity.data.repository.EpisodePacingTag
 import com.multiverse.continuity.data.repository.MultiverseRepository
 import com.multiverse.continuity.data.repository.OfflineEpisodeCatalog
 import com.multiverse.continuity.domain.continuity.ContinuityGraphAnalyzer
 import com.multiverse.continuity.domain.continuity.SmartQueueAndSearchEngine
 import com.multiverse.continuity.domain.continuity.SnoozedQueueRule
+import com.multiverse.continuity.domain.lore.MicroChronologyCatalog
 import com.multiverse.continuity.domain.lore.WatcherContinuityEngine
+import com.multiverse.continuity.domain.lore.WorldBuildingAndCameoCatalog
 import com.multiverse.continuity.ui.components.MultiversePosterThumbnail
 import com.multiverse.continuity.ui.components.StreamerDeepLinker
 import com.multiverse.continuity.ui.components.rememberWatcherSpeechNarrator
@@ -176,6 +179,9 @@ fun WatchLogBottomSheet(
     initialFocusEpisodeNumber: Int? = null,
     isOnDeckPinned: Boolean = false,
     isSnoozed: Boolean = false,
+    spoilerShieldLevel: SpoilerShieldLevel = SpoilerShieldLevel.STRICT_FIRST_WATCH,
+    spottedCreatorCameoIds: Set<String> = emptySet(),
+    onToggleSpottedCreatorCameo: ((String) -> Unit)? = null,
     onDismiss: () -> Unit,
     onSave: (UserWatchStateEntity) -> Unit,
     onResetPin: (String) -> Unit,
@@ -214,6 +220,26 @@ fun WatchLogBottomSheet(
     val unlockImpact = remember(entry.catalog.tmdbId, activeEntries) {
         ContinuityGraphAnalyzer.computeDownstreamUnlockImpact(entry.catalog.tmdbId, activeEntries)
     }
+    val sceneBreakdown = remember(entry.catalog.tmdbId) {
+        MicroChronologyCatalog.sceneBreakdownFor(entry.catalog.tmdbId)
+    }
+    val multiverseCameos = remember(entry.catalog.tmdbId) {
+        WorldBuildingAndCameoCatalog.cameosForProject(entry.catalog.tmdbId)
+    }
+    val creatorCameos = remember(entry.catalog.tmdbId) {
+        WorldBuildingAndCameoCatalog.creatorCameosForProject(entry.catalog.tmdbId)
+    }
+    val relicTimelines = remember(entry.catalog.tmdbId) {
+        WorldBuildingAndCameoCatalog.relicsInvolvingProject(entry.catalog.tmdbId)
+    }
+    val musicalLeitmotif = remember(entry.catalog.tmdbId) {
+        WorldBuildingAndCameoCatalog.musicalLeitmotifFor(entry.catalog.tmdbId)
+    }
+    val worldBuildingThreads = remember(entry.catalog.tmdbId) {
+        WorldBuildingAndCameoCatalog.worldBuildingThreadsForProject(entry.catalog.tmdbId)
+    }
+    var revealedCameoIds by remember(entry.catalog.tmdbId) { mutableStateOf<Set<String>>(emptySet()) }
+    var revealedSceneSpoilerIndices by remember(entry.catalog.tmdbId) { mutableStateOf<Set<Int>>(emptySet()) }
 
     val activeTheaterSession by WearSyncBridge.theaterSessionFlow.collectAsStateWithLifecycle()
     val isThisInTheater = activeTheaterSession?.tmdbId == entry.catalog.tmdbId
@@ -324,8 +350,8 @@ fun WatchLogBottomSheet(
     var postCreditsWatched by remember(entry.catalog.tmdbId) {
         mutableStateOf(existing?.postCreditsWatched ?: false)
     }
-    var revealPostCreditsHint by remember(entry.catalog.tmdbId) {
-        mutableStateOf(existing?.isWatched == true)
+    var revealPostCreditsHint by remember(entry.catalog.tmdbId, spoilerShieldLevel) {
+        mutableStateOf(spoilerShieldLevel.shouldRevealTwistOrCameo(existing?.isWatched == true))
     }
     var watchedDate by remember(entry.catalog.tmdbId) {
         mutableStateOf(existing?.watchedDate.orEmpty())
@@ -1046,7 +1072,8 @@ fun WatchLogBottomSheet(
                                             val epNote = episodeNotesMap[ep.episodeNumber.toString()].orEmpty()
                                             val offlineMeta = offlineMetaByEp[ep.episodeNumber]
                                                 ?: OfflineEpisodeCatalog.resolveEpisode(seriesId, seasonNum, ep.episodeNumber, null)
-                                            val synopsisVisible = epChecked || ep.episodeNumber in revealedEpisodeSynopses
+                                            val synopsisVisible = spoilerShieldLevel.shouldRevealEpisodeSynopsis(epChecked) ||
+                                                ep.episodeNumber in revealedEpisodeSynopses
 
                                             val rowModifier = if (isFocusedMatch) {
                                                 Modifier
@@ -1765,6 +1792,387 @@ fun WatchLogBottomSheet(
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.tertiary
                                         )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Series II Wave 2 #1: Timestamped Scene-by-Scene Flashback & Time-Heist Map
+                        sceneBreakdown?.let { breakdown ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "⏱ Scene-by-Scene Chronology (${breakdown.primaryYearLabel})",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = breakdown.overviewNote,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    breakdown.segments.forEachIndexed { segIdx, seg ->
+                                        val segRevealed = !seg.isTwistSpoiler ||
+                                            spoilerShieldLevel.shouldRevealTwistOrCameo(isWatched) ||
+                                            segIdx in revealedSceneSpoilerIndices
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable(enabled = seg.isTwistSpoiler && !spoilerShieldLevel.shouldRevealTwistOrCameo(isWatched)) {
+                                                    revealedSceneSpoilerIndices = if (segIdx in revealedSceneSpoilerIndices) {
+                                                        revealedSceneSpoilerIndices - segIdx
+                                                    } else {
+                                                        revealedSceneSpoilerIndices + segIdx
+                                                    }
+                                                }
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        text = "${seg.inUniverseEraOrYear} • ${seg.locationLabel}",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.secondary,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    Text(
+                                                        text = seg.timestampRange,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                                Text(
+                                                    text = if (segRevealed) seg.sceneDescription else "Spoiler Shield • Tap to peek twist timestamp detail",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = if (segRevealed) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.tertiary
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Series II Wave 2 #2: Spoiler-Shielded Multiverse Cameo & Variant Radar
+                        if (multiverseCameos.isNotEmpty()) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "🌀 Multiverse Cameo & Variant Radar (${multiverseCameos.size})",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.tertiary
+                                    )
+                                    multiverseCameos.forEach { cameo ->
+                                        val isCameoRevealed = spoilerShieldLevel.shouldRevealTwistOrCameo(isWatched) ||
+                                            cameo.id in revealedCameoIds
+                                        val priorEntry = cameo.priorAppearanceTmdbId?.let { pid ->
+                                            activeEntries.firstOrNull { it.catalog.tmdbId == pid }
+                                        }
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    if (!spoilerShieldLevel.shouldRevealTwistOrCameo(isWatched)) {
+                                                        revealedCameoIds = if (cameo.id in revealedCameoIds) {
+                                                            revealedCameoIds - cameo.id
+                                                        } else {
+                                                            revealedCameoIds + cameo.id
+                                                        }
+                                                    }
+                                                }
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                if (isCameoRevealed) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Text(
+                                                            text = "${cameo.characterOrVariantName} (${cameo.portrayedBy})",
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            fontWeight = FontWeight.Bold,
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                        Text(
+                                                            text = cameo.timestampHint,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.primary
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = "Origin: ${cameo.originUniverseTag}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.secondary
+                                                    )
+                                                    Text(
+                                                        text = cameo.cameoContextNote,
+                                                        style = MaterialTheme.typography.bodySmall
+                                                    )
+                                                    if (priorEntry != null && onSelectAnotherEntry != null) {
+                                                        AssistChip(
+                                                            onClick = { onSelectAnotherEntry(priorEntry) },
+                                                            label = {
+                                                                Text(
+                                                                    text = (if (priorEntry.isWatched) "✓ Prior: " else "→ Prior: ") + priorEntry.catalog.title,
+                                                                    style = MaterialTheme.typography.labelSmall
+                                                                )
+                                                            }
+                                                        )
+                                                    }
+                                                } else {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Column(modifier = Modifier.weight(1f)) {
+                                                            Text(
+                                                                text = "Spoiler Shield • ${cameo.safeTeaserLabel}",
+                                                                style = MaterialTheme.typography.labelMedium,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                color = MaterialTheme.colorScheme.tertiary
+                                                            )
+                                                            Text(
+                                                                text = "Origin Earth: ${cameo.originEarthId.canonicalName} • Tap to reveal variant",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                            )
+                                                        }
+                                                        Icon(
+                                                            imageVector = Icons.Default.Visibility,
+                                                            contentDescription = "Reveal Cameo",
+                                                            tint = MaterialTheme.colorScheme.tertiary,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Series II Wave 2 #4: Stan Lee & Comic-Creator Cameo Collectible Checklist
+                        if (creatorCameos.isNotEmpty()) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "🕶 Stan Lee & Comic-Creator Cameos (${creatorCameos.count { it.id in spottedCreatorCameoIds }}/${creatorCameos.size} Spotted)",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                    creatorCameos.forEach { cc ->
+                                        val isSpotted = cc.id in spottedCreatorCameoIds
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = "${cc.creatorName} (${cc.creatorType.badgeLabel})",
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                        Text(
+                                                            text = "Timestamp: ${cc.timestampHint}",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.primary
+                                                        )
+                                                    }
+                                                    if (onToggleSpottedCreatorCameo != null) {
+                                                        FilterChip(
+                                                            selected = isSpotted,
+                                                            onClick = { onToggleSpottedCreatorCameo(cc.id) },
+                                                            leadingIcon = if (isSpotted) {
+                                                                { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                                            } else null,
+                                                            label = {
+                                                                Text(
+                                                                    text = if (isSpotted) "Spotted ✓" else "Spot",
+                                                                    style = MaterialTheme.typography.labelSmall
+                                                                )
+                                                            }
+                                                        )
+                                                    }
+                                                }
+                                                Text(
+                                                    text = cc.roleOrQuoteDescription,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Series II Wave 2 #3: Relic & MacGuffin Chain-of-Custody Transitions
+                        if (relicTimelines.isNotEmpty()) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "💎 Relic & MacGuffin Custody (${relicTimelines.size})",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    relicTimelines.forEach { relic ->
+                                        val matchingSteps = relic.steps.filter { it.tmdbId == entry.catalog.tmdbId }
+                                        matchingSteps.forEach { step ->
+                                            val stepRevealed = !step.isTwistSpoiler ||
+                                                spoilerShieldLevel.shouldRevealTwistOrCameo(isWatched)
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                shape = RoundedCornerShape(8.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(8.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "${relic.relicName} • Step ${step.stepNumber}/${relic.steps.size} (${step.yearOrEraLabel})",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.secondary
+                                                    )
+                                                    Text(
+                                                        text = if (stepRevealed) {
+                                                            "Custody: ${step.holderOrGuardian} — ${step.custodyTransitionNote}"
+                                                        } else {
+                                                            "Spoiler Shield • Custody transition unlocked after watching (or inspect in Lore → Relic Custody)"
+                                                        },
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = if (stepRevealed) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.tertiary
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Series II Wave 2 #6: Musical Leitmotif & Theme Callback Notes
+                        musicalLeitmotif?.let { motif ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Text(
+                                        text = "🎵 Musical Leitmotif & Score Callbacks",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = "${motif.primaryMotifTitle} • ${motif.composer}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                    Text(
+                                        text = motif.callbackInsight,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+
+                        // Series II Wave 2 #5: In-Universe Mega-Corp & World-Building Easter Eggs
+                        if (worldBuildingThreads.isNotEmpty()) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "🏢 World-Building & Mega-Corp Threads (${worldBuildingThreads.size})",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                    worldBuildingThreads.forEach { thread ->
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                text = "${thread.organizationOrMotifName} (${thread.categoryLabel})",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = thread.summary,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                     }
                                 }
                             }

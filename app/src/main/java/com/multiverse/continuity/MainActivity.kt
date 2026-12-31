@@ -906,6 +906,9 @@ private fun MultiverseAppShell(
                                         savedWatcherThreads = savedWatcherThreads,
                                         completedQuizIds = settingsState.savedSettings.completedQuizIds,
                                         bestAllTimeQuizStreak = settingsState.savedSettings.bestAllTimeQuizStreak,
+                                        spoilerShieldLevel = state.spoilerShieldLevel,
+                                        spottedCreatorCameoIds = state.spottedCreatorCameoIds,
+                                        onToggleSpottedCreatorCameo = timelineViewModel::toggleSpottedCreatorCameo,
                                         deepJumpRequest = loreDeepJumpRequest,
                                         onConsumeDeepJump = { loreDeepJumpRequest = null },
                                         onOpenWatchLog = handleEntryTap,
@@ -1264,6 +1267,9 @@ private fun MultiverseAppShell(
             initialFocusEpisodeNumber = activeWatchLogFocusEpisode,
             isOnDeckPinned = liveEntry.catalog.tmdbId in state.onDeckTmdbIds,
             isSnoozed = isEntrySnoozed,
+            spoilerShieldLevel = state.spoilerShieldLevel,
+            spottedCreatorCameoIds = state.spottedCreatorCameoIds,
+            onToggleSpottedCreatorCameo = timelineViewModel::toggleSpottedCreatorCameo,
             onDismiss = {
                 activeWatchLogFocusEpisode = null
                 activeWatchLogEntry = null
@@ -1302,6 +1308,7 @@ private fun MultiverseAppShell(
             initialQuery = state.searchQuery,
             activeEntries = state.activeEntries,
             savedWatcherThreads = savedWatcherThreads,
+            spoilerShieldLevel = state.spoilerShieldLevel,
             showInlineTimelineFilterAction = currentTab == MainTab.TIMELINE,
             onApplyInlineTimelineFilter = { inlineQuery ->
                 showSearchBar = true
@@ -1310,77 +1317,90 @@ private fun MultiverseAppShell(
             onDismiss = { showOmniSearchOverlay = false },
             onSelectResult = { hit ->
                 showSettingsScreen = false
-                when (hit.category) {
-                    OmniSearchCategory.PROJECTS -> {
-                        val target = hit.targetTmdbId?.let { id ->
-                            state.activeEntries.firstOrNull { it.catalog.tmdbId == id }
+                if (hit.targetArchiveSubView != null) {
+                    val cleanSeed = hit.title
+                        .substringBefore(" —")
+                        .substringBefore(" (")
+                        .trim()
+                    loreDeepJumpRequest = LoreDeepJumpRequest(
+                        targetSubTab = LoreSectionTab.INTERCUTS,
+                        archiveSubViewName = hit.targetArchiveSubView,
+                        searchQuerySeed = cleanSeed
+                    )
+                    currentTab = MainTab.LORE
+                } else {
+                    when (hit.category) {
+                        OmniSearchCategory.PROJECTS -> {
+                            val target = hit.targetTmdbId?.let { id ->
+                                state.activeEntries.firstOrNull { it.catalog.tmdbId == id }
+                            }
+                            if (target != null) {
+                                handleEntryTapWithEpisode(target, null)
+                            }
                         }
-                        if (target != null) {
-                            handleEntryTapWithEpisode(target, null)
-                        }
-                    }
 
-                    OmniSearchCategory.EPISODES -> {
-                        val target = hit.targetTmdbId?.let { id ->
-                            state.activeEntries.firstOrNull { it.catalog.tmdbId == id }
+                        OmniSearchCategory.EPISODES -> {
+                            val target = hit.targetTmdbId?.let { id ->
+                                state.activeEntries.firstOrNull { it.catalog.tmdbId == id }
+                            }
+                            if (target != null) {
+                                activeWatchLogFocusEpisode = hit.targetEpisodeNumber
+                                activeWatchLogEntry = target
+                            }
                         }
-                        if (target != null) {
-                            activeWatchLogFocusEpisode = hit.targetEpisodeNumber
-                            activeWatchLogEntry = target
-                        }
-                    }
 
-                    OmniSearchCategory.CODEX -> {
-                        loreDeepJumpRequest = LoreDeepJumpRequest(
-                            targetSubTab = LoreSectionTab.CODEX,
-                            focusCodexId = hit.targetCodexId,
-                            searchQuerySeed = hit.title
-                        )
-                        currentTab = MainTab.LORE
-                    }
-
-                    OmniSearchCategory.STINGERS -> {
-                        val target = hit.targetTmdbId?.let { id ->
-                            state.activeEntries.firstOrNull { it.catalog.tmdbId == id }
-                        }
-                        loreDeepJumpRequest = LoreDeepJumpRequest(
-                            targetSubTab = LoreSectionTab.INTERCUTS,
-                            archiveSubViewName = "STINGER_VAULT",
-                            searchQuerySeed = target?.catalog?.title ?: hit.title.substringBefore(" —")
-                        )
-                        currentTab = MainTab.LORE
-                    }
-
-                    OmniSearchCategory.PEOPLE -> {
-                        if (hit.targetActorId != null) {
+                        OmniSearchCategory.CODEX -> {
                             loreDeepJumpRequest = LoreDeepJumpRequest(
-                                targetSubTab = LoreSectionTab.INTERCUTS,
-                                archiveSubViewName = "ACTOR_VARIANTS",
+                                targetSubTab = LoreSectionTab.CODEX,
+                                focusCodexId = hit.targetCodexId,
                                 searchQuerySeed = hit.title
                             )
                             currentTab = MainTab.LORE
-                        } else {
-                            currentTab = MainTab.STATS
                         }
-                    }
 
-                    OmniSearchCategory.WATCHER_RETCONS -> {
-                        if (hit.targetRetconId != null) {
+                        OmniSearchCategory.STINGERS -> {
+                            val target = hit.targetTmdbId?.let { id ->
+                                state.activeEntries.firstOrNull { it.catalog.tmdbId == id }
+                            }
                             loreDeepJumpRequest = LoreDeepJumpRequest(
                                 targetSubTab = LoreSectionTab.INTERCUTS,
-                                archiveSubViewName = "CHRONOLOGY_RETCONS",
-                                focusRetconId = hit.targetRetconId
-                            )
-                            currentTab = MainTab.LORE
-                        } else {
-                            loreDeepJumpRequest = LoreDeepJumpRequest(
-                                targetSubTab = LoreSectionTab.WATCHER_AI
+                                archiveSubViewName = "STINGER_VAULT",
+                                searchQuerySeed = target?.catalog?.title ?: hit.title.substringBefore(" —")
                             )
                             currentTab = MainTab.LORE
                         }
-                    }
 
-                    OmniSearchCategory.ALL -> Unit
+                        OmniSearchCategory.PEOPLE -> {
+                            if (hit.targetActorId != null) {
+                                loreDeepJumpRequest = LoreDeepJumpRequest(
+                                    targetSubTab = LoreSectionTab.INTERCUTS,
+                                    archiveSubViewName = "ACTOR_VARIANTS",
+                                    searchQuerySeed = hit.title
+                                )
+                                currentTab = MainTab.LORE
+                            } else {
+                                currentTab = MainTab.STATS
+                            }
+                        }
+
+                        OmniSearchCategory.WATCHER_RETCONS -> {
+                            if (hit.targetRetconId != null) {
+                                loreDeepJumpRequest = LoreDeepJumpRequest(
+                                    targetSubTab = LoreSectionTab.INTERCUTS,
+                                    archiveSubViewName = "CHRONOLOGY_RETCONS",
+                                    focusRetconId = hit.targetRetconId
+                                )
+                                currentTab = MainTab.LORE
+                            } else {
+                                loreDeepJumpRequest = LoreDeepJumpRequest(
+                                    targetSubTab = LoreSectionTab.WATCHER_AI
+                                )
+                                currentTab = MainTab.LORE
+                            }
+                        }
+
+                        OmniSearchCategory.ALL -> Unit
+                    }
                 }
             }
         )

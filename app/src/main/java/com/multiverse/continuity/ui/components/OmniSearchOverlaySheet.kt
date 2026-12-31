@@ -60,25 +60,27 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.multiverse.continuity.data.local.entity.SavedWatcherThreadEntity
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
+import com.multiverse.continuity.data.preferences.SpoilerShieldLevel
 import com.multiverse.continuity.domain.continuity.OmniSearchCategory
 import com.multiverse.continuity.domain.continuity.OmniSearchResultItem
 import com.multiverse.continuity.domain.continuity.SmartQueueAndSearchEngine
 import com.multiverse.continuity.ui.theme.badgeColor
 
 private val OMNI_STARTER_SUGGESTIONS = listOf(
+    "Roxxon",
+    "Stan Lee",
+    "Tesseract",
     "Turn, Turn, Turn",
     "Doctor Doom",
-    "Darkhold",
-    "Genosha",
-    "Glorious Purpose",
-    "Russo",
-    "Madripoor",
-    "8 Years Later"
+    "Silvestri",
+    "Camp Lehigh",
+    "Darkhold"
 )
 
 /**
- * Wave 11 #1: Universal Cross-Tab Omni-Search Overlay accessible from every tab.
+ * Wave 11 & Wave 12 Universal Cross-Tab Omni-Search Overlay accessible from every tab.
  * Queries Timeline blocks, 1,000+ Episodes & Notes, 111 Codex entries, Post-Credits Stingers,
+ * Relic Custody, Stan Lee & Multiverse Cameos, Mega-Corp Easter Eggs, Musical Leitmotifs,
  * 24 Actor Variants, 28 Directors/Showrunners/Composers, 12 TVA Retcons, and Saved Watcher threads.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -87,6 +89,7 @@ fun OmniSearchOverlaySheet(
     initialQuery: String = "",
     activeEntries: List<TimelineEntryRelation>,
     savedWatcherThreads: List<SavedWatcherThreadEntity>,
+    spoilerShieldLevel: SpoilerShieldLevel = SpoilerShieldLevel.STRICT_FIRST_WATCH,
     showInlineTimelineFilterAction: Boolean,
     onApplyInlineTimelineFilter: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -103,13 +106,14 @@ fun OmniSearchOverlaySheet(
         runCatching { focusRequester.requestFocus() }
     }
 
-    val results = remember(query, selectedCategory, activeEntries, savedWatcherThreads) {
+    val results = remember(query, selectedCategory, activeEntries, savedWatcherThreads, spoilerShieldLevel) {
         SmartQueueAndSearchEngine.executeOmniSearch(
             rawQuery = query,
             activeEntries = activeEntries,
             savedWatcherThreads = savedWatcherThreads,
+            spoilerShieldLevel = spoilerShieldLevel,
             categoryFilter = selectedCategory,
-            limitPerCategory = if (selectedCategory == OmniSearchCategory.ALL) 8 else 25
+            limitPerCategory = if (selectedCategory == OmniSearchCategory.ALL) 9 else 25
         )
     }
 

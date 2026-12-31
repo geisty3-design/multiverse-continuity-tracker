@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -104,10 +105,12 @@ import com.multiverse.continuity.core.qr.ScannableQrCodeCanvas
 import com.multiverse.continuity.data.local.entity.CustomWatchlistEntity
 import com.multiverse.continuity.data.local.entity.SavedWatcherThreadEntity
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
+import com.multiverse.continuity.data.preferences.SpoilerShieldLevel
 import com.multiverse.continuity.data.repository.WatchStateBackupManager
 import com.multiverse.continuity.domain.lore.ActorVariantEntry
 import com.multiverse.continuity.domain.lore.CodexCategory
 import com.multiverse.continuity.domain.lore.CodexEntry
+import com.multiverse.continuity.domain.lore.CreatorCameoType
 import com.multiverse.continuity.domain.lore.MicroChronologyCatalog
 import com.multiverse.continuity.domain.lore.MultiverseCodexCatalog
 import com.multiverse.continuity.domain.lore.QuizFocusCategory
@@ -117,6 +120,7 @@ import com.multiverse.continuity.domain.lore.WatcherContinuityEngine
 import com.multiverse.continuity.domain.lore.WatcherMoodVibe
 import com.multiverse.continuity.domain.lore.WatcherQuizQuestion
 import com.multiverse.continuity.domain.lore.WatcherReply
+import com.multiverse.continuity.domain.lore.WorldBuildingAndCameoCatalog
 import com.multiverse.continuity.ui.components.rememberWatcherSpeechNarrator
 import com.multiverse.continuity.ui.theme.badgeColor
 import kotlinx.coroutines.launch
@@ -151,7 +155,10 @@ private enum class WatcherSubMode(val label: String) {
 
 private enum class ArchiveSubView(val label: String) {
     STINGER_VAULT("Stinger Vault"),
-    INTERCUTS("Scene Intercuts"),
+    INTERCUTS("Scene Chronology"),
+    RELIC_CUSTODY("Relic Custody"),
+    CAMEO_CHECKLIST("Cameos & Stan Lee"),
+    WORLD_EASTER_EGGS("World & Score"),
     ACTOR_VARIANTS("Actor Variants"),
     CHRONOLOGY_RETCONS("Years & Retcons")
 }
@@ -203,6 +210,9 @@ fun LoreHubScreen(
     savedWatcherThreads: List<SavedWatcherThreadEntity> = emptyList(),
     completedQuizIds: Set<String> = emptySet(),
     bestAllTimeQuizStreak: Int = 0,
+    spoilerShieldLevel: SpoilerShieldLevel = SpoilerShieldLevel.STRICT_FIRST_WATCH,
+    spottedCreatorCameoIds: Set<String> = emptySet(),
+    onToggleSpottedCreatorCameo: (String) -> Unit = {},
     initialSubTab: LoreSectionTab = LoreSectionTab.WATCHER_AI,
     deepJumpRequest: LoreDeepJumpRequest? = null,
     onConsumeDeepJump: () -> Unit = {},
@@ -259,6 +269,7 @@ fun LoreHubScreen(
                 savedWatcherThreads = savedWatcherThreads,
                 completedQuizIds = completedQuizIds,
                 bestAllTimeQuizStreak = bestAllTimeQuizStreak,
+                spoilerShieldLevel = spoilerShieldLevel,
                 onOpenWatchLog = onOpenWatchLog,
                 onSaveCustomWatchlist = { wl ->
                     onSaveCustomWatchlist(wl)
@@ -271,6 +282,7 @@ fun LoreHubScreen(
 
             LoreSectionTab.CODEX -> CodexSection(
                 activeEntries = activeEntries,
+                spoilerShieldLevel = spoilerShieldLevel,
                 deepJumpRequest = deepJumpRequest?.takeIf { it.targetSubTab == LoreSectionTab.CODEX },
                 onConsumeDeepJump = onConsumeDeepJump,
                 onOpenWatchLog = onOpenWatchLog,
@@ -292,6 +304,9 @@ fun LoreHubScreen(
 
             LoreSectionTab.INTERCUTS -> MultiverseArchivesSection(
                 activeEntries = activeEntries,
+                spoilerShieldLevel = spoilerShieldLevel,
+                spottedCreatorCameoIds = spottedCreatorCameoIds,
+                onToggleSpottedCreatorCameo = onToggleSpottedCreatorCameo,
                 deepJumpRequest = deepJumpRequest?.takeIf { it.targetSubTab == LoreSectionTab.INTERCUTS },
                 onConsumeDeepJump = onConsumeDeepJump,
                 onOpenWatchLog = onOpenWatchLog,
@@ -314,6 +329,7 @@ private fun WatcherAiSection(
     savedWatcherThreads: List<SavedWatcherThreadEntity>,
     completedQuizIds: Set<String>,
     bestAllTimeQuizStreak: Int,
+    spoilerShieldLevel: SpoilerShieldLevel,
     onOpenWatchLog: (TimelineEntryRelation) -> Unit,
     onSaveCustomWatchlist: (CustomWatchlistEntity) -> Unit,
     onSaveWatcherThread: (SavedWatcherThreadEntity) -> Unit,
@@ -325,7 +341,9 @@ private fun WatcherAiSection(
     val speechNarrator = rememberWatcherSpeechNarrator()
     var subMode by rememberSaveable { mutableStateOf(WatcherSubMode.QA) }
     var questionDraft by rememberSaveable { mutableStateOf("") }
-    var enforceSpoilerShield by rememberSaveable { mutableStateOf(true) }
+    var enforceSpoilerShield by rememberSaveable(spoilerShieldLevel) {
+        mutableStateOf(spoilerShieldLevel != SpoilerShieldLevel.REWATCHER_OPEN)
+    }
     var isAsking by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf<List<Pair<String, WatcherReply>>>(emptyList()) }
     var savedSearchQuery by rememberSaveable { mutableStateOf("") }
@@ -1732,6 +1750,7 @@ private fun TrialOfTheWatcherQuizCard(
 @Composable
 private fun CodexSection(
     activeEntries: List<TimelineEntryRelation>,
+    spoilerShieldLevel: SpoilerShieldLevel = SpoilerShieldLevel.STRICT_FIRST_WATCH,
     deepJumpRequest: LoreDeepJumpRequest? = null,
     onConsumeDeepJump: () -> Unit = {},
     onOpenWatchLog: (TimelineEntryRelation) -> Unit,
@@ -1934,6 +1953,7 @@ private fun CodexSection(
                     CodexEntryCard(
                         codex = codex,
                         appearances = codex.appearanceTmdbIds.mapNotNull { byId[it] },
+                        spoilerShieldLevel = spoilerShieldLevel,
                         isExpanded = expandedCodexId == codex.id,
                         onToggleExpand = {
                             expandedCodexId = if (expandedCodexId == codex.id) null else codex.id
@@ -1954,6 +1974,7 @@ private fun CodexSection(
 private fun CodexEntryCard(
     codex: CodexEntry,
     appearances: List<TimelineEntryRelation>,
+    spoilerShieldLevel: SpoilerShieldLevel,
     isExpanded: Boolean,
     onToggleExpand: () -> Unit,
     onSaveAsWatchlist: () -> Unit,
@@ -1964,11 +1985,12 @@ private fun CodexEntryCard(
     var peekFullLore by rememberSaveable(codex.id) { mutableStateOf(false) }
     val watchedCount = appearances.count { it.isWatched }
     val totalCount = appearances.size.coerceAtLeast(1)
-    val report = remember(codex.id, appearances, peekFullLore) {
+    val shieldActive = spoilerShieldLevel != SpoilerShieldLevel.REWATCHER_OPEN && !peekFullLore
+    val report = remember(codex.id, appearances, shieldActive) {
         MultiverseCodexCatalog.progressiveReport(
             codex = codex,
             appearances = appearances,
-            spoilerShieldOn = !peekFullLore
+            spoilerShieldOn = shieldActive
         )
     }
     val culminatingTarget = appearances.lastOrNull()
@@ -2171,6 +2193,9 @@ private fun CodexEntryCard(
 @Composable
 private fun MultiverseArchivesSection(
     activeEntries: List<TimelineEntryRelation>,
+    spoilerShieldLevel: SpoilerShieldLevel = SpoilerShieldLevel.STRICT_FIRST_WATCH,
+    spottedCreatorCameoIds: Set<String> = emptySet(),
+    onToggleSpottedCreatorCameo: (String) -> Unit = {},
     deepJumpRequest: LoreDeepJumpRequest? = null,
     onConsumeDeepJump: () -> Unit = {},
     onOpenWatchLog: (TimelineEntryRelation) -> Unit,
@@ -2180,6 +2205,22 @@ private fun MultiverseArchivesSection(
 ) {
     var subView by rememberSaveable { mutableStateOf(ArchiveSubView.STINGER_VAULT) }
     var expandedGuideId by rememberSaveable { mutableStateOf<String?>("furys_big_week") }
+    var showSingleFilmFlashbackMaps by rememberSaveable { mutableStateOf(false) }
+    var expandedFlashbackFilmId by rememberSaveable { mutableStateOf<String?>("movie:299534") }
+
+    // Relic Custody state
+    var relicSearchQuery by rememberSaveable { mutableStateOf("") }
+    var expandedRelicId by rememberSaveable { mutableStateOf<String?>("relic_space_stone_tesseract") }
+
+    // Cameos & Stan Lee Checklist state
+    var cameoFilterMode by rememberSaveable { mutableStateOf("ALL_CREATORS") }
+    var cameoSearchQuery by rememberSaveable { mutableStateOf("") }
+    var revealedVariantCameoIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    // World-Building & Musical Leitmotif state
+    var showMusicalLeitmotifsSubTab by rememberSaveable { mutableStateOf(false) }
+    var worldSearchQuery by rememberSaveable { mutableStateOf("") }
+    var expandedWorldThreadId by rememberSaveable { mutableStateOf<String?>("wb_roxxon_corp") }
 
     // Stinger Vault state
     var stingerFilter by rememberSaveable { mutableStateOf(StingerVaultFilter.ALL) }
@@ -2207,13 +2248,46 @@ private fun MultiverseArchivesSection(
                     stingerFilter = StingerVaultFilter.ALL
                     stingerSearchQuery = req.searchQuerySeed.orEmpty()
                 }
+                ArchiveSubView.INTERCUTS -> {
+                    val seed = req.searchQuerySeed.orEmpty()
+                    if (seed.isNotBlank()) {
+                        val matchFilm = MicroChronologyCatalog.SCENE_FLASHBACK_MAP.firstOrNull {
+                            it.filmTitle.contains(seed, ignoreCase = true)
+                        }
+                        if (matchFilm != null) {
+                            showSingleFilmFlashbackMaps = true
+                            expandedFlashbackFilmId = matchFilm.tmdbId
+                        }
+                    }
+                }
+                ArchiveSubView.RELIC_CUSTODY -> {
+                    relicSearchQuery = req.searchQuerySeed.orEmpty()
+                    WorldBuildingAndCameoCatalog.RELIC_CUSTODY_TIMELINES.firstOrNull {
+                        it.relicName.contains(relicSearchQuery, ignoreCase = true)
+                    }?.let { expandedRelicId = it.id }
+                }
+                ArchiveSubView.CAMEO_CHECKLIST -> {
+                    cameoSearchQuery = req.searchQuerySeed.orEmpty()
+                }
+                ArchiveSubView.WORLD_EASTER_EGGS -> {
+                    val seed = req.searchQuerySeed.orEmpty()
+                    worldSearchQuery = seed
+                    val matchesMotifOnly = seed.isNotBlank() &&
+                        WorldBuildingAndCameoCatalog.WORLD_BUILDING_INDEX.none {
+                            it.organizationOrMotifName.contains(seed, ignoreCase = true)
+                        } &&
+                        WorldBuildingAndCameoCatalog.MUSICAL_LEITMOTIFS.any {
+                            it.primaryMotifTitle.contains(seed, ignoreCase = true) ||
+                                it.composer.contains(seed, ignoreCase = true)
+                        }
+                    showMusicalLeitmotifsSubTab = matchesMotifOnly
+                }
                 ArchiveSubView.ACTOR_VARIANTS -> {
                     actorSearchQuery = req.searchQuerySeed.orEmpty()
                 }
                 ArchiveSubView.CHRONOLOGY_RETCONS -> {
                     req.focusRetconId?.let { expandedRetconId = it }
                 }
-                ArchiveSubView.INTERCUTS -> Unit
             }
         }
         onConsumeDeepJump()
@@ -2355,7 +2429,8 @@ private fun MultiverseArchivesSection(
                     }
 
                     items(filteredStingers, key = { "stinger_${it.first.catalog.tmdbId}" }) { (item, analysis) ->
-                        val unlocked = item.isWatched || item.catalog.tmdbId in revealedStingerIds
+                        val unlocked = spoilerShieldLevel.shouldRevealTwistOrCameo(item.isWatched) ||
+                            item.catalog.tmdbId in revealedStingerIds
                         val statusBadgeColor = when (analysis.status) {
                             StingerPayoffStatus.PAID_OFF -> MaterialTheme.colorScheme.primary
                             StingerPayoffStatus.PENDING_DOOMSDAY_CLIMAX -> MaterialTheme.colorScheme.tertiary
@@ -2476,15 +2551,254 @@ private fun MultiverseArchivesSection(
                     modifier = Modifier.fillMaxSize()
                 ) {
                     item {
-                        Text(
-                            text = "Scene-level simultaneous timestamp guides for overlapping Marvel films, One-Shots, and TV episodes.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(
+                                    selected = !showSingleFilmFlashbackMaps,
+                                    onClick = { showSingleFilmFlashbackMaps = false },
+                                    label = { Text("Multi-Film Intercuts (${MicroChronologyCatalog.GUIDES.size})", style = MaterialTheme.typography.labelSmall) }
+                                )
+                                FilterChip(
+                                    selected = showSingleFilmFlashbackMaps,
+                                    onClick = { showSingleFilmFlashbackMaps = true },
+                                    label = { Text("Flashback & Time-Heist Maps (${MicroChronologyCatalog.SCENE_FLASHBACK_MAP.size})", style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                            Text(
+                                text = if (!showSingleFilmFlashbackMaps) {
+                                    "Scene-level simultaneous timestamp guides for overlapping Marvel films, One-Shots, and TV episodes."
+                                } else {
+                                    "Exact HH:MM:SS scene chronology maps for time-spanning films (Endgame Time Heist, Eternals 5000 BC–2024, Black Widow 1995/2016/2023, First Steps 1960–1968, and more)."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    if (!showSingleFilmFlashbackMaps) {
+                        items(MicroChronologyCatalog.GUIDES, key = { it.id }) { guide ->
+                            val isExpanded = expandedGuideId == guide.id
+                            val involvedEntries = guide.involvedTmdbIds.mapNotNull { byId[it] }
+                            val watchedCount = involvedEntries.count { it.isWatched }
+                            val totalCount = involvedEntries.size.coerceAtLeast(1)
+
+                            Card(
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { expandedGuideId = if (isExpanded) null else guide.id }
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(guide.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                            Text(guide.eraLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                        }
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text("$watchedCount/${involvedEntries.size}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.Bold)
+                                            Icon(if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null)
+                                        }
+                                    }
+                                    LinearProgressIndicator(
+                                        progress = { (watchedCount.toFloat() / totalCount.toFloat()).coerceIn(0f, 1f) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Text(guide.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (isExpanded) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                onBuildCustomWatchlist(
+                                                    CustomWatchlistEntity(
+                                                        listId = "intercut_${guide.id}_${System.currentTimeMillis()}",
+                                                        name = guide.title,
+                                                        description = guide.eraLabel,
+                                                        tmdbIds = guide.involvedTmdbIds.distinct(),
+                                                        createdAtEpochMs = System.currentTimeMillis()
+                                                    )
+                                                )
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Icon(Icons.Default.PlaylistAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Build Intercut Playlist (${guide.involvedTmdbIds.distinct().size} Blocks)")
+                                        }
+                                        HorizontalDivider()
+                                        guide.steps.forEachIndexed { idx, step ->
+                                            val entry = byId[step.tmdbId]
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable(enabled = entry != null) { entry?.let(onOpenWatchLog) }
+                                            ) {
+                                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween
+                                                    ) {
+                                                        Text(
+                                                            text = "${idx + 1}. ${entry?.catalog?.title ?: step.tmdbId}",
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = if (entry?.isWatched == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                                        )
+                                                        Text(step.timestampCue, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+                                                    }
+                                                    Text(step.sceneNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        items(MicroChronologyCatalog.SCENE_FLASHBACK_MAP, key = { "flashback_${it.tmdbId}" }) { breakdown ->
+                            val isExpanded = expandedFlashbackFilmId == breakdown.tmdbId
+                            val hostEntry = byId[breakdown.tmdbId]
+                            val hostWatched = hostEntry?.isWatched == true
+
+                            Card(
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { expandedFlashbackFilmId = if (isExpanded) null else breakdown.tmdbId }
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = (if (hostWatched) "✓ " else "") + breakdown.filmTitle,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = breakdown.primaryYearLabel,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                            contentDescription = null
+                                        )
+                                    }
+                                    Text(
+                                        text = breakdown.overviewNote,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (isExpanded) {
+                                        HorizontalDivider()
+                                        breakdown.segments.forEach { seg ->
+                                            val segUnlocked = !seg.isTwistSpoiler ||
+                                                spoilerShieldLevel.shouldRevealTwistOrCameo(hostWatched)
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable(enabled = hostEntry != null) { hostEntry?.let(onOpenWatchLog) }
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(10.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween
+                                                    ) {
+                                                        Text(
+                                                            text = "${seg.inUniverseEraOrYear} • ${seg.locationLabel}",
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = MaterialTheme.colorScheme.secondary,
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                        Text(
+                                                            text = seg.timestampRange,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.primary
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = if (segUnlocked) {
+                                                            seg.sceneDescription
+                                                        } else {
+                                                            "Spoiler Shield • Watch ${breakdown.filmTitle} (or switch to Rewatcher Open) to unlock twist scene detail."
+                                                        },
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = if (segUnlocked) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.tertiary
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            ArchiveSubView.RELIC_CUSTODY -> {
+                val filteredRelics = remember(relicSearchQuery) {
+                    val q = relicSearchQuery.trim().lowercase()
+                    if (q.isBlank()) {
+                        WorldBuildingAndCameoCatalog.RELIC_CUSTODY_TIMELINES
+                    } else {
+                        WorldBuildingAndCameoCatalog.RELIC_CUSTODY_TIMELINES.filter { relic ->
+                            relic.relicName.lowercase().contains(q) ||
+                                relic.categoryTag.lowercase().contains(q) ||
+                                relic.accentSubtitle.lowercase().contains(q) ||
+                                relic.summary.lowercase().contains(q) ||
+                                relic.steps.any { it.holderOrGuardian.lowercase().contains(q) }
+                        }
+                    }
+                }
+
+                LazyColumn(
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    item {
+                        OutlinedTextField(
+                            value = relicSearchQuery,
+                            onValueChange = { relicSearchQuery = it },
+                            placeholder = { Text("Search Infinity Stones, Cap's Shield, Darkhold, Mjolnir, Ten Rings, TemPad...") },
+                            singleLine = true,
+                            trailingIcon = {
+                                if (relicSearchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { relicSearchQuery = "" }) {
+                                        Icon(Icons.Default.Close, contentDescription = "Clear")
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
-                    items(MicroChronologyCatalog.GUIDES, key = { it.id }) { guide ->
-                        val isExpanded = expandedGuideId == guide.id
-                        val involvedEntries = guide.involvedTmdbIds.mapNotNull { byId[it] }
+                    items(filteredRelics, key = { it.id }) { relic ->
+                        val isExpanded = expandedRelicId == relic.id
+                        val involvedEntries = relic.involvedTmdbIds.mapNotNull { byId[it] }
                         val watchedCount = involvedEntries.count { it.isWatched }
                         val totalCount = involvedEntries.size.coerceAtLeast(1)
 
@@ -2493,7 +2807,7 @@ private fun MultiverseArchivesSection(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { expandedGuideId = if (isExpanded) null else guide.id }
+                                .clickable { expandedRelicId = if (isExpanded) null else relic.id }
                         ) {
                             Column(
                                 modifier = Modifier.padding(14.dp),
@@ -2501,12 +2815,12 @@ private fun MultiverseArchivesSection(
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(guide.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                        Text(guide.eraLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                        Text(relic.relicName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Text(relic.categoryTag, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                                     }
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text("$watchedCount/${involvedEntries.size}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.Bold)
@@ -2517,16 +2831,16 @@ private fun MultiverseArchivesSection(
                                     progress = { (watchedCount.toFloat() / totalCount.toFloat()).coerceIn(0f, 1f) },
                                     modifier = Modifier.fillMaxWidth()
                                 )
-                                Text(guide.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(relic.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 if (isExpanded) {
                                     OutlinedButton(
                                         onClick = {
                                             onBuildCustomWatchlist(
                                                 CustomWatchlistEntity(
-                                                    listId = "intercut_${guide.id}_${System.currentTimeMillis()}",
-                                                    name = guide.title,
-                                                    description = guide.eraLabel,
-                                                    tmdbIds = guide.involvedTmdbIds.distinct(),
+                                                    listId = "relic_${relic.id}_${System.currentTimeMillis()}",
+                                                    name = "${relic.relicName} Custody Run",
+                                                    description = relic.categoryTag,
+                                                    tmdbIds = relic.involvedTmdbIds,
                                                     createdAtEpochMs = System.currentTimeMillis()
                                                 )
                                             )
@@ -2535,35 +2849,520 @@ private fun MultiverseArchivesSection(
                                     ) {
                                         Icon(Icons.Default.PlaylistAdd, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Build Intercut Playlist (${guide.involvedTmdbIds.distinct().size} Blocks)")
+                                        Text("Build Relic Custody Playlist (${relic.involvedTmdbIds.size} Titles)")
                                     }
                                     HorizontalDivider()
-                                    guide.steps.forEachIndexed { idx, step ->
-                                        val entry = byId[step.tmdbId]
+                                    relic.steps.forEach { step ->
+                                        val stepEntry = byId[step.tmdbId]
+                                        val stepWatched = stepEntry?.isWatched == true
+                                        val stepUnlocked = !step.isTwistSpoiler ||
+                                            spoilerShieldLevel.shouldRevealTwistOrCameo(stepWatched)
                                         Surface(
                                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                             shape = RoundedCornerShape(10.dp),
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clickable(enabled = entry != null) { entry?.let(onOpenWatchLog) }
+                                                .clickable(enabled = stepEntry != null) { stepEntry?.let(onOpenWatchLog) }
                                         ) {
-                                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Column(
+                                                modifier = Modifier.padding(10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
                                                 Row(
                                                     modifier = Modifier.fillMaxWidth(),
                                                     horizontalArrangement = Arrangement.SpaceBetween
                                                 ) {
                                                     Text(
-                                                        text = "${idx + 1}. ${entry?.catalog?.title ?: step.tmdbId}",
-                                                        style = MaterialTheme.typography.labelLarge,
+                                                        text = "${step.stepNumber}. ${step.yearOrEraLabel} (${step.earthId.canonicalName})",
+                                                        style = MaterialTheme.typography.labelMedium,
                                                         fontWeight = FontWeight.Bold,
-                                                        color = if (entry?.isWatched == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                                        color = MaterialTheme.colorScheme.secondary
                                                     )
-                                                    Text(step.timestampCue, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+                                                    Text(
+                                                        text = (if (stepWatched) "✓ " else "") + (stepEntry?.catalog?.title ?: step.tmdbId),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (stepWatched) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
                                                 }
-                                                Text(step.sceneNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                if (stepUnlocked) {
+                                                    Text(
+                                                        text = "Holder: ${step.holderOrGuardian}",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                    Text(
+                                                        text = step.custodyTransitionNote,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                } else {
+                                                    Text(
+                                                        text = "Spoiler Shield • Watch ${stepEntry?.catalog?.title ?: "chapter"} to reveal custody twist.",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.tertiary
+                                                    )
+                                                }
                                             }
                                         }
                                     }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            ArchiveSubView.CAMEO_CHECKLIST -> {
+                val allCreatorCameos = WorldBuildingAndCameoCatalog.STAN_LEE_AND_CREATOR_CAMEOS
+                val spottedTotal = allCreatorCameos.count { it.id in spottedCreatorCameoIds }
+                val filteredCreatorCameos = remember(cameoFilterMode, cameoSearchQuery, spottedCreatorCameoIds) {
+                    val q = cameoSearchQuery.trim().lowercase()
+                    allCreatorCameos.filter { cc ->
+                        val matchesMode = when (cameoFilterMode) {
+                            "STAN_LEE" -> cc.creatorType == CreatorCameoType.STAN_LEE
+                            "COMIC_LEGENDS" -> cc.creatorType == CreatorCameoType.COMIC_LEGEND
+                            "UNSPOTTED" -> cc.id !in spottedCreatorCameoIds
+                            "VARIANT_RADAR" -> false
+                            else -> true
+                        }
+                        val matchesSearch = q.isBlank() ||
+                            cc.creatorName.lowercase().contains(q) ||
+                            cc.projectLabel.lowercase().contains(q) ||
+                            cc.roleOrQuoteDescription.lowercase().contains(q)
+                        matchesMode && matchesSearch
+                    }
+                }
+                val filteredVariantCameos = remember(cameoSearchQuery, byId, spoilerShieldLevel, revealedVariantCameoIds) {
+                    val q = cameoSearchQuery.trim().lowercase()
+                    WorldBuildingAndCameoCatalog.CAMEO_RADAR.filter { cameo ->
+                        val hostEntry = byId[cameo.appearingInTmdbId]
+                        val unlocked = spoilerShieldLevel.shouldRevealTwistOrCameo(hostEntry?.isWatched == true) ||
+                            cameo.id in revealedVariantCameoIds
+                        q.isBlank() ||
+                            hostEntry?.catalog?.title?.lowercase()?.contains(q) == true ||
+                            cameo.safeTeaserLabel.lowercase().contains(q) ||
+                            cameo.originEarthId.canonicalName.lowercase().contains(q) ||
+                            (unlocked && (
+                                cameo.characterOrVariantName.lowercase().contains(q) ||
+                                    cameo.portrayedBy.lowercase().contains(q) ||
+                                    cameo.cameoContextNote.lowercase().contains(q)
+                                ))
+                    }
+                }
+
+                LazyColumn(
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    item {
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Stan Lee & Creator Cameo Checklist",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "$spottedTotal / ${allCreatorCameos.size} Spotted",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                LinearProgressIndicator(
+                                    progress = { (spottedTotal.toFloat() / allCreatorCameos.size.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Text(
+                                    text = "Check off every Stan 'The Man' Lee cameo (2000–2019), comic-legend appearances (Brubaker, Starlin, Simonson, Claremont, Wein, Liefeld, DeConnick), and cross-Earth variant cameos.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedTextField(
+                                value = cameoSearchQuery,
+                                onValueChange = { cameoSearchQuery = it },
+                                placeholder = { Text("Search Stan Lee, Brubaker, Starlin, movie, quote, or variant cameo...") },
+                                singleLine = true,
+                                trailingIcon = {
+                                    if (cameoSearchQuery.isNotEmpty()) {
+                                        IconButton(onClick = { cameoSearchQuery = "" }) {
+                                            Icon(Icons.Default.Close, contentDescription = "Clear")
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf(
+                                    "ALL_CREATORS" to "All Creators (${allCreatorCameos.size})",
+                                    "STAN_LEE" to "Stan Lee",
+                                    "COMIC_LEGENDS" to "Comic Legends",
+                                    "UNSPOTTED" to "Unspotted (${allCreatorCameos.size - spottedTotal})",
+                                    "VARIANT_RADAR" to "Variant Cameo Radar (${WorldBuildingAndCameoCatalog.CAMEO_RADAR.size})"
+                                ).forEach { (key, label) ->
+                                    FilterChip(
+                                        selected = cameoFilterMode == key,
+                                        onClick = { cameoFilterMode = key },
+                                        label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (cameoFilterMode != "VARIANT_RADAR") {
+                        items(filteredCreatorCameos, key = { it.id }) { cc ->
+                            val isSpotted = cc.id in spottedCreatorCameoIds
+                            val hostEntry = byId[cc.tmdbId]
+                            Card(
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable(enabled = hostEntry != null) { hostEntry?.let(onOpenWatchLog) }
+                                        ) {
+                                            Text(
+                                                text = "${cc.creatorName} • ${cc.projectLabel} (${cc.releaseYear})",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = "${cc.creatorType.badgeLabel} • Timestamp ${cc.timestampHint}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                        FilterChip(
+                                            selected = isSpotted,
+                                            onClick = { onToggleSpottedCreatorCameo(cc.id) },
+                                            leadingIcon = if (isSpotted) {
+                                                { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                                            } else null,
+                                            label = {
+                                                Text(
+                                                    text = if (isSpotted) "Spotted ✓" else "Spot",
+                                                    style = MaterialTheme.typography.labelSmall
+                                                )
+                                            }
+                                        )
+                                    }
+                                    Text(
+                                        text = cc.roleOrQuoteDescription,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        items(filteredVariantCameos, key = { it.id }) { cameo ->
+                            val hostEntry = byId[cameo.appearingInTmdbId]
+                            val priorEntry = cameo.priorAppearanceTmdbId?.let { byId[it] }
+                            val unlocked = spoilerShieldLevel.shouldRevealTwistOrCameo(hostEntry?.isWatched == true) ||
+                                cameo.id in revealedVariantCameoIds
+
+                            Card(
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable(enabled = hostEntry != null) { hostEntry?.let(onOpenWatchLog) }
+                                        ) {
+                                            Text(
+                                                text = if (unlocked) {
+                                                    "${cameo.characterOrVariantName} (${cameo.portrayedBy})"
+                                                } else {
+                                                    "Spoiler Shield • ${cameo.safeTeaserLabel}"
+                                                },
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (unlocked) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.tertiary
+                                            )
+                                            Text(
+                                                text = "In ${hostEntry?.catalog?.title ?: cameo.appearingInTmdbId} (${cameo.timestampHint}) • Origin ${cameo.originEarthId.canonicalName}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                        if (!spoilerShieldLevel.shouldRevealTwistOrCameo(hostEntry?.isWatched == true)) {
+                                            IconButton(
+                                                onClick = {
+                                                    revealedVariantCameoIds = if (cameo.id in revealedVariantCameoIds) {
+                                                        revealedVariantCameoIds - cameo.id
+                                                    } else {
+                                                        revealedVariantCameoIds + cameo.id
+                                                    }
+                                                }
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (unlocked) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                                    contentDescription = "Toggle Variant Cameo Shield",
+                                                    tint = MaterialTheme.colorScheme.tertiary
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (unlocked) {
+                                        Text(
+                                            text = cameo.cameoContextNote,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        if (priorEntry != null) {
+                                            AssistChip(
+                                                onClick = { onOpenWatchLog(priorEntry) },
+                                                label = {
+                                                    Text(
+                                                        text = (if (priorEntry.isWatched) "✓ Last Seen: " else "→ Last Seen: ") + priorEntry.catalog.title,
+                                                        style = MaterialTheme.typography.labelSmall
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    } else {
+                                        Text(
+                                            text = "Watch ${hostEntry?.catalog?.title ?: "this title"} (or tap eye icon) to reveal variant identity and crossover lineage.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            ArchiveSubView.WORLD_EASTER_EGGS -> {
+                val q = worldSearchQuery.trim().lowercase()
+                val filteredThreads = remember(q) {
+                    if (q.isBlank()) {
+                        WorldBuildingAndCameoCatalog.WORLD_BUILDING_INDEX
+                    } else {
+                        WorldBuildingAndCameoCatalog.WORLD_BUILDING_INDEX.filter { wb ->
+                            wb.organizationOrMotifName.lowercase().contains(q) ||
+                                wb.categoryLabel.lowercase().contains(q) ||
+                                wb.summary.lowercase().contains(q) ||
+                                wb.easterEggHighlights.any { it.lowercase().contains(q) }
+                        }
+                    }
+                }
+                val filteredMotifs = remember(q, byId) {
+                    if (q.isBlank()) {
+                        WorldBuildingAndCameoCatalog.MUSICAL_LEITMOTIFS
+                    } else {
+                        WorldBuildingAndCameoCatalog.MUSICAL_LEITMOTIFS.filter { motif ->
+                            val title = byId[motif.tmdbId]?.catalog?.title.orEmpty().lowercase()
+                            title.contains(q) ||
+                                motif.composer.lowercase().contains(q) ||
+                                motif.primaryMotifTitle.lowercase().contains(q) ||
+                                motif.callbackInsight.lowercase().contains(q)
+                        }
+                    }
+                }
+
+                LazyColumn(
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(
+                                    selected = !showMusicalLeitmotifsSubTab,
+                                    onClick = { showMusicalLeitmotifsSubTab = false },
+                                    label = { Text("Mega-Corps & Easter Eggs (${WorldBuildingAndCameoCatalog.WORLD_BUILDING_INDEX.size})", style = MaterialTheme.typography.labelSmall) }
+                                )
+                                FilterChip(
+                                    selected = showMusicalLeitmotifsSubTab,
+                                    onClick = { showMusicalLeitmotifsSubTab = true },
+                                    label = { Text("Musical Leitmotifs (${WorldBuildingAndCameoCatalog.MUSICAL_LEITMOTIFS.size})", style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                            OutlinedTextField(
+                                value = worldSearchQuery,
+                                onValueChange = { worldSearchQuery = it },
+                                placeholder = {
+                                    Text(
+                                        if (!showMusicalLeitmotifsSubTab) {
+                                            "Search Roxxon, Damage Control, Hammer, Raft, Madripoor, Pym, WHIH..."
+                                        } else {
+                                            "Search Silvestri, Giacchino, Göransson, Natalie Holt, X-Men '97 theme..."
+                                        }
+                                    )
+                                },
+                                singleLine = true,
+                                trailingIcon = {
+                                    if (worldSearchQuery.isNotEmpty()) {
+                                        IconButton(onClick = { worldSearchQuery = "" }) {
+                                            Icon(Icons.Default.Close, contentDescription = "Clear")
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+
+                    if (!showMusicalLeitmotifsSubTab) {
+                        items(filteredThreads, key = { it.id }) { wb ->
+                            val isExpanded = expandedWorldThreadId == wb.id || q.isNotBlank()
+                            val linkedEntries = wb.appearanceTmdbIds.mapNotNull { byId[it] }
+                            val watchedCount = linkedEntries.count { it.isWatched }
+
+                            Card(
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        expandedWorldThreadId = if (expandedWorldThreadId == wb.id) null else wb.id
+                                    }
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(wb.organizationOrMotifName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                            Text("${wb.categoryLabel} • ${wb.crossStudioSpanLabel}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                        }
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text("$watchedCount/${linkedEntries.size}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.Bold)
+                                            Icon(if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null)
+                                        }
+                                    }
+                                    Text(wb.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (isExpanded) {
+                                        HorizontalDivider()
+                                        wb.easterEggHighlights.forEach { bullet ->
+                                            Text(
+                                                text = "• $bullet",
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                        }
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            linkedEntries.forEach { entry ->
+                                                AssistChip(
+                                                    onClick = { onOpenWatchLog(entry) },
+                                                    label = {
+                                                        Text(
+                                                            (if (entry.isWatched) "✓ " else "") + entry.catalog.title,
+                                                            style = MaterialTheme.typography.labelSmall
+                                                        )
+                                                    }
+                                                )
+                                            }
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                onBuildCustomWatchlist(
+                                                    CustomWatchlistEntity(
+                                                        listId = "wb_${wb.id}_${System.currentTimeMillis()}",
+                                                        name = "${wb.organizationOrMotifName} Thread",
+                                                        description = wb.crossStudioSpanLabel,
+                                                        tmdbIds = wb.appearanceTmdbIds,
+                                                        createdAtEpochMs = System.currentTimeMillis()
+                                                    )
+                                                )
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Icon(Icons.Default.PlaylistAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Build Easter-Egg Thread Playlist (${linkedEntries.size} Titles)")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        items(filteredMotifs, key = { "motif_${it.tmdbId}" }) { motif ->
+                            val hostEntry = byId[motif.tmdbId]
+                            Card(
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(enabled = hostEntry != null) { hostEntry?.let(onOpenWatchLog) }
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = (if (hostEntry?.isWatched == true) "✓ " else "") + (hostEntry?.catalog?.title ?: motif.tmdbId),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "🎵 ${motif.primaryMotifTitle} • ${motif.composer}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = motif.callbackInsight,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
                         }
@@ -2610,7 +3409,9 @@ private fun MultiverseArchivesSection(
                         val featuredEntries = actor.featuredTmdbIds.mapNotNull { byId[it] }
                         val watchedFeatured = featuredEntries.count { it.isWatched }
                         val gateEntry = actor.twistGateTmdbId?.let { byId[it] }
-                        val twistShielded = gateEntry != null && !gateEntry.isWatched && actor.id !in revealedActorIds
+                        val twistShielded = gateEntry != null &&
+                            !spoilerShieldLevel.shouldRevealTwistOrCameo(gateEntry.isWatched) &&
+                            actor.id !in revealedActorIds
 
                         Card(
                             shape = RoundedCornerShape(14.dp),
@@ -2639,7 +3440,7 @@ private fun MultiverseArchivesSection(
                                             color = MaterialTheme.colorScheme.tertiary,
                                             fontWeight = FontWeight.Bold
                                         )
-                                        if (gateEntry != null && !gateEntry.isWatched) {
+                                        if (gateEntry != null && !spoilerShieldLevel.shouldRevealTwistOrCameo(gateEntry.isWatched)) {
                                             IconButton(
                                                 onClick = {
                                                     revealedActorIds = if (actor.id in revealedActorIds) {

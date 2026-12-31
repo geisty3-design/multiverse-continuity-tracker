@@ -31,6 +31,30 @@ enum class MultiverseThemePalette(
     DOOM_LATVERIA("Doom Latverian Emerald", 0xFF4ADE80.toInt(), 0xFFCBD5E1.toInt())
 }
 
+enum class SpoilerShieldLevel(
+    val shortLabel: String,
+    val description: String
+) {
+    STRICT_FIRST_WATCH(
+        shortLabel = "Strict First-Watch",
+        description = "Shields unwatched episode synopses, surprise multiverse cameos, stinger payoffs, and future Codex chapters."
+    ),
+    SYNOPSIS_SAFE(
+        shortLabel = "Synopsis Safe",
+        description = "Shows episode & premise synopses openly while still shielding surprise cameos, stinger twists, and late-arc fates."
+    ),
+    REWATCHER_OPEN(
+        shortLabel = "Rewatcher Open",
+        description = "Unlocks all synopses, multiverse cameos, stinger payoffs, and full Codex lore immediately for veteran rewatchers."
+    );
+
+    fun shouldRevealEpisodeSynopsis(isEpisodeWatched: Boolean): Boolean =
+        isEpisodeWatched || this != STRICT_FIRST_WATCH
+
+    fun shouldRevealTwistOrCameo(isEntryWatched: Boolean): Boolean =
+        isEntryWatched || this == REWATCHER_OPEN
+}
+
 data class AppSettingsSnapshot(
     val tmdbReadAccessToken: String = "",
     val geminiApiKey: String = "",
@@ -45,6 +69,8 @@ data class AppSettingsSnapshot(
     val lastTimelineAnchorId: String = "",
     val swipeActionsEnabled: Boolean = true,
     val kidSafeFamilyMode: Boolean = false,
+    val spoilerShieldLevel: SpoilerShieldLevel = SpoilerShieldLevel.STRICT_FIRST_WATCH,
+    val spottedCreatorCameoIdsCsv: String = "",
     val activeViewerProfileId: String = "default",
     val activeViewerProfileName: String = "Primary Canon",
     val activeViewerProfileBadge: String = "616",
@@ -67,6 +93,9 @@ data class AppSettingsSnapshot(
     val completedQuizIds: Set<String>
         get() = completedQuizIdsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
 
+    val spottedCreatorCameoIds: Set<String>
+        get() = spottedCreatorCameoIdsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+
     val onDeckTmdbIds: List<String>
         get() = onDeckTmdbIdsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(5)
 
@@ -81,6 +110,9 @@ class AppSettingsDataStore(private val context: Context) {
         val rawPalette = prefs[KEY_THEME_PALETTE] ?: MultiverseThemePalette.DYNAMIC.name
         val palette = runCatching { MultiverseThemePalette.valueOf(rawPalette) }
             .getOrDefault(MultiverseThemePalette.DYNAMIC)
+        val rawShield = prefs[KEY_SPOILER_SHIELD_LEVEL] ?: SpoilerShieldLevel.STRICT_FIRST_WATCH.name
+        val shieldLevel = runCatching { SpoilerShieldLevel.valueOf(rawShield) }
+            .getOrDefault(SpoilerShieldLevel.STRICT_FIRST_WATCH)
 
         AppSettingsSnapshot(
             tmdbReadAccessToken = prefs[KEY_TMDB_BEARER_TOKEN].orEmpty(),
@@ -98,6 +130,8 @@ class AppSettingsDataStore(private val context: Context) {
             lastTimelineAnchorId = prefs[KEY_LAST_TIMELINE_ANCHOR_ID].orEmpty(),
             swipeActionsEnabled = prefs[KEY_SWIPE_ACTIONS_ENABLED] ?: true,
             kidSafeFamilyMode = prefs[KEY_KID_SAFE_FAMILY_MODE] ?: false,
+            spoilerShieldLevel = shieldLevel,
+            spottedCreatorCameoIdsCsv = prefs[KEY_SPOTTED_CREATOR_CAMEO_IDS_CSV].orEmpty(),
             activeViewerProfileId = prefs[KEY_ACTIVE_PROFILE_ID]?.takeIf { it.isNotBlank() } ?: "default",
             activeViewerProfileName = prefs[KEY_ACTIVE_PROFILE_NAME]?.takeIf { it.isNotBlank() } ?: "Primary Canon",
             activeViewerProfileBadge = prefs[KEY_ACTIVE_PROFILE_BADGE]?.takeIf { it.isNotBlank() } ?: "616",
@@ -284,6 +318,26 @@ class AppSettingsDataStore(private val context: Context) {
         }
     }
 
+    suspend fun setSpoilerShieldLevel(level: SpoilerShieldLevel) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_SPOILER_SHIELD_LEVEL] = level.name
+        }
+    }
+
+    suspend fun toggleSpottedCreatorCameo(cameoId: String) {
+        val clean = cameoId.trim()
+        if (clean.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            val current = prefs[KEY_SPOTTED_CREATOR_CAMEO_IDS_CSV].orEmpty()
+                .split(",")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toMutableSet()
+            if (clean in current) current.remove(clean) else current.add(clean)
+            prefs[KEY_SPOTTED_CREATOR_CAMEO_IDS_CSV] = current.sorted().joinToString(",")
+        }
+    }
+
     companion object {
         private val KEY_TMDB_BEARER_TOKEN = stringPreferencesKey("tmdb_bearer_token")
         private val KEY_GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
@@ -298,6 +352,8 @@ class AppSettingsDataStore(private val context: Context) {
         private val KEY_LAST_TIMELINE_ANCHOR_ID = stringPreferencesKey("last_timeline_anchor_id")
         private val KEY_SWIPE_ACTIONS_ENABLED = booleanPreferencesKey("swipe_actions_enabled")
         private val KEY_KID_SAFE_FAMILY_MODE = booleanPreferencesKey("kid_safe_family_mode")
+        private val KEY_SPOILER_SHIELD_LEVEL = stringPreferencesKey("spoiler_shield_level")
+        private val KEY_SPOTTED_CREATOR_CAMEO_IDS_CSV = stringPreferencesKey("spotted_creator_cameo_ids_csv")
         private val KEY_ACTIVE_PROFILE_ID = stringPreferencesKey("active_viewer_profile_id")
         private val KEY_ACTIVE_PROFILE_NAME = stringPreferencesKey("active_viewer_profile_name")
         private val KEY_ACTIVE_PROFILE_BADGE = stringPreferencesKey("active_viewer_profile_badge")

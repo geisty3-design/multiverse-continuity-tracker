@@ -83,6 +83,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.multiverse.continuity.BuildConfig
 import com.multiverse.continuity.data.local.entity.ViewerProfileEntity
 import com.multiverse.continuity.data.preferences.MultiverseThemePalette
+import com.multiverse.continuity.data.preferences.SpoilerShieldLevel
 import com.multiverse.continuity.data.repository.BackupRestoreMode
 import com.multiverse.continuity.data.repository.ProfileAvatarCrest
 import com.multiverse.continuity.data.repository.WatchStateBackupManager
@@ -593,6 +594,57 @@ fun SettingsScreen(
                                     Switch(
                                         checked = state.savedSettings.kidSafeFamilyMode,
                                         onCheckedChange = { viewModel.setKidSafeFamilyMode(it) }
+                                    )
+                                }
+
+                                HorizontalDivider()
+
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (state.savedSettings.spoilerShieldLevel == SpoilerShieldLevel.REWATCHER_OPEN) {
+                                                Icons.Default.Visibility
+                                            } else {
+                                                Icons.Default.VisibilityOff
+                                            },
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.tertiary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = "Global Spoiler Shield Policy",
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                        val shieldOptions = SpoilerShieldLevel.entries
+                                        shieldOptions.forEachIndexed { idx, level ->
+                                            SegmentedButton(
+                                                shape = SegmentedButtonDefaults.itemShape(
+                                                    index = idx,
+                                                    count = shieldOptions.size
+                                                ),
+                                                selected = state.savedSettings.spoilerShieldLevel == level,
+                                                onClick = { viewModel.setSpoilerShieldLevel(level) },
+                                                icon = {},
+                                                label = {
+                                                    Text(
+                                                        text = level.shortLabel,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = state.savedSettings.spoilerShieldLevel.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
