@@ -152,6 +152,22 @@ data class TmdbEpisodeDto(
     val runtime: Int? = null
 )
 
+@Serializable
+data class TmdbVideosResponseDto(
+    val id: Int = 0,
+    val results: List<TmdbVideoItemDto> = emptyList()
+)
+
+@Serializable
+data class TmdbVideoItemDto(
+    val id: String = "",
+    val key: String = "",
+    val name: String = "",
+    val site: String = "",
+    val type: String = "",
+    val official: Boolean = false
+)
+
 interface TmdbApiService {
 
     @GET("3/discover/movie")
@@ -206,6 +222,18 @@ interface TmdbApiService {
         @Header("Authorization") bearerAuth: String,
         @Path("series_id") seriesId: Int
     ): TmdbWatchProvidersResponseDto
+
+    @GET("3/movie/{movie_id}/videos")
+    suspend fun getMovieVideos(
+        @Header("Authorization") bearerAuth: String,
+        @Path("movie_id") movieId: Int
+    ): TmdbVideosResponseDto
+
+    @GET("3/tv/{series_id}/videos")
+    suspend fun getTvVideos(
+        @Header("Authorization") bearerAuth: String,
+        @Path("series_id") seriesId: Int
+    ): TmdbVideosResponseDto
 
     companion object {
         const val BASE_URL = "https://api.themoviedb.org/"

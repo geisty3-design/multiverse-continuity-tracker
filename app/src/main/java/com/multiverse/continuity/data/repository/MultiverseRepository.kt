@@ -256,6 +256,68 @@ class MultiverseRepository(
         }
     }
 
+    data class OfficialVideoLinks(
+        val trailerUrl: String,
+        val trailerLabel: String,
+        val featuretteUrl: String,
+        val featuretteLabel: String,
+        val isDirectTmdbYoutubeVideo: Boolean
+    )
+
+    /**
+     * Wave 10 #4: Resolves direct official YouTube Trailer & Marvel Featurette links from TMDB `/videos`
+     * when a TMDB Read Access Token is configured, falling back seamlessly offline to curated YouTube queries.
+     */
+    suspend fun fetchOfficialVideoLinks(entry: MediaCatalogEntity): OfficialVideoLinks =
+        withContext(Dispatchers.IO) {
+            val fallbackTrailer = com.multiverse.continuity.core.model.ContentAdvisoryCatalog.officialTrailerUrl(entry)
+            val fallbackFeaturette = com.multiverse.continuity.core.model.ContentAdvisoryCatalog.officialFeaturetteUrl(entry)
+
+            val rawToken = settingsDataStore.getSnapshot().tmdbReadAccessToken.trim()
+            val numericId = entry.parentSeriesTmdbId ?: entry.rawTmdbNumericId
+            if (rawToken.isBlank() || numericId == null) {
+                return@withContext OfficialVideoLinks(
+                    trailerUrl = fallbackTrailer,
+                    trailerLabel = "Trailer",
+                    featuretteUrl = fallbackFeaturette,
+                    featuretteLabel = "Featurette",
+                    isDirectTmdbYoutubeVideo = false
+                )
+            }
+
+            val bearer = if (rawToken.startsWith("Bearer ", ignoreCase = true)) rawToken else "Bearer $rawToken"
+            val videos = runCatching {
+                if (entry.mediaType == MediaType.TV) {
+                    tmdbApiService.getTvVideos(bearerAuth = bearer, seriesId = numericId)
+                } else {
+                    tmdbApiService.getMovieVideos(bearerAuth = bearer, movieId = numericId)
+                }
+            }.getOrNull()?.results.orEmpty()
+                .filter { it.site.equals("YouTube", ignoreCase = true) && it.key.isNotBlank() }
+
+            val bestTrailer = videos
+                .sortedByDescending { it.official }
+                .firstOrNull { it.type.equals("Trailer", ignoreCase = true) }
+                ?: videos.sortedByDescending { it.official }
+                    .firstOrNull { it.type.equals("Teaser", ignoreCase = true) }
+
+            val bestFeaturette = videos
+                .sortedByDescending { it.official }
+                .firstOrNull {
+                    it.type.equals("Featurette", ignoreCase = true) ||
+                        it.type.equals("Behind the Scenes", ignoreCase = true) ||
+                        (it.key != bestTrailer?.key && it.type.equals("Clip", ignoreCase = true))
+                }
+
+            OfficialVideoLinks(
+                trailerUrl = bestTrailer?.let { "https://www.youtube.com/watch?v=${it.key}" } ?: fallbackTrailer,
+                trailerLabel = if (bestTrailer != null) "Official Trailer" else "Trailer",
+                featuretteUrl = bestFeaturette?.let { "https://www.youtube.com/watch?v=${it.key}" } ?: fallbackFeaturette,
+                featuretteLabel = if (bestFeaturette != null) "Marvel Featurette" else "Featurette",
+                isDirectTmdbYoutubeVideo = bestTrailer != null || bestFeaturette != null
+            )
+        }
+
     /**
      * Ensures the bundled `assets/multiverse_seed.json` catalog is loaded on first launch and
      * merges any newly shipped seed entries / v2.0 metadata (`sagaName`, `runtimeMinutes`,
@@ -742,6 +804,23 @@ class MultiverseRepository(
                 tmdbId = pinnedCustom.tmdbId,
                 title = pinnedCustom.title,
                 detailMessage = "Added custom ${pinnedCustom.earthId.canonicalName} entry (${pinnedCustom.inUniverseYearStart})."
+            )
+        )
+        onHomeWidgetRefreshRequested()
+    }
+
+    suspend fun deleteCustomUserEntry(tmdbId: String) = withContext(Dispatchers.IO) {
+        val existing = mediaCatalogDao.getById(tmdbId) ?: return@withContext
+        if (!existing.isCustomUserEntry) return@withContext
+        mediaCatalogDao.deleteCustomUserEntry(tmdbId)
+        userWatchStateDao.deleteById(tmdbId)
+        vaultAndLoreDao?.insertSyncChangelog(
+            com.multiverse.continuity.data.local.entity.SyncChangelogEntity(
+                timestampEpochMs = System.currentTimeMillis(),
+                changeType = "CUSTOM_ENTRY",
+                tmdbId = tmdbId,
+                title = existing.title,
+                detailMessage = "Removed custom continuity entry '${existing.title}'."
             )
         )
         onHomeWidgetRefreshRequested()

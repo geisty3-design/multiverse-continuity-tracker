@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CompareArrows
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.ExpandLess
@@ -150,6 +151,7 @@ private val OWNED_FORMAT_OPTIONS = listOf(
     "4K UHD",
     "Steelbook",
     "Blu-ray",
+    "DVD",
     "Digital",
     "Disney+"
 )
@@ -169,7 +171,9 @@ fun WatchLogBottomSheet(
     onMarkEverythingPriorWatched: ((String) -> Unit)? = null,
     onJumpToPrepPlanner: ((String) -> Unit)? = null,
     onSaveWatcherThread: ((SavedWatcherThreadEntity) -> Unit)? = null,
+    onDeleteCustomEntry: ((String, String) -> Unit)? = null,
     loadStreamingProviders: (suspend (MediaCatalogEntity) -> List<String>)? = null,
+    loadOfficialVideoLinks: (suspend (MediaCatalogEntity) -> MultiverseRepository.OfficialVideoLinks)? = null,
     loadBlockEpisodes: (suspend (MediaCatalogEntity) -> List<EpisodeDetailEntity>)? = null
 ) {
     val context = LocalContext.current
@@ -189,8 +193,8 @@ fun WatchLogBottomSheet(
     val isMatureRating = remember(entry.catalog.tmdbId, entry.catalog.contentRating) {
         ContentAdvisoryCatalog.isMatureRestricted(entry.catalog)
     }
-    val comicInspiration = remember(entry.catalog.tmdbId) {
-        ContentAdvisoryCatalog.comicSourceInspiration(entry.catalog)
+    val comicPointer = remember(entry.catalog.tmdbId) {
+        ContentAdvisoryCatalog.comicSourcePointerFor(entry.catalog)
     }
     val unlockImpact = remember(entry.catalog.tmdbId, activeEntries) {
         ContinuityGraphAnalyzer.computeDownstreamUnlockImpact(entry.catalog.tmdbId, activeEntries)
@@ -214,11 +218,23 @@ fun WatchLogBottomSheet(
     }
 
     var streamingProviders by remember(entry.catalog.tmdbId) { mutableStateOf<List<String>>(emptyList()) }
+    var officialVideos by remember(entry.catalog.tmdbId) {
+        mutableStateOf(
+            MultiverseRepository.OfficialVideoLinks(
+                trailerUrl = ContentAdvisoryCatalog.officialTrailerUrl(entry.catalog),
+                trailerLabel = "Trailer",
+                featuretteUrl = ContentAdvisoryCatalog.officialFeaturetteUrl(entry.catalog),
+                featuretteLabel = "Featurette",
+                isDirectTmdbYoutubeVideo = false
+            )
+        )
+    }
     var blockEpisodes by remember(entry.catalog.tmdbId) { mutableStateOf<List<EpisodeDetailEntity>>(emptyList()) }
     var expandEpisodeChecklist by remember(entry.catalog.tmdbId) {
         mutableStateOf(entry.catalog.episodeRangeLabel.isNotBlank() || totalEps <= 12)
     }
     var showConfirmPriorCatchUp by remember(entry.catalog.tmdbId) { mutableStateOf(false) }
+    var showConfirmDeleteCustom by remember(entry.catalog.tmdbId) { mutableStateOf(false) }
 
     var primerLoading by remember(entry.catalog.tmdbId) { mutableStateOf(false) }
     var primerMarkdown by remember(entry.catalog.tmdbId) { mutableStateOf<String?>(null) }
@@ -347,22 +363,15 @@ fun WatchLogBottomSheet(
         )
     }
 
-    LaunchedEffect(entry.catalog.tmdbId, loadStreamingProviders, loadBlockEpisodes) {
+    LaunchedEffect(entry.catalog.tmdbId, loadStreamingProviders, loadOfficialVideoLinks, loadBlockEpisodes) {
         if (loadStreamingProviders != null) {
             streamingProviders = loadStreamingProviders(entry.catalog)
         }
+        if (loadOfficialVideoLinks != null) {
+            officialVideos = loadOfficialVideoLinks(entry.catalog)
+        }
         if (entry.isTvMultiEpisode && loadBlockEpisodes != null) {
             blockEpisodes = loadBlockEpisodes(entry.catalog)
-        }
-    }
-
-    fun launchExternalUrl(url: String) {
-        runCatching {
-            context.startActivity(
-                Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-            )
         }
     }
 
@@ -384,7 +393,7 @@ fun WatchLogBottomSheet(
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Compact Sticky Header: Poster + Title + Content Rating Pill + Streamer / Trailer Quick Pills
+            // 1. Compact Sticky Header: Poster + Title + Content Rating Pill + Streamer / Trailer / Featurette Quick Pills
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -407,9 +416,9 @@ fun WatchLogBottomSheet(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             text = "${entry.catalog.earthId.canonicalName} • Year ${entry.catalog.inUniverseYearStart} • ${entry.catalog.runtimeMinutes}m",
@@ -452,7 +461,9 @@ fun WatchLogBottomSheet(
                             }
                         )
                         AssistChip(
-                            onClick = { launchExternalUrl(ContentAdvisoryCatalog.officialTrailerUrl(entry.catalog)) },
+                            onClick = {
+                                StreamerDeepLinker.launchYouTubeOrWeb(context, officialVideos.trailerUrl)
+                            },
                             leadingIcon = {
                                 Icon(
                                     Icons.Default.PlayArrow,
@@ -461,7 +472,22 @@ fun WatchLogBottomSheet(
                                 )
                             },
                             label = {
-                                Text("Trailer", style = MaterialTheme.typography.labelSmall)
+                                Text(officialVideos.trailerLabel, style = MaterialTheme.typography.labelSmall)
+                            }
+                        )
+                        AssistChip(
+                            onClick = {
+                                StreamerDeepLinker.launchYouTubeOrWeb(context, officialVideos.featuretteUrl)
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Default.MovieFilter,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            },
+                            label = {
+                                Text(officialVideos.featuretteLabel, style = MaterialTheme.typography.labelSmall)
                             }
                         )
                     }
@@ -1559,22 +1585,83 @@ fun WatchLogBottomSheet(
                             }
                         }
 
-                        // Curated Marvel Comics Source-Arc Pointer
+                        // Wave 10 #2: Curated Marvel Comics Source-Run Reading Pointer & Marvel Unlimited Lookup
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceContainer,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Row(
+                            Column(
                                 modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.Top,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Icon(Icons.Default.MenuBook, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text("Inspired By Marvel Comics", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
-                                    Text(comicInspiration, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.MenuBook,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "Inspired By Marvel Comics",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
                                 }
+                                Text(
+                                    text = comicPointer.storylineTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Key Issues: ${comicPointer.keyIssues}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "Creators: ${comicPointer.creators}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                AssistChip(
+                                    onClick = {
+                                        StreamerDeepLinker.launchYouTubeOrWeb(context, comicPointer.marvelUnlimitedUrl)
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.OpenInNew,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    },
+                                    label = {
+                                        Text("Explore Run on Marvel Comics / Unlimited", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                )
+                            }
+                        }
+
+                        // Wave 10 #6: Remove Custom User Continuity Entry (strictly only for custom user-added entries)
+                        if (entry.catalog.isCustomUserEntry && onDeleteCustomEntry != null) {
+                            OutlinedButton(
+                                onClick = { showConfirmDeleteCustom = true },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(
+                                    Icons.Default.Delete,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Delete Custom Continuity Entry",
+                                    color = MaterialTheme.colorScheme.error
+                                )
                             }
                         }
                     }
@@ -1772,6 +1859,34 @@ fun WatchLogBottomSheet(
             },
             dismissButton = {
                 TextButton(onClick = { showConfirmPriorCatchUp = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showConfirmDeleteCustom && entry.catalog.isCustomUserEntry && onDeleteCustomEntry != null) {
+        AlertDialog(
+            onDismissRequest = { showConfirmDeleteCustom = false },
+            title = { Text("Delete Custom Entry?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Remove custom user entry \"${entry.catalog.title}\" from your continuity catalog? Bundled Marvel catalog items and other watch logs are unaffected."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showConfirmDeleteCustom = false
+                        onDeleteCustomEntry(entry.catalog.tmdbId, entry.catalog.title)
+                        onDismiss()
+                    }
+                ) {
+                    Text("Delete Entry")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmDeleteCustom = false }) {
                     Text("Cancel")
                 }
             }

@@ -17,12 +17,18 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
     name = "multiverse_tracker_settings"
 )
 
-enum class MultiverseThemePalette(val displayName: String) {
-    DYNAMIC("Dynamic Material You"),
-    EARTH_616_CRIMSON("Earth-616 Crimson & Gold"),
-    TVA_AMBER("TVA Sacred Amber"),
-    SPIDER_VERSE_NEON("Spider-Verse Glitch Neon"),
-    XMEN_97_RETRO("X-Men '97 Blue & Gold")
+enum class MultiverseThemePalette(
+    val displayName: String,
+    val previewPrimaryHex: Int,
+    val previewSecondaryHex: Int
+) {
+    DYNAMIC("Dynamic Material You", 0xFF34D399.toInt(), 0xFFA78BFA.toInt()),
+    EARTH_616_CRIMSON("Earth-616 Crimson & Gold", 0xFFF87171.toInt(), 0xFFFBBF24.toInt()),
+    TVA_AMBER("TVA Sacred Amber", 0xFFFB923C.toInt(), 0xFF5EEAD4.toInt()),
+    SPIDER_VERSE_NEON("Spider-Verse Glitch Neon", 0xFFF472B6.toInt(), 0xFF22D3EE.toInt()),
+    XMEN_97_RETRO("X-Men '97 Blue & Gold", 0xFFFACC15.toInt(), 0xFF60A5FA.toInt()),
+    WAKANDA_VIBRANIUM("Wakanda Vibranium Violet", 0xFFC084FC.toInt(), 0xFFFBBF24.toInt()),
+    DOOM_LATVERIA("Doom Latverian Emerald", 0xFF4ADE80.toInt(), 0xFFCBD5E1.toInt())
 }
 
 data class AppSettingsSnapshot(
@@ -44,6 +50,7 @@ data class AppSettingsSnapshot(
     val activeViewerProfileBadge: String = "616",
     val themePalette: MultiverseThemePalette = MultiverseThemePalette.DYNAMIC,
     val pureAmoledBlack: Boolean = false,
+    val highContrastAccessibility: Boolean = false,
     val completedQuizIdsCsv: String = "",
     val bestAllTimeQuizStreak: Int = 0,
     val autoRollingBackupFolderUri: String = "",
@@ -90,6 +97,7 @@ class AppSettingsDataStore(private val context: Context) {
             activeViewerProfileBadge = prefs[KEY_ACTIVE_PROFILE_BADGE]?.takeIf { it.isNotBlank() } ?: "616",
             themePalette = palette,
             pureAmoledBlack = prefs[KEY_PURE_AMOLED_BLACK] ?: false,
+            highContrastAccessibility = prefs[KEY_HIGH_CONTRAST_ACCESSIBILITY] ?: false,
             completedQuizIdsCsv = prefs[KEY_COMPLETED_QUIZ_IDS_CSV].orEmpty(),
             bestAllTimeQuizStreak = prefs[KEY_BEST_QUIZ_STREAK] ?: 0,
             autoRollingBackupFolderUri = prefs[KEY_AUTO_BACKUP_FOLDER_URI].orEmpty(),
@@ -195,6 +203,12 @@ class AppSettingsDataStore(private val context: Context) {
         }
     }
 
+    suspend fun setHighContrastAccessibility(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_HIGH_CONTRAST_ACCESSIBILITY] = enabled
+        }
+    }
+
     suspend fun recordQuizProgress(questionId: String, currentStreak: Int) {
         context.dataStore.edit { prefs ->
             val currentIds = prefs[KEY_COMPLETED_QUIZ_IDS_CSV].orEmpty()
@@ -257,6 +271,7 @@ class AppSettingsDataStore(private val context: Context) {
         private val KEY_ACTIVE_PROFILE_BADGE = stringPreferencesKey("active_viewer_profile_badge")
         private val KEY_THEME_PALETTE = stringPreferencesKey("multiverse_theme_palette")
         private val KEY_PURE_AMOLED_BLACK = booleanPreferencesKey("pure_amoled_black")
+        private val KEY_HIGH_CONTRAST_ACCESSIBILITY = booleanPreferencesKey("high_contrast_accessibility")
         private val KEY_COMPLETED_QUIZ_IDS_CSV = stringPreferencesKey("completed_quiz_ids_csv")
         private val KEY_BEST_QUIZ_STREAK = intPreferencesKey("best_all_time_quiz_streak")
         private val KEY_AUTO_BACKUP_FOLDER_URI = stringPreferencesKey("auto_backup_folder_uri")

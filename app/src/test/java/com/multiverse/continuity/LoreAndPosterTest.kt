@@ -1649,4 +1649,122 @@ class LoreAndPosterTest {
         val closest = calc.findClosestNextAchievement(medals)
         assertTrue(closest != null && closest.tier != com.multiverse.continuity.ui.stats.MedalTier.GOLD)
     }
+
+    @Test
+    fun `Wave 10 184-entry comic source pointers, collector disc shelf analytics, 7 Multiverse palettes, official trailer and featurette links, and custom webisode slotting validate accurately`() {
+        val candidates = listOf(
+            File("src/main/assets/multiverse_seed.json"),
+            File("app/src/main/assets/multiverse_seed.json")
+        )
+        val seedFile = candidates.firstOrNull { it.exists() }
+        assertTrue("Expected multiverse_seed.json to exist", seedFile != null)
+
+        val root = Json.parseToJsonElement(seedFile!!.readText()).jsonObject
+        val items = root.getValue("items").jsonArray
+
+        // 1. Verify all 184 catalog entries resolve to an explicit curated Marvel Comics source-run pointer
+        val entities = items.mapIndexed { idx, obj ->
+            val j = obj.jsonObject
+            val id = j.getValue("tmdbId").jsonPrimitive.content
+            val title = j.getValue("title").jsonPrimitive.content
+            val rawType = j["mediaType"]?.jsonPrimitive?.content ?: "MOVIE"
+            val mType = runCatching { MediaType.valueOf(rawType) }.getOrDefault(MediaType.MOVIE)
+            val narKey = j["narrativeMultiverseSortKey"]?.jsonPrimitive?.content?.toDoubleOrNull()
+                ?: (idx + 1).toDouble()
+            MediaCatalogEntity(
+                tmdbId = id,
+                mediaType = mType,
+                title = title,
+                posterUrl = null,
+                releaseDate = j["releaseDate"]?.jsonPrimitive?.content ?: "2026-01-01",
+                productionStudio = j["productionStudio"]?.jsonPrimitive?.content ?: "Marvel Studios",
+                earthId = EarthId.EARTH_616,
+                inUniverseYearStart = 2026,
+                chronologicalSortKey = narKey,
+                narrativeMultiverseSortKey = narKey,
+                placementSource = PlacementSource.CURATED,
+                placementReasoning = "Wave 10 test"
+            )
+        }
+        assertEquals(184, entities.size)
+
+        for (cat in entities) {
+            val ptr = com.multiverse.continuity.core.model.ContentAdvisoryCatalog.comicSourcePointerFor(cat)
+            assertTrue("Blank storylineTitle for ${cat.tmdbId}", ptr.storylineTitle.isNotBlank())
+            assertTrue("Blank keyIssues for ${cat.tmdbId}", ptr.keyIssues.isNotBlank())
+            assertFalse(
+                "Expected specific comic creator attribution (not fallback) for ${cat.tmdbId} (${cat.title})",
+                ptr.creators == "Marvel Bullpen Creators"
+            )
+            assertTrue(ptr.marvelUnlimitedUrl.startsWith("https://www.marvel.com/search"))
+        }
+
+        // 2. Verify Trailer & Featurette URL builders strip split-season episode labels cleanly
+        val shieldSplit = entities.first { it.tmdbId == "tv:1403:s1" }
+        val trailerUrl = com.multiverse.continuity.core.model.ContentAdvisoryCatalog.officialTrailerUrl(shieldSplit)
+        val featuretteUrl = com.multiverse.continuity.core.model.ContentAdvisoryCatalog.officialFeaturetteUrl(shieldSplit)
+        assertTrue(trailerUrl.startsWith("https://www.youtube.com/results?search_query="))
+        assertTrue(featuretteUrl.contains("Featurette"))
+        assertFalse("Split label should be stripped from YouTube trailer query", trailerUrl.contains("Centipede"))
+
+        // 3. Verify Physical & Digital Collector Shelf Summary & Disc Wishlist
+        val collectorEntries = listOf(
+            TimelineEntryRelation(
+                catalog = entities.first { it.tmdbId == "movie:1726" },
+                watchState = UserWatchStateEntity(
+                    tmdbId = "movie:1726",
+                    isWatched = true,
+                    personalRating = 4.5f,
+                    ownedFormats = listOf("4K UHD", "Steelbook")
+                )
+            ),
+            TimelineEntryRelation(
+                catalog = entities.first { it.tmdbId == "movie:100402" },
+                watchState = UserWatchStateEntity(
+                    tmdbId = "movie:100402",
+                    isWatched = true,
+                    personalRating = 5.0f,
+                    ownedFormats = listOf("Digital") // watched + digital only -> appears in physical disc wishlist!
+                )
+            ),
+            TimelineEntryRelation(
+                catalog = entities.first { it.tmdbId == "movie:24428" },
+                watchState = UserWatchStateEntity(
+                    tmdbId = "movie:24428",
+                    isWatched = true,
+                    personalRating = 4.0f,
+                    ownedFormats = emptyList() // watched + unowned -> appears in physical disc wishlist!
+                )
+            )
+        )
+        val collector = com.multiverse.continuity.ui.stats.MultiverseAnalyticsCalculator
+            .computeCollectorLibrarySummary(collectorEntries)
+        assertEquals(2, collector.totalOwnedTitles)
+        assertEquals(1, collector.physicalDiscTitles)
+        assertEquals(1, collector.fourKUhdCount)
+        assertEquals(1, collector.steelbookCount)
+        assertEquals(1, collector.digitalVodCount)
+        assertEquals(
+            listOf("movie:100402", "movie:24428"),
+            collector.watchedMoviesMissingPhysicalDisc.map { it.catalog.tmdbId }
+        )
+
+        // 4. Verify 7 Multiverse Earth/Faction Theme Palettes + High-Contrast Accessibility default
+        val palettes = com.multiverse.continuity.data.preferences.MultiverseThemePalette.entries
+        assertEquals(7, palettes.size)
+        assertTrue(palettes.any { it.name == "WAKANDA_VIBRANIUM" })
+        assertTrue(palettes.any { it.name == "DOOM_LATVERIA" })
+        val defaultSettings = com.multiverse.continuity.data.preferences.AppSettingsSnapshot()
+        assertFalse(defaultSettings.highContrastAccessibility)
+
+        // 5. Verify Custom Webisode Fractional Slotting strictly precedes target anchor (WHIH S1 before Ant-Man)
+        val ordered = entities.sortedBy { it.narrativeMultiverseSortKey }
+        val antManIdx = ordered.indexOfFirst { it.tmdbId == "movie:102899" }
+        assertTrue(antManIdx > 0)
+        val prevKey = ordered[antManIdx - 1].narrativeMultiverseSortKey
+        val antManKey = ordered[antManIdx].narrativeMultiverseSortKey
+        val whihKey = com.multiverse.continuity.core.model.FractionalSortCalculator.between(prevKey, antManKey)
+        assertTrue(whihKey > prevKey && whihKey < antManKey)
+    }
 }
+

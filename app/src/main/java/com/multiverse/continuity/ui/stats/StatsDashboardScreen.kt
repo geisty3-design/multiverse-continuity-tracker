@@ -160,6 +160,7 @@ fun StatsDashboardScreen(
     var expandSagas by rememberSaveable { mutableStateOf(false) }
     var expandEarths by rememberSaveable { mutableStateOf(false) }
     var expandFormats by rememberSaveable { mutableStateOf(false) }
+    var expandCollectorShelf by rememberSaveable { mutableStateOf(false) }
     var expandTagLeaderboards by rememberSaveable { mutableStateOf(false) }
     var expandAchievements by rememberSaveable { mutableStateOf(false) }
     var achievementFilter by rememberSaveable { mutableStateOf(AchievementVaultFilter.ALL) }
@@ -229,7 +230,7 @@ fun StatsDashboardScreen(
             .take(5)
     }
 
-    // Wave 8 & Wave 9 2.0 Analytics Computations
+    // Wave 8, Wave 9 & Wave 10 Analytics Computations
     val velocityReport = remember(activeEntries) {
         MultiverseAnalyticsCalculator.computeVelocityForecast(activeEntries)
     }
@@ -256,6 +257,9 @@ fun StatsDashboardScreen(
     }
     val closestNextMedal = remember(tieredAchievements) {
         MultiverseAnalyticsCalculator.findClosestNextAchievement(tieredAchievements)
+    }
+    val collectorSummary = remember(activeEntries) {
+        MultiverseAnalyticsCalculator.computeCollectorLibrarySummary(activeEntries)
     }
 
     val diarySessionsByMonth = remember(activeEntries) {
@@ -453,8 +457,8 @@ fun StatsDashboardScreen(
                             Box(
                                 modifier = Modifier
                                     .size(106.dp)
-                                    .semantics {
-                                        contentDescription = "Multiverse completion ring: $pctInt percent complete, $watchedCount of $totalCount blocks watched"
+                                    .semantics(mergeDescendants = true) {
+                                        contentDescription = "Multiverse completion ring: $pctInt percent complete, $watchedCount of $totalCount blocks watched, ${watchedMinutes / 60} hours logged"
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -892,6 +896,133 @@ fun StatsDashboardScreen(
                     isExpanded = expandFormats,
                     onToggleExpanded = { expandFormats = !expandFormats }
                 )
+            }
+
+            // Wave 10 #1: Physical & Digital Collector Shelf Vault (4K UHD, Steelbook, Blu-ray, DVD, Digital & Disc Wishlist)
+            item(key = "collector_shelf_vault") {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { expandCollectorShelf = !expandCollectorShelf },
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Icon(
+                                    imageVector = Icons.Default.Layers,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    Text(
+                                        text = "Physical & Digital Collector Shelf",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "${collectorSummary.physicalDiscTitles} physical discs • ${collectorSummary.totalOwnedTitles} total owned (${collectorSummary.fourKUhdCount} 4K • ${collectorSummary.steelbookCount} Steelbooks)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Icon(
+                                imageVector = if (expandCollectorShelf) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = if (expandCollectorShelf) "Collapse Collector Shelf" else "Expand Collector Shelf"
+                            )
+                        }
+
+                        if (expandCollectorShelf) {
+                            HorizontalDivider()
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf(
+                                    "4K UHD" to collectorSummary.fourKUhdCount,
+                                    "Steelbook" to collectorSummary.steelbookCount,
+                                    "Blu-ray" to collectorSummary.bluRayCount,
+                                    "DVD" to collectorSummary.dvdCount,
+                                    "Digital" to collectorSummary.digitalVodCount
+                                ).forEach { (fmtName, count) ->
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                    ) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                        ) {
+                                            Text(
+                                                text = "$count",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Text(
+                                                text = fmtName,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (collectorSummary.watchedMoviesMissingPhysicalDisc.isNotEmpty()) {
+                                HorizontalDivider()
+                                Text(
+                                    text = "Disc Collector Wishlist (${collectorSummary.watchedMoviesMissingPhysicalDisc.size} Watched Films Not Owned on Disc)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = SacredAmber
+                                )
+                                collectorSummary.watchedMoviesMissingPhysicalDisc.take(8).forEach { movie ->
+                                    val ratingLabel = movie.watchState?.personalRating
+                                        ?.let { "${"%.1f".format(it)}★" }
+                                        ?: "Watched"
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable(enabled = onOpenWatchLog != null) {
+                                                onOpenWatchLog?.invoke(movie)
+                                            }
+                                            .padding(vertical = 2.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "• ${movie.catalog.title}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = ratingLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = SacredAmber
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // Wave 8 #5: Interactive Co-Watcher & Context Tag Leaderboards with Per-Tag Title Drill-Down

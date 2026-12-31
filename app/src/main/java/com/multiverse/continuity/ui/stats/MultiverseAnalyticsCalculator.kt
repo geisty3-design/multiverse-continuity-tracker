@@ -775,4 +775,55 @@ object MultiverseAnalyticsCalculator {
             build("ach_secretwars", "Battleworld Ready (Secret Wars)", "Complete direct prerequisites for Avengers: Secret Wars", secretWarsDone, (secretWarsMax / 3).coerceAtLeast(1), (secretWarsMax * 2 / 3).coerceAtLeast(1), secretWarsMax)
         )
     }
+
+    data class CollectorLibrarySummary(
+        val totalOwnedTitles: Int,
+        val physicalDiscTitles: Int,
+        val fourKUhdCount: Int,
+        val steelbookCount: Int,
+        val bluRayCount: Int,
+        val dvdCount: Int,
+        val digitalVodCount: Int,
+        val watchedMoviesMissingPhysicalDisc: List<TimelineEntryRelation>
+    )
+
+    private val PHYSICAL_DISC_FORMATS = setOf("4K UHD", "Steelbook", "Blu-ray", "DVD")
+
+    fun isPhysicalDiscOwned(entry: TimelineEntryRelation): Boolean =
+        entry.watchState?.ownedFormats?.any { fmt ->
+            PHYSICAL_DISC_FORMATS.any { it.equals(fmt, ignoreCase = true) }
+        } == true
+
+    /**
+     * Wave 10 #1: Aggregates physical disc (`4K UHD`, `Steelbook`, `Blu-ray`, `DVD`) and digital ownership
+     * across the catalog, plus a wishlist of watched feature films not yet owned on physical disc.
+     */
+    fun computeCollectorLibrarySummary(
+        activeEntries: List<TimelineEntryRelation>
+    ): CollectorLibrarySummary {
+        fun countFormat(target: String): Int = activeEntries.count { entry ->
+            entry.watchState?.ownedFormats?.any { it.equals(target, ignoreCase = true) } == true
+        }
+
+        val totalOwned = activeEntries.count { it.watchState?.ownedFormats?.isNotEmpty() == true }
+        val physicalOwned = activeEntries.count { isPhysicalDiscOwned(it) }
+        val missingDiscWishlist = activeEntries
+            .filter {
+                it.catalog.mediaType == MediaType.MOVIE &&
+                    it.isWatched &&
+                    !isPhysicalDiscOwned(it)
+            }
+            .sortedByDescending { it.watchState?.personalRating ?: 0f }
+
+        return CollectorLibrarySummary(
+            totalOwnedTitles = totalOwned,
+            physicalDiscTitles = physicalOwned,
+            fourKUhdCount = countFormat("4K UHD"),
+            steelbookCount = countFormat("Steelbook"),
+            bluRayCount = countFormat("Blu-ray"),
+            dvdCount = countFormat("DVD"),
+            digitalVodCount = countFormat("Digital"),
+            watchedMoviesMissingPhysicalDisc = missingDiscWishlist
+        )
+    }
 }

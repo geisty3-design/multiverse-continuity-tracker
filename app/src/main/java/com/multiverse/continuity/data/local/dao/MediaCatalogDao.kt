@@ -139,6 +139,9 @@ interface MediaCatalogDao {
         updatedAtEpochMs: Long
     )
 
+    @Query("DELETE FROM media_catalog WHERE tmdbId = :tmdbId AND isCustomUserEntry = 1")
+    suspend fun deleteCustomUserEntry(tmdbId: String): Int
+
     /**
      * Safely merges seed, manifest, or TMDB-discovered items without ever issuing a SQLite DELETE
      * (protecting [com.multiverse.continuity.data.local.entity.UserWatchStateEntity]) and without

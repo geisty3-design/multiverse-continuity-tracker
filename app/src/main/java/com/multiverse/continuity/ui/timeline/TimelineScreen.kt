@@ -115,6 +115,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.multiverse.continuity.core.model.ContentAdvisoryCatalog
 import com.multiverse.continuity.core.model.EarthId
+import com.multiverse.continuity.core.model.FractionalSortCalculator
 import com.multiverse.continuity.core.model.MarvelOrganization
 import com.multiverse.continuity.core.model.McuHistoricalEra
 import com.multiverse.continuity.core.model.MediaType
@@ -155,6 +156,7 @@ fun TimelineScreen(
     showSearchBar: Boolean,
     onSelectViewMode: (TimelineViewMode) -> Unit,
     onSelectFilterMode: (QuickFilterMode) -> Unit,
+    onSelectOwnedFormatSubFilter: (OwnedFormatSubFilter) -> Unit = {},
     onToggleSectionedByOrganization: (Boolean) -> Unit,
     onSelectOrganization: (MarvelOrganization?) -> Unit,
     onSelectEra: (McuHistoricalEra?) -> Unit,
@@ -492,6 +494,25 @@ fun TimelineScreen(
                     }
                 }
 
+                // Wave 10 #1: Secondary Collector Shelf Sub-Filter Strip (Only shown when Owned Disc/4K filter is active)
+                if (state.filterMode == QuickFilterMode.OWNED_MEDIA) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OwnedFormatSubFilter.entries.forEach { sub ->
+                            FilterChip(
+                                selected = state.ownedFormatSubFilter == sub,
+                                onClick = { onSelectOwnedFormatSubFilter(sub) },
+                                label = { Text(sub.label, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+                }
+
                 state.statusBannerMessage?.let { banner ->
                     Surface(
                         color = MaterialTheme.colorScheme.secondaryContainer,
@@ -653,6 +674,7 @@ fun TimelineScreen(
                 onSelectOrganization(null)
                 onSelectEra(null)
                 onSelectFilterMode(QuickFilterMode.ALL)
+                onSelectOwnedFormatSubFilter(OwnedFormatSubFilter.ALL_OWNED)
                 if (state.kidSafeFamilyMode) onToggleKidSafeFamilyMode(false)
                 if (!state.includeExpandedLegacyLayer) onToggleExpandedLegacyLayer(true)
             }
@@ -693,6 +715,7 @@ fun TimelineScreen(
 
     if (showCustomEntryCreator) {
         CustomCatalogEntryDialog(
+            activeEntries = state.activeEntries,
             defaultSortKey = (state.upNextEntry?.effectiveNarrativeSortKey ?: 100.0) - 0.1,
             onDismiss = { showCustomEntryCreator = false },
             onConfirm = { customEntity ->
@@ -1924,9 +1947,14 @@ private fun TimelineEntryCard(
             .then(borderMod)
             .clickable(onClick = onCardClick)
             .semantics {
+                val ownedDesc = entry.watchState?.ownedFormats
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { ", Owned on ${it.joinToString()}" }
+                    .orEmpty()
                 contentDescription = "${entry.catalog.title}, ${entry.catalog.earthId.canonicalName}, " +
+                    "Year ${entry.catalog.inUniverseYearStart}, " +
                     (if (entry.isWatched) "Watched" else "Unwatched") +
-                    ", Rated $contentRating"
+                    ", Rated $contentRating$ownedDesc"
             }
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
@@ -2012,10 +2040,10 @@ private fun TimelineEntryCard(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        if (entry.isUserPinned) {
+                        if (entry.isUserPinned || entry.catalog.isCustomUserEntry) {
                             Icon(
                                 imageVector = Icons.Default.PushPin,
-                                contentDescription = "User Pinned",
+                                contentDescription = if (entry.catalog.isCustomUserEntry) "Custom Continuity Entry" else "User Pinned",
                                 tint = MaterialTheme.colorScheme.tertiary,
                                 modifier = Modifier.size(13.dp)
                             )
@@ -2036,10 +2064,10 @@ private fun TimelineEntryCard(
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    // Line 3: Concise format, runtime/episodes, rating & stingers
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    // Line 3: Concise format, runtime/episodes, rating & stingers (FlowRow adapts gracefully to 200% font scale!)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         if (entry.isTvMultiEpisode) {
                             val epBadge = buildString {
@@ -2079,7 +2107,7 @@ private fun TimelineEntryCard(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     imageVector = Icons.Default.MovieFilter,
-                                    contentDescription = null,
+                                    contentDescription = "${entry.catalog.postCreditsCount} post-credits scenes",
                                     tint = MaterialTheme.colorScheme.tertiary,
                                     modifier = Modifier.size(13.dp)
                                 )
@@ -2108,13 +2136,30 @@ private fun TimelineEntryCard(
                             }
                         }
 
-                        if (entry.watchState?.ownedFormats?.isNotEmpty() == true) {
-                            Icon(
-                                Icons.Default.Album,
-                                contentDescription = "Owned Media",
-                                modifier = Modifier.size(13.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
+                        val ownedList = entry.watchState?.ownedFormats.orEmpty()
+                        if (ownedList.isNotEmpty()) {
+                            val primaryFormatBadge = when {
+                                ownedList.any { it.equals("Steelbook", ignoreCase = true) } -> "Steelbook"
+                                ownedList.any { it.equals("4K UHD", ignoreCase = true) } -> "4K"
+                                ownedList.any { it.equals("Blu-ray", ignoreCase = true) } -> "Blu-ray"
+                                ownedList.any { it.equals("DVD", ignoreCase = true) } -> "DVD"
+                                else -> ownedList.first()
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Default.Album,
+                                    contentDescription = "Owned on $primaryFormatBadge",
+                                    modifier = Modifier.size(13.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Text(
+                                    text = primaryFormatBadge,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
                     }
 
@@ -2220,32 +2265,190 @@ private fun TimelineEntryCard(
     }
 }
 
+private data class CustomWebisodePreset(
+    val shortChip: String,
+    val title: String,
+    val mediaType: MediaType,
+    val earthId: EarthId,
+    val year: Int,
+    val runtimeMinutes: Int,
+    val totalEpisodes: Int,
+    val anchorBeforeOrAfterTmdbId: String,
+    val placeBeforeAnchor: Boolean,
+    val reasoning: String
+)
+
+private val CANON_WEBISODE_PRESETS = listOf(
+    CustomWebisodePreset(
+        shortChip = "WHIH Newsfront S1",
+        title = "WHIH Newsfront: Season 1 (Scott Lang Viral Reports)",
+        mediaType = MediaType.SHORT,
+        earthId = EarthId.EARTH_616,
+        year = 2015,
+        runtimeMinutes = 14,
+        totalEpisodes = 5,
+        anchorBeforeOrAfterTmdbId = "movie:102899", // Ant-Man
+        placeBeforeAnchor = true,
+        reasoning = "Christine Everhart's 5-part WHIH Newsfront broadcast covering Sokovia cleanup & Scott Lang's VistaCorp release directly before Ant-Man."
+    ),
+    CustomWebisodePreset(
+        shortChip = "WHIH Newsfront S2",
+        title = "WHIH Newsfront: Season 2 (Avengers Impact & Sokovia Accords)",
+        mediaType = MediaType.SHORT,
+        earthId = EarthId.EARTH_616,
+        year = 2016,
+        runtimeMinutes = 16,
+        totalEpisodes = 5,
+        anchorBeforeOrAfterTmdbId = "movie:271110", // Civil War
+        placeBeforeAnchor = true,
+        reasoning = "Christine Everhart & Will Adams debate collateral damage and Lagos breaking news leading straight into Captain America: Civil War."
+    ),
+    CustomWebisodePreset(
+        shortChip = "TheDailyBugle.net",
+        title = "TheDailyBugle.net Viral Webisodes (J. Jonah Jameson)",
+        mediaType = MediaType.SHORT,
+        earthId = EarthId.EARTH_616,
+        year = 2024,
+        runtimeMinutes = 18,
+        totalEpisodes = 19,
+        anchorBeforeOrAfterTmdbId = "movie:634649", // No Way Home
+        placeBeforeAnchor = true,
+        reasoning = "J. Jonah Jameson & Betty Brant's Daily Bugle broadcasts bridging Far From Home's Mysterio framing into Spider-Man: No Way Home."
+    ),
+    CustomWebisodePreset(
+        shortChip = "Peter's To-Do List",
+        title = "Peter's To-Do List (Spider-Man Short Film)",
+        mediaType = MediaType.SHORT,
+        earthId = EarthId.EARTH_616,
+        year = 2024,
+        runtimeMinutes = 4,
+        totalEpisodes = 1,
+        anchorBeforeOrAfterTmdbId = "movie:429617", // Far From Home
+        placeBeforeAnchor = true,
+        reasoning = "Extended pre-trip short where Peter Parker gets his passport, sells vintage Star Wars toys, and takes down the Manfredi crime family."
+    ),
+    CustomWebisodePreset(
+        shortChip = "Team Thor / Darryl",
+        title = "Team Thor Pt. 1–2 & Team Darryl (Mockumentary Shorts)",
+        mediaType = MediaType.SHORT,
+        earthId = EarthId.ALTERNATE,
+        year = 2016,
+        runtimeMinutes = 12,
+        totalEpisodes = 3,
+        anchorBeforeOrAfterTmdbId = "movie:284053", // Thor: Ragnarok
+        placeBeforeAnchor = true,
+        reasoning = "Taika Waititi's comedic mockumentary shorts following Thor & Grandmaster rooming with Darryl Jacobson in Australia."
+    ),
+    CustomWebisodePreset(
+        shortChip = "Deadpool: No Good Deed",
+        title = "Deadpool: No Good Deed (Theatrical Short)",
+        mediaType = MediaType.SHORT,
+        earthId = EarthId.EARTH_10005,
+        year = 2017,
+        runtimeMinutes = 4,
+        totalEpisodes = 1,
+        anchorBeforeOrAfterTmdbId = "movie:383498", // Deadpool 2
+        placeBeforeAnchor = true,
+        reasoning = "Wade Wilson attempts to change into his suit inside a phone booth before Deadpool 2."
+    )
+)
+
 @Composable
 private fun CustomCatalogEntryDialog(
+    activeEntries: List<TimelineEntryRelation>,
     defaultSortKey: Double,
     onDismiss: () -> Unit,
     onConfirm: (MediaCatalogEntity) -> Unit
 ) {
+    val orderedCatalog = remember(activeEntries) {
+        activeEntries.sortedBy { it.effectiveNarrativeSortKey }
+    }
     var title by remember { mutableStateOf("") }
     var selectedEarth by remember { mutableStateOf(EarthId.EARTH_616) }
     var selectedType by remember { mutableStateOf(MediaType.SHORT) }
     var yearInput by remember { mutableStateOf("2016") }
     var runtimeInput by remember { mutableStateOf("15") }
+    var episodesInput by remember { mutableStateOf("1") }
     var sortKeyInput by remember { mutableStateOf(String.format("%.2f", defaultSortKey)) }
+    var anchorSearchQuery by remember { mutableStateOf("") }
+    var selectedAnchorSummary by remember { mutableStateOf<String?>(null) }
     var reasoning by remember { mutableStateOf("Custom continuity entry (Fan-Edit / Webisode / Bonus Short)") }
+
+    fun applyAnchorPlacement(anchorEntry: TimelineEntryRelation, placeBefore: Boolean) {
+        val idx = orderedCatalog.indexOfFirst { it.catalog.tmdbId == anchorEntry.catalog.tmdbId }
+        val computedKey = if (idx >= 0) {
+            if (placeBefore) {
+                val prevKey = orderedCatalog.getOrNull(idx - 1)?.effectiveNarrativeSortKey
+                FractionalSortCalculator.between(prevKey, anchorEntry.effectiveNarrativeSortKey)
+            } else {
+                val nextKey = orderedCatalog.getOrNull(idx + 1)?.effectiveNarrativeSortKey
+                FractionalSortCalculator.between(anchorEntry.effectiveNarrativeSortKey, nextKey)
+            }
+        } else {
+            defaultSortKey
+        }
+        sortKeyInput = String.format("%.4f", computedKey)
+        selectedAnchorSummary = if (placeBefore) {
+            "Slotted right BEFORE ${anchorEntry.catalog.title} (${String.format("%.4f", computedKey)})"
+        } else {
+            "Slotted right AFTER ${anchorEntry.catalog.title} (${String.format("%.4f", computedKey)})"
+        }
+    }
+
+    val matchingAnchors = remember(anchorSearchQuery, orderedCatalog) {
+        val q = anchorSearchQuery.trim()
+        if (q.length < 2) emptyList()
+        else orderedCatalog.filter { it.catalog.title.contains(q, ignoreCase = true) }.take(4)
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text("Add Custom Continuity Entry", fontWeight = FontWeight.Bold)
+            Text("Custom Fan-Edit & Webisode Creator", fontWeight = FontWeight.Bold)
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
-                    text = "Add webisodes (e.g., WHIH Newsfront, DailyTheBugle.net) or custom fan-cuts. Pinned custom entries are protected from all future catalog syncs.",
+                    text = "Tap a 1-tap Marvel Webisode preset or create your own fan-edit/chronological cut. Custom entries use fractional sort keys and survive all future syncs.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+
+                Text(
+                    text = "1-Tap Webisode & Short Templates:",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    CANON_WEBISODE_PRESETS.forEach { preset ->
+                        AssistChip(
+                            onClick = {
+                                title = preset.title
+                                selectedType = preset.mediaType
+                                selectedEarth = preset.earthId
+                                yearInput = preset.year.toString()
+                                runtimeInput = preset.runtimeMinutes.toString()
+                                episodesInput = preset.totalEpisodes.toString()
+                                reasoning = preset.reasoning
+                                orderedCatalog.firstOrNull { it.catalog.tmdbId == preset.anchorBeforeOrAfterTmdbId }
+                                    ?.let { anchor ->
+                                        applyAnchorPlacement(anchor, placeBefore = preset.placeBeforeAnchor)
+                                    }
+                            },
+                            label = { Text(preset.shortChip, style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                }
+
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -2282,34 +2485,83 @@ private fun CustomCatalogEntryDialog(
                         )
                     }
                 }
+
+                // Neighbor Anchor Picker (auto-computes exact FractionalSortCalculator midpoint!)
+                OutlinedTextField(
+                    value = anchorSearchQuery,
+                    onValueChange = { anchorSearchQuery = it },
+                    label = { Text("Slot Right After Existing Title (Search)") },
+                    placeholder = { Text("Type e.g. Ant-Man, Civil War, Endgame...") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                matchingAnchors.forEach { anchor ->
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                yearInput = anchor.catalog.inUniverseYearStart.toString()
+                                selectedEarth = anchor.catalog.earthId
+                                applyAnchorPlacement(anchor, placeBefore = false)
+                                anchorSearchQuery = ""
+                            }
+                    ) {
+                        Text(
+                            text = "↳ Place right after: ${anchor.catalog.title} (${anchor.catalog.inUniverseYearStart})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+                selectedAnchorSummary?.let { summary ->
+                    Text(
+                        text = "✓ $summary",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                }
+
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = yearInput,
                         onValueChange = { yearInput = it },
-                        label = { Text("In-Univ Year") },
+                        label = { Text("Year") },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = runtimeInput,
                         onValueChange = { runtimeInput = it },
-                        label = { Text("Runtime (m)") },
+                        label = { Text("Mins") },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
+                    if (selectedType == MediaType.TV || (episodesInput.toIntOrNull() ?: 1) > 1) {
+                        OutlinedTextField(
+                            value = episodesInput,
+                            onValueChange = { episodesInput = it },
+                            label = { Text("Eps") },
+                            singleLine = true,
+                            modifier = Modifier.weight(0.8f)
+                        )
+                    }
                     OutlinedTextField(
                         value = sortKeyInput,
                         onValueChange = { sortKeyInput = it },
                         label = { Text("Sort Key") },
                         singleLine = true,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1.1f)
                     )
                 }
                 OutlinedTextField(
                     value = reasoning,
                     onValueChange = { reasoning = it },
                     label = { Text("Continuity Placement Note") },
-                    maxLines = 2,
+                    maxLines = 3,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -2321,6 +2573,7 @@ private fun CustomCatalogEntryDialog(
                     if (cleanTitle.isNotEmpty()) {
                         val yr = yearInput.toIntOrNull() ?: 2026
                         val rt = runtimeInput.toIntOrNull()?.coerceAtLeast(1) ?: 15
+                        val eps = episodesInput.toIntOrNull()?.coerceAtLeast(1) ?: 1
                         val sk = sortKeyInput.toDoubleOrNull() ?: defaultSortKey
                         onConfirm(
                             MediaCatalogEntity(
@@ -2339,6 +2592,7 @@ private fun CustomCatalogEntryDialog(
                                 isPlacementConfirmed = true,
                                 sagaName = "Custom Continuity",
                                 runtimeMinutes = rt,
+                                totalEpisodes = eps,
                                 isCustomUserEntry = true
                             )
                         )

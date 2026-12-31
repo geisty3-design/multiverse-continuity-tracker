@@ -180,7 +180,8 @@ class MainActivity : ComponentActivity() {
             MultiverseContinuityTheme(
                 dynamicColor = true,
                 palette = liveSettings.themePalette,
-                pureAmoledBlack = liveSettings.pureAmoledBlack
+                pureAmoledBlack = liveSettings.pureAmoledBlack,
+                highContrastAccessibility = liveSettings.highContrastAccessibility
             ) {
                 MultiverseAppShell(
                     container = appContainer,
@@ -796,6 +797,7 @@ private fun MultiverseAppShell(
                                         showSearchBar = showSearchBar,
                                         onSelectViewMode = timelineViewModel::setViewMode,
                                         onSelectFilterMode = timelineViewModel::setFilterMode,
+                                        onSelectOwnedFormatSubFilter = timelineViewModel::setOwnedFormatSubFilter,
                                         onToggleSectionedByOrganization = timelineViewModel::setSectionedByOrganization,
                                         onSelectOrganization = timelineViewModel::setSelectedOrganization,
                                         onSelectEra = timelineViewModel::setSelectedEra,
@@ -1217,7 +1219,9 @@ private fun MultiverseAppShell(
                 currentTab = MainTab.PREP
             },
             onSaveWatcherThread = timelineViewModel::saveWatcherThread,
+            onDeleteCustomEntry = timelineViewModel::deleteCustomCatalogEntry,
             loadStreamingProviders = timelineViewModel::loadStreamingProviders,
+            loadOfficialVideoLinks = timelineViewModel::loadOfficialVideoLinks,
             loadBlockEpisodes = timelineViewModel::loadBlockEpisodes
         )
     }

@@ -22,6 +22,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
@@ -731,7 +733,8 @@ object QrCodeMatrixEncoder {
 fun ScannableQrCodeCanvas(
     payload: String,
     modifier: Modifier = Modifier,
-    quietZoneModules: Int = 3
+    quietZoneModules: Int = 3,
+    accessibilityLabel: String = "Scannable ISO QR code for Multiverse pairing"
 ) {
     val qrMatrix = remember(payload) {
         runCatching { QrCodeMatrixEncoder.encode(payload) }.getOrNull()
@@ -742,6 +745,9 @@ fun ScannableQrCodeCanvas(
             .clip(RoundedCornerShape(14.dp))
             .background(ComposeColor.White)
             .padding(4.dp)
+            .semantics {
+                contentDescription = accessibilityLabel
+            }
     ) {
         if (qrMatrix != null) {
             ComposeCanvas(modifier = Modifier.fillMaxSize()) {

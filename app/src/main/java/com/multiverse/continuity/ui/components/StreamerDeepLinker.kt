@@ -109,4 +109,30 @@ object StreamerDeepLinker {
             )
         }
     }
+
+    /**
+     * Wave 10 #4: Launches official YouTube Trailer or Featurette URL directly in the native
+     * Android YouTube app (`com.google.android.youtube`) when installed, falling back to browser.
+     */
+    fun launchYouTubeOrWeb(context: Context, url: String) {
+        val uri = Uri.parse(url)
+        if (url.contains("youtube.com", ignoreCase = true) || url.contains("youtu.be", ignoreCase = true)) {
+            val ytIntent = runCatching {
+                Intent(Intent.ACTION_VIEW, uri).apply {
+                    setPackage("com.google.android.youtube")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }.getOrNull()
+            if (ytIntent != null && runCatching { context.startActivity(ytIntent) }.isSuccess) {
+                return
+            }
+        }
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, uri).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+        }
+    }
 }

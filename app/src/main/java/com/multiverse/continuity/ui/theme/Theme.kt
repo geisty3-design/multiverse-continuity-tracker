@@ -126,6 +126,52 @@ private val XMen97RetroScheme = darkColorScheme(
     surfaceContainerHigh = Color(0xFF203156)
 )
 
+private val WakandaVibraniumScheme = darkColorScheme(
+    primary = Color(0xFFC084FC),
+    onPrimary = Color(0xFF2E1065),
+    primaryContainer = Color(0xFF581C87),
+    onPrimaryContainer = Color(0xFFF3E8FF),
+    secondary = Color(0xFFFBBF24),
+    onSecondary = Color(0xFF3E2C00),
+    secondaryContainer = Color(0xFF5C4200),
+    onSecondaryContainer = Color(0xFFFEF3C7),
+    tertiary = Color(0xFF94A3B8),
+    onTertiary = Color(0xFF0F172A),
+    tertiaryContainer = Color(0xFF334155),
+    onTertiaryContainer = Color(0xFFF1F5F9),
+    background = Color(0xFF0E0918),
+    onBackground = Color(0xFFF8FAFC),
+    surface = Color(0xFF160E26),
+    onSurface = Color(0xFFF8FAFC),
+    surfaceVariant = Color(0xFF23163B),
+    onSurfaceVariant = Color(0xFFDDD6FE),
+    surfaceContainer = Color(0xFF1D1330),
+    surfaceContainerHigh = Color(0xFF2B1C47)
+)
+
+private val DoomLatveriaScheme = darkColorScheme(
+    primary = Color(0xFF4ADE80),
+    onPrimary = Color(0xFF052E16),
+    primaryContainer = Color(0xFF14532D),
+    onPrimaryContainer = Color(0xFFDCFCE7),
+    secondary = Color(0xFFCBD5E1),
+    onSecondary = Color(0xFF0F172A),
+    secondaryContainer = Color(0xFF334155),
+    onSecondaryContainer = Color(0xFFF8FAFC),
+    tertiary = Color(0xFFFACC15),
+    onTertiary = Color(0xFF3B2A00),
+    tertiaryContainer = Color(0xFF6B4E00),
+    onTertiaryContainer = Color(0xFFFEF08A),
+    background = Color(0xFF08100C),
+    onBackground = Color(0xFFF1F5F9),
+    surface = Color(0xFF0F1A14),
+    onSurface = Color(0xFFF8FAFC),
+    surfaceVariant = Color(0xFF18281F),
+    onSurfaceVariant = Color(0xFFCBD5E1),
+    surfaceContainer = Color(0xFF14221A),
+    surfaceContainerHigh = Color(0xFF1E3327)
+)
+
 private fun ColorScheme.withPureAmoledBlack(): ColorScheme = copy(
     background = Color.Black,
     surface = Color.Black,
@@ -136,11 +182,25 @@ private fun ColorScheme.withPureAmoledBlack(): ColorScheme = copy(
     surfaceVariant = Color(0xFF121722)
 )
 
+private fun ColorScheme.withHighContrastAccessibility(pureAmoled: Boolean): ColorScheme = copy(
+    onBackground = Color.White,
+    onSurface = Color.White,
+    onSurfaceVariant = Color(0xFFF1F5F9),
+    outline = Color(0xFFCBD5E1),
+    outlineVariant = Color(0xFF94A3B8),
+    background = if (pureAmoled) Color.Black else Color(0xFF05070C),
+    surface = if (pureAmoled) Color.Black else Color(0xFF090D16),
+    surfaceContainerLow = Color(0xFF0E1422),
+    surfaceContainer = Color(0xFF141C2E),
+    surfaceContainerHigh = Color(0xFF1F2B44)
+)
+
 @Composable
 fun MultiverseContinuityTheme(
     dynamicColor: Boolean = true,
     palette: MultiverseThemePalette = MultiverseThemePalette.DYNAMIC,
     pureAmoledBlack: Boolean = false,
+    highContrastAccessibility: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -156,9 +216,16 @@ fun MultiverseContinuityTheme(
         MultiverseThemePalette.TVA_AMBER -> TvaAmberScheme
         MultiverseThemePalette.SPIDER_VERSE_NEON -> SpiderVerseNeonScheme
         MultiverseThemePalette.XMEN_97_RETRO -> XMen97RetroScheme
+        MultiverseThemePalette.WAKANDA_VIBRANIUM -> WakandaVibraniumScheme
+        MultiverseThemePalette.DOOM_LATVERIA -> DoomLatveriaScheme
     }
 
-    val finalScheme = if (pureAmoledBlack) baseScheme.withPureAmoledBlack() else baseScheme
+    val amoledScheme = if (pureAmoledBlack) baseScheme.withPureAmoledBlack() else baseScheme
+    val finalScheme = if (highContrastAccessibility) {
+        amoledScheme.withHighContrastAccessibility(pureAmoledBlack)
+    } else {
+        amoledScheme
+    }
 
     MaterialTheme(
         colorScheme = finalScheme,

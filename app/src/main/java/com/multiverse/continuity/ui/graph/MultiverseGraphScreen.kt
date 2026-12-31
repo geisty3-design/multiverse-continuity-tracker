@@ -844,7 +844,10 @@ fun MultiverseGraphScreen(
                 .background(Color(0xFF070A12))
                 .onSizeChanged { canvasSize = it }
                 .semantics {
-                    contentDescription = "Interactive Multiverse Continuity Graph showing ${positionedNodes.size} projects across ${earthsPresent.size} Earths and ${readyNextAll.size} Ready Next unlocked nodes"
+                    val selectedTitle = selectedNodeId?.let { id -> nodeById[id]?.entry?.catalog?.title }
+                    val selectedSuffix = selectedTitle?.let { ", selected node $it" }.orEmpty()
+                    val pathSuffix = if (shortestPathIds.size >= 2) ", active path ${shortestPathIds.size} chapters" else ""
+                    contentDescription = "Interactive Multiverse Continuity Graph showing ${positionedNodes.size} projects across ${earthsPresent.size} Earths and ${readyNextAll.size} Ready Next unlocked nodes$selectedSuffix$pathSuffix"
                 }
                 .pointerInput(positionedNodes) {
                     detectTransformGestures { centroid, pan, zoom, _ ->
@@ -1236,6 +1239,9 @@ fun MultiverseGraphScreen(
                         .clip(RoundedCornerShape(8.dp))
                         .background(Color(0xD90D1322))
                         .border(1.dp, Color(0x4438BDF8), RoundedCornerShape(8.dp))
+                        .semantics {
+                            contentDescription = "Continuity graph viewport minimap, tap to pan camera across ${positionedNodes.size} projects"
+                        }
                         .pointerInput(maxWorldX, maxWorldY) {
                             detectTapGestures { miniTap ->
                                 val targetWX = (miniTap.x / size.width.coerceAtLeast(1)) * maxWorldX

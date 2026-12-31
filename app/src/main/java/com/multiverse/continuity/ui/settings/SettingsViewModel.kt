@@ -188,6 +188,12 @@ class SettingsViewModel(
         }
     }
 
+    fun setHighContrastAccessibility(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setHighContrastAccessibility(enabled)
+        }
+    }
+
     fun setSwipeActionsEnabled(enabled: Boolean) {
         viewModelScope.launch {
             settingsDataStore.setSwipeActionsEnabled(enabled)

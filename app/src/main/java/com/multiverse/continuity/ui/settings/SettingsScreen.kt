@@ -485,9 +485,30 @@ fun SettingsScreen(
                                                     pureAmoledBlack = state.savedSettings.pureAmoledBlack
                                                 )
                                             },
-                                            leadingIcon = if (selected) {
-                                                { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(15.dp)) }
-                                            } else null,
+                                            leadingIcon = {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                ) {
+                                                    if (selected) {
+                                                        Icon(
+                                                            Icons.Default.Check,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                    }
+                                                    Surface(
+                                                        shape = RoundedCornerShape(50),
+                                                        color = androidx.compose.ui.graphics.Color(palette.previewPrimaryHex),
+                                                        modifier = Modifier.size(10.dp)
+                                                    ) {}
+                                                    Surface(
+                                                        shape = RoundedCornerShape(50),
+                                                        color = androidx.compose.ui.graphics.Color(palette.previewSecondaryHex),
+                                                        modifier = Modifier.size(8.dp)
+                                                    ) {}
+                                                }
+                                            },
                                             label = { Text(palette.displayName, style = MaterialTheme.typography.labelSmall) }
                                         )
                                     }
@@ -512,6 +533,27 @@ fun SettingsScreen(
                                         checked = state.savedSettings.pureAmoledBlack,
                                         onCheckedChange = {
                                             viewModel.setThemePreferences(state.savedSettings.themePalette, it)
+                                        }
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("High-Contrast Accessibility (WCAG AAA)", fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            "Maximizes text contrast (#FFFFFF) and card borders for low-vision & 200% font scale.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Switch(
+                                        checked = state.savedSettings.highContrastAccessibility,
+                                        onCheckedChange = {
+                                            viewModel.setHighContrastAccessibility(it)
                                         }
                                     )
                                 }

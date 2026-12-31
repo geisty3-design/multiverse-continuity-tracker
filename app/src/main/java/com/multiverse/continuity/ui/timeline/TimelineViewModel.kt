@@ -35,6 +35,16 @@ enum class QuickFilterMode(val label: String) {
     PINNED("Pinned")
 }
 
+enum class OwnedFormatSubFilter(val label: String, val formatTag: String?) {
+    ALL_OWNED("All Owned", null),
+    FOUR_K_UHD("4K UHD", "4K UHD"),
+    STEELBOOK("Steelbook", "Steelbook"),
+    BLU_RAY("Blu-ray", "Blu-ray"),
+    DVD("DVD", "DVD"),
+    DIGITAL("Digital", "Digital"),
+    DISC_WISHLIST("Watched • Missing Disc", "WISHLIST")
+}
+
 data class OrganizationProgressSummary(
     val organization: MarvelOrganization,
     val watchedCount: Int,
@@ -52,6 +62,7 @@ data class UndoWatchMutation(
 data class TimelineUiState(
     val viewMode: TimelineViewMode = TimelineViewMode.NARRATIVE_MULTIVERSE,
     val filterMode: QuickFilterMode = QuickFilterMode.ALL,
+    val ownedFormatSubFilter: OwnedFormatSubFilter = OwnedFormatSubFilter.ALL_OWNED,
     val sectionedByOrganization: Boolean = true,
     val selectedOrganization: MarvelOrganization? = null,
     val selectedEra: McuHistoricalEra? = null,
@@ -93,6 +104,7 @@ class TimelineViewModel(
 
     private val selectedViewMode = MutableStateFlow(TimelineViewMode.NARRATIVE_MULTIVERSE)
     private val selectedFilterMode = MutableStateFlow(QuickFilterMode.ALL)
+    private val selectedOwnedFormatFilter = MutableStateFlow(OwnedFormatSubFilter.ALL_OWNED)
     private val sectionedByOrganization = MutableStateFlow(true)
     private val selectedOrganization = MutableStateFlow<MarvelOrganization?>(null)
     private val selectedEra = MutableStateFlow<McuHistoricalEra?>(null)
@@ -103,6 +115,7 @@ class TimelineViewModel(
 
     private data class FilterControls(
         val filter: QuickFilterMode,
+        val ownedSubFilter: OwnedFormatSubFilter,
         val sectioned: Boolean,
         val orgFilter: MarvelOrganization?,
         val eraFilter: McuHistoricalEra?,
@@ -113,8 +126,14 @@ class TimelineViewModel(
     )
 
     private val controlsFlow = combine(
-        combine(selectedFilterMode, sectionedByOrganization, selectedOrganization, selectedEra) { f, s, o, e ->
-            listOf(f, s, o, e)
+        combine(
+            selectedFilterMode,
+            selectedOwnedFormatFilter,
+            sectionedByOrganization,
+            selectedOrganization,
+            selectedEra
+        ) { f, of, s, o, e ->
+            listOf(f, of, s, o, e)
         },
         combine(searchQuery, isRefreshing, statusBanner, latestUndoMutation) { q, r, b, u ->
             listOf(q, r, b, u)
@@ -122,9 +141,10 @@ class TimelineViewModel(
     ) { left, right ->
         FilterControls(
             filter = left[0] as QuickFilterMode,
-            sectioned = left[1] as Boolean,
-            orgFilter = left[2] as MarvelOrganization?,
-            eraFilter = left[3] as McuHistoricalEra?,
+            ownedSubFilter = left[1] as OwnedFormatSubFilter,
+            sectioned = left[2] as Boolean,
+            orgFilter = left[3] as MarvelOrganization?,
+            eraFilter = left[4] as McuHistoricalEra?,
             query = right[0] as String,
             refreshing = right[1] as Boolean,
             banner = right[2] as String?,
@@ -188,10 +208,22 @@ class TimelineViewModel(
                 QuickFilterMode.EPISODE_SPLITS ->
                     entry.catalog.episodeRangeLabel.isNotBlank() ||
                         entry.catalog.crossoverHandoffNote.isNotBlank()
-                QuickFilterMode.OWNED_MEDIA ->
-                    entry.watchState?.ownedFormats?.isNotEmpty() == true
+                QuickFilterMode.OWNED_MEDIA -> {
+                    val owned = entry.watchState?.ownedFormats.orEmpty()
+                    when (ctrl.ownedSubFilter) {
+                        OwnedFormatSubFilter.ALL_OWNED -> owned.isNotEmpty()
+                        OwnedFormatSubFilter.DISC_WISHLIST ->
+                            entry.catalog.mediaType == com.multiverse.continuity.core.model.MediaType.MOVIE &&
+                                entry.isWatched &&
+                                !com.multiverse.continuity.ui.stats.MultiverseAnalyticsCalculator.isPhysicalDiscOwned(entry)
+                        else -> {
+                            val tag = ctrl.ownedSubFilter.formatTag.orEmpty()
+                            owned.any { it.equals(tag, ignoreCase = true) }
+                        }
+                    }
+                }
                 QuickFilterMode.AUTO_PLACED -> entry.showNewAutoPlacedBadge || entry.catalog.placementSource.isAutoPlaced
-                QuickFilterMode.PINNED -> entry.isUserPinned
+                QuickFilterMode.PINNED -> entry.isUserPinned || entry.catalog.isCustomUserEntry
             }
             val matchesSearch = if (ctrl.query.isBlank()) {
                 true
@@ -226,6 +258,7 @@ class TimelineViewModel(
         TimelineUiState(
             viewMode = mode,
             filterMode = ctrl.filter,
+            ownedFormatSubFilter = ctrl.ownedSubFilter,
             sectionedByOrganization = ctrl.sectioned,
             selectedOrganization = ctrl.orgFilter,
             selectedEra = ctrl.eraFilter,
@@ -284,6 +317,10 @@ class TimelineViewModel(
 
     fun setFilterMode(mode: QuickFilterMode) {
         selectedFilterMode.value = mode
+    }
+
+    fun setOwnedFormatSubFilter(subFilter: OwnedFormatSubFilter) {
+        selectedOwnedFormatFilter.value = subFilter
     }
 
     fun setSectionedByOrganization(enabled: Boolean) {
@@ -475,6 +512,13 @@ class TimelineViewModel(
         }
     }
 
+    fun deleteCustomCatalogEntry(tmdbId: String, title: String) {
+        viewModelScope.launch {
+            repository.deleteCustomUserEntry(tmdbId)
+            statusBanner.value = "Removed custom continuity entry \"$title\"."
+        }
+    }
+
     fun saveWatcherThread(thread: SavedWatcherThreadEntity) {
         viewModelScope.launch {
             repository.saveWatcherThread(thread)
@@ -516,6 +560,10 @@ class TimelineViewModel(
     suspend fun loadStreamingProviders(
         catalog: MediaCatalogEntity
     ): List<String> = repository.fetchUsStreamingProviders(catalog)
+
+    suspend fun loadOfficialVideoLinks(
+        catalog: MediaCatalogEntity
+    ): MultiverseRepository.OfficialVideoLinks = repository.fetchOfficialVideoLinks(catalog)
 
     suspend fun loadBlockEpisodes(
         catalog: MediaCatalogEntity
