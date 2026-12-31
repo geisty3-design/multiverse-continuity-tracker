@@ -739,11 +739,11 @@ class LoreAndPosterTest {
     }
 
     @Test
-    fun `WatchStateBackupManager encodes Co-Watch MCT1 codes, Watchlist MWL1 codes, Restore Diff, and Watch-Party Picker`() {
+    fun `WatchStateBackupManager encodes Co-Watch MCT2_MCT1 codes, Watchlist MWL2_MWL1 codes, Restore Diff, and Watch-Party Picker`() {
         val sampleIds = setOf("movie:1726", "tv:84958:s1", "movie:1003596")
         val pairingCode = com.multiverse.continuity.data.repository.WatchStateBackupManager
             .encodeCoWatchPairingCode(sampleIds)
-        assertTrue(pairingCode.startsWith("MCT1:"))
+        assertTrue(pairingCode.startsWith("MCT2:"))
         val decodedIds = com.multiverse.continuity.data.repository.WatchStateBackupManager
             .decodeCoWatchPairingCode(pairingCode)
         assertEquals(sampleIds, decodedIds)
@@ -757,7 +757,7 @@ class LoreAndPosterTest {
         )
         val wlCode = com.multiverse.continuity.data.repository.WatchStateBackupManager
             .encodeCustomWatchlistShareCode(customList)
-        assertTrue(wlCode.startsWith("MWL1:"))
+        assertTrue(wlCode.startsWith("MWL2:"))
         val decodedWl = com.multiverse.continuity.data.repository.WatchStateBackupManager
             .decodeCustomWatchlistShareCode(wlCode)
         assertEquals("Doomsday Weekend", decodedWl.name)
