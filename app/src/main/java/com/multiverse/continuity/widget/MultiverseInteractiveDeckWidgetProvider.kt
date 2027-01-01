@@ -163,7 +163,13 @@ class MultiverseInteractiveDeckWidgetProvider : AppWidgetProvider() {
             val settings = app.container.settingsDataStore.getSnapshot()
             val all = app.container.database.mediaCatalogDao().getAllTimelineEntriesSnapshot()
             return all
-                .filter { settings.includeExpandedLegacyLayer || !it.catalog.isExpandedLegacyLayer }
+                .filter {
+                    com.multiverse.continuity.domain.continuity.AlternateCutAndBranchEngine.isEntryEnabledByBranchMatrix(
+                        catalog = it.catalog,
+                        includeExpandedLegacyLayer = settings.includeExpandedLegacyLayer,
+                        disabledBranchesCsv = settings.disabledMultiverseBranchesCsv
+                    )
+                }
                 .filter { !settings.kidSafeFamilyMode || !ContentAdvisoryCatalog.isMatureRestricted(it.catalog) }
                 .sortedWith(
                     compareBy({ it.effectiveNarrativeSortKey }, { it.catalog.releaseDate ?: "9999-12-31" })

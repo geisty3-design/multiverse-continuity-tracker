@@ -105,7 +105,14 @@ data class AppSettingsSnapshot(
     val lastDeltaSyncEpochMs: Long = 0L,
     val widgetTonightsPickTmdbId: String = "",
     val widgetTonightsPickMaxMinutes: Int = 135,
-    val liveWatcherContinuousVoiceLoop: Boolean = true
+    val liveWatcherContinuousVoiceLoop: Boolean = true,
+    val disabledMultiverseBranchesCsv: String = "",
+    val selectedAlternateCutsJson: String = "",
+    val activeWatchPartyRoomJson: String = "",
+    val readComicIssuesJson: String = "",
+    val reviewJournalEntriesJson: String = "",
+    val bookmarkedMomentsJson: String = "",
+    val watchedCommentaryIdsCsv: String = ""
 ) {
     val completedQuizIds: Set<String>
         get() = completedQuizIdsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
@@ -199,7 +206,14 @@ class AppSettingsDataStore(private val context: Context) {
             lastDeltaSyncEpochMs = prefs[KEY_LAST_DELTA_SYNC_EPOCH_MS] ?: 0L,
             widgetTonightsPickTmdbId = prefs[KEY_WIDGET_TONIGHTS_PICK_TMDB_ID].orEmpty(),
             widgetTonightsPickMaxMinutes = prefs[KEY_WIDGET_TONIGHTS_PICK_MAX_MINUTES] ?: 135,
-            liveWatcherContinuousVoiceLoop = prefs[KEY_LIVE_WATCHER_CONTINUOUS_LOOP] ?: true
+            liveWatcherContinuousVoiceLoop = prefs[KEY_LIVE_WATCHER_CONTINUOUS_LOOP] ?: true,
+            disabledMultiverseBranchesCsv = prefs[KEY_DISABLED_MULTIVERSE_BRANCHES_CSV].orEmpty(),
+            selectedAlternateCutsJson = prefs[KEY_SELECTED_ALTERNATE_CUTS_JSON].orEmpty(),
+            activeWatchPartyRoomJson = prefs[KEY_ACTIVE_WATCH_PARTY_ROOM_JSON].orEmpty(),
+            readComicIssuesJson = prefs[KEY_READ_COMIC_ISSUES_JSON].orEmpty(),
+            reviewJournalEntriesJson = prefs[KEY_REVIEW_JOURNAL_ENTRIES_JSON].orEmpty(),
+            bookmarkedMomentsJson = prefs[KEY_BOOKMARKED_MOMENTS_JSON].orEmpty(),
+            watchedCommentaryIdsCsv = prefs[KEY_WATCHED_COMMENTARY_IDS_CSV].orEmpty()
         )
     }
 
@@ -470,6 +484,48 @@ class AppSettingsDataStore(private val context: Context) {
         }
     }
 
+    suspend fun setDisabledMultiverseBranchesCsv(csv: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_DISABLED_MULTIVERSE_BRANCHES_CSV] = csv.trim()
+        }
+    }
+
+    suspend fun setSelectedAlternateCutsJson(rawJson: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_SELECTED_ALTERNATE_CUTS_JSON] = rawJson
+        }
+    }
+
+    suspend fun setActiveWatchPartyRoomJson(rawJson: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_ACTIVE_WATCH_PARTY_ROOM_JSON] = rawJson
+        }
+    }
+
+    suspend fun setReadComicIssuesJson(rawJson: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_READ_COMIC_ISSUES_JSON] = rawJson
+        }
+    }
+
+    suspend fun setReviewJournalEntriesJson(rawJson: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_REVIEW_JOURNAL_ENTRIES_JSON] = rawJson
+        }
+    }
+
+    suspend fun setBookmarkedMomentsJson(rawJson: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_BOOKMARKED_MOMENTS_JSON] = rawJson
+        }
+    }
+
+    suspend fun setWatchedCommentaryIdsCsv(csv: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_WATCHED_COMMENTARY_IDS_CSV] = csv.trim()
+        }
+    }
+
     companion object {
         private val KEY_TMDB_BEARER_TOKEN = stringPreferencesKey("tmdb_bearer_token")
         private val KEY_GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
@@ -521,5 +577,12 @@ class AppSettingsDataStore(private val context: Context) {
         private val KEY_WIDGET_TONIGHTS_PICK_TMDB_ID = stringPreferencesKey("widget_tonights_pick_tmdb_id")
         private val KEY_WIDGET_TONIGHTS_PICK_MAX_MINUTES = intPreferencesKey("widget_tonights_pick_max_minutes")
         private val KEY_LIVE_WATCHER_CONTINUOUS_LOOP = booleanPreferencesKey("live_watcher_continuous_loop")
+        private val KEY_DISABLED_MULTIVERSE_BRANCHES_CSV = stringPreferencesKey("disabled_multiverse_branches_csv")
+        private val KEY_SELECTED_ALTERNATE_CUTS_JSON = stringPreferencesKey("selected_alternate_cuts_json")
+        private val KEY_ACTIVE_WATCH_PARTY_ROOM_JSON = stringPreferencesKey("active_watch_party_room_json")
+        private val KEY_READ_COMIC_ISSUES_JSON = stringPreferencesKey("read_comic_issues_json")
+        private val KEY_REVIEW_JOURNAL_ENTRIES_JSON = stringPreferencesKey("review_journal_entries_json")
+        private val KEY_BOOKMARKED_MOMENTS_JSON = stringPreferencesKey("bookmarked_moments_json")
+        private val KEY_WATCHED_COMMENTARY_IDS_CSV = stringPreferencesKey("watched_commentary_ids_csv")
     }
 }

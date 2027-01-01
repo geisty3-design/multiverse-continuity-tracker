@@ -1073,6 +1073,16 @@ private fun WatchPartyAndCoWatchSubScreen(
             }
         }
 
+        // Wave 18 (v8.3.0): Live Local Watch-Party Room, Blind Rating Reveal, 5x5 Trope Bingo & Recap Poster
+        item {
+            LiveWatchPartyRoomCard(
+                activeEntries = activeEntries,
+                activeProfileName = activeProfileName,
+                defaultFeature = pickedTonight?.catalog ?: activeEntries.firstOrNull { !it.isWatched }?.catalog,
+                secondFeatureCandidate = runnerUps.firstOrNull()?.catalog
+            )
+        }
+
         // Card 2: Living-Room Scannable QR Co-Watch Pairing Matcher
         item {
             Card(

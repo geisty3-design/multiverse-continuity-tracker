@@ -854,6 +854,14 @@ private fun MultiverseAppShell(
                                             timelineViewModel.setIncludeExpandedLegacyLayer(enabled)
                                             refreshExternalSurfaces()
                                         },
+                                        onToggleMultiverseBranch = { branch, enabled ->
+                                            timelineViewModel.setMultiverseBranchEnabled(branch, enabled)
+                                            refreshExternalSurfaces()
+                                        },
+                                        onResetMultiverseBranches = {
+                                            timelineViewModel.resetMultiverseBranches()
+                                            refreshExternalSurfaces()
+                                        },
                                         onToggleKidSafeFamilyMode = { enabled ->
                                             timelineViewModel.setKidSafeFamilyMode(enabled)
                                             refreshExternalSurfaces()

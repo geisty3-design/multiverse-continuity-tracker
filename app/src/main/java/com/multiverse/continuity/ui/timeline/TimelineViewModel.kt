@@ -18,11 +18,13 @@ import com.multiverse.continuity.data.local.entity.UserWatchStateEntity
 import com.multiverse.continuity.data.preferences.AppSettingsDataStore
 import com.multiverse.continuity.data.preferences.SpoilerShieldLevel
 import com.multiverse.continuity.data.repository.MultiverseRepository
+import com.multiverse.continuity.domain.continuity.AlternateCutAndBranchEngine
 import com.multiverse.continuity.domain.continuity.CriticAndRankingEngine
 import com.multiverse.continuity.domain.continuity.EloMatchOutcome
 import com.multiverse.continuity.domain.continuity.EpisodeKeywordMatch
 import com.multiverse.continuity.domain.continuity.FourPillarSubRating
 import com.multiverse.continuity.domain.continuity.MultiverseAnniversaryItem
+import com.multiverse.continuity.domain.continuity.MultiverseBranchLayer
 import com.multiverse.continuity.domain.continuity.ReleaseRadarAndStubEngine
 import com.multiverse.continuity.domain.continuity.SmartQueueAndSearchEngine
 import com.multiverse.continuity.domain.continuity.SnoozedQueueRule
@@ -82,6 +84,8 @@ data class TimelineUiState(
     val selectedEarth: EarthId? = null,
     val searchQuery: String = "",
     val includeExpandedLegacyLayer: Boolean = true,
+    val disabledMultiverseBranches: Set<MultiverseBranchLayer> = emptySet(),
+    val selectedAlternateCutsJson: String = "",
     val kidSafeFamilyMode: Boolean = false,
     val spoilerShieldLevel: SpoilerShieldLevel = SpoilerShieldLevel.STRICT_FIRST_WATCH,
     val spottedCreatorCameoIds: Set<String> = emptySet(),
@@ -201,8 +205,15 @@ class TimelineViewModel(
         selectedViewMode,
         controlsFlow
     ) { allDbEntries, settings, mode, ctrl ->
+        val disabledBranches = AlternateCutAndBranchEngine.parseDisabledBranches(
+            settings.disabledMultiverseBranchesCsv
+        )
         val layerEligible = allDbEntries.filter { entry ->
-            settings.includeExpandedLegacyLayer || !entry.catalog.isExpandedLegacyLayer
+            AlternateCutAndBranchEngine.isEntryEnabledByBranchMatrix(
+                catalog = entry.catalog,
+                includeExpandedLegacyLayer = settings.includeExpandedLegacyLayer,
+                disabledBranchesCsv = settings.disabledMultiverseBranchesCsv
+            )
         }
         val matureHidden = if (settings.kidSafeFamilyMode) {
             layerEligible.count { ContentAdvisoryCatalog.isMatureRestricted(it.catalog) }
@@ -344,6 +355,8 @@ class TimelineViewModel(
             selectedEarth = ctrl.earthFilter,
             searchQuery = ctrl.query,
             includeExpandedLegacyLayer = settings.includeExpandedLegacyLayer,
+            disabledMultiverseBranches = disabledBranches,
+            selectedAlternateCutsJson = settings.selectedAlternateCutsJson,
             kidSafeFamilyMode = settings.kidSafeFamilyMode,
             spoilerShieldLevel = settings.spoilerShieldLevel,
             spottedCreatorCameoIds = settings.spottedCreatorCameoIds,
@@ -781,6 +794,27 @@ class TimelineViewModel(
     fun setIncludeExpandedLegacyLayer(enabled: Boolean) {
         viewModelScope.launch {
             settingsDataStore.setIncludeExpandedLegacyLayer(enabled)
+        }
+    }
+
+    fun setMultiverseBranchEnabled(branch: MultiverseBranchLayer, enabled: Boolean) {
+        viewModelScope.launch {
+            val snap = settingsDataStore.getSnapshot()
+            val nextCsv = AlternateCutAndBranchEngine.toggleBranchInCsv(
+                existingCsv = snap.disabledMultiverseBranchesCsv,
+                branch = branch,
+                enabled = enabled
+            )
+            settingsDataStore.setDisabledMultiverseBranchesCsv(nextCsv)
+            if (enabled && branch != MultiverseBranchLayer.CORE_MCU && !snap.includeExpandedLegacyLayer) {
+                settingsDataStore.setIncludeExpandedLegacyLayer(true)
+            }
+        }
+    }
+
+    fun resetMultiverseBranches() {
+        viewModelScope.launch {
+            settingsDataStore.setDisabledMultiverseBranchesCsv("")
         }
     }
 

@@ -64,12 +64,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -103,8 +105,11 @@ import com.multiverse.continuity.data.local.entity.CustomWatchlistEntity
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
 import com.multiverse.continuity.domain.continuity.CausalEdgeType
 import com.multiverse.continuity.domain.continuity.ContinuityGraphAnalyzer
+import com.multiverse.continuity.domain.continuity.ContinuitySpotlightThread
 import com.multiverse.continuity.domain.continuity.GraphEdge
+import com.multiverse.continuity.domain.continuity.GraphThreeAnalyticsAndExporter
 import com.multiverse.continuity.domain.continuity.NexusSkipRiskSeverity
+import com.multiverse.continuity.domain.continuity.SvgExportNode
 import com.multiverse.continuity.ui.theme.SacredAmber
 import com.multiverse.continuity.ui.theme.YggdrasilEmerald
 import com.multiverse.continuity.ui.theme.badgeColor
@@ -119,6 +124,7 @@ import java.util.UUID
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private enum class GraphFocusCluster(val label: String) {
@@ -138,7 +144,10 @@ private data class PositionedNode(
     val entry: TimelineEntryRelation,
     val worldPos: Offset,
     val isUnlockedReady: Boolean,
-    val unmetPrereqCount: Int
+    val unmetPrereqCount: Int,
+    val isDimmedByFilter: Boolean = false,
+    val isKeystoneApex: Boolean = false,
+    val keystoneDownstreamCount: Int = 0
 )
 
 private data class PresetContinuityRoute(
@@ -210,6 +219,15 @@ fun MultiverseGraphScreen(
     var pathSavedBanner by remember { mutableStateOf<String?>(null) }
     var showLegend by remember { mutableStateOf(false) }
 
+    // Wave 17 (v8.2.0): Continuity Graph 3.0 state
+    var useTvaParallelSwimlanes by remember { mutableStateOf(true) }
+    var showYearScrubber by remember { mutableStateOf(false) }
+    var scrubYear by remember { mutableIntStateOf(GraphThreeAnalyticsAndExporter.MAX_SCRUB_YEAR) }
+    var showSpotlightBar by remember { mutableStateOf(false) }
+    var activeSpotlightThread by remember { mutableStateOf<ContinuitySpotlightThread?>(null) }
+    var collapseInfinityMacroNodes by remember { mutableStateOf(false) }
+    var showWallChartExportDialog by remember { mutableStateOf(false) }
+
     val pulseTransition = rememberInfiniteTransition(label = "ready_node_pulse")
     val pulseMultiplier by pulseTransition.animateFloat(
         initialValue = 1.25f,
@@ -222,6 +240,9 @@ fun MultiverseGraphScreen(
     )
 
     val byIdAll = remember(activeEntries) { activeEntries.associateBy { it.catalog.tmdbId } }
+    val keystoneScores = remember(activeEntries) {
+        GraphThreeAnalyticsAndExporter.computeKeystoneCentralityScores(activeEntries)
+    }
     val watchedIdSet = remember(activeEntries) {
         activeEntries.filter { it.isWatched }.map { it.catalog.tmdbId }.toSet()
     }
@@ -263,7 +284,13 @@ fun MultiverseGraphScreen(
         }
     }
 
-    val visibleEntries = remember(activeEntries, cluster, shortestPathIds) {
+    val visibleEntries = remember(
+        activeEntries,
+        cluster,
+        shortestPathIds,
+        collapseInfinityMacroNodes,
+        selectedNodeId
+    ) {
         val sorted = activeEntries.sortedBy { it.effectiveNarrativeSortKey }
         val allEdges = ContinuityGraphAnalyzer.extractEdges(sorted)
         val connectedIds = (allEdges.map { it.fromTmdbId } + allEdges.map { it.toTmdbId }).toSet()
@@ -286,7 +313,13 @@ fun MultiverseGraphScreen(
             GraphFocusCluster.SPIDER_VERSE_INCURSION ->
                 sorted.filter {
                     it.catalog.tmdbId in pathSet ||
-                        it.catalog.earthId in setOf(EarthId.EARTH_96283, EarthId.EARTH_120703, EarthId.SPIDER_VERSE) ||
+                        it.catalog.earthId in setOf(
+                            EarthId.EARTH_96283,
+                            EarthId.EARTH_120703,
+                            EarthId.EARTH_1610B,
+                            EarthId.SPIDER_VERSE,
+                            EarthId.EARTH_26496
+                        ) ||
                         it.catalog.sagaName == "Spider-Man & Sony Multiverse" ||
                         it.catalog.title.contains("Spider-Man", ignoreCase = true) ||
                         it.catalog.tmdbId == "movie:453395"
@@ -294,7 +327,12 @@ fun MultiverseGraphScreen(
             GraphFocusCluster.FOX_VOID_CONVERGENCE ->
                 sorted.filter {
                     it.catalog.tmdbId in pathSet ||
-                        it.catalog.earthId in setOf(EarthId.EARTH_10005, EarthId.TVA_VOID) ||
+                        it.catalog.earthId in setOf(
+                            EarthId.EARTH_10005,
+                            EarthId.EARTH_828,
+                            EarthId.EARTH_92131,
+                            EarthId.TVA_VOID
+                        ) ||
                         it.catalog.tmdbId in setOf(
                             "movie:36647", "movie:36586", "movie:36648",
                             "movie:9480", "movie:9947", "movie:9738", "movie:1979",
@@ -303,7 +341,15 @@ fun MultiverseGraphScreen(
                 }
             GraphFocusCluster.ALL_ENTRIES -> sorted
         }
-        base
+        if (collapseInfinityMacroNodes) {
+            val protectedSet = buildSet {
+                addAll(pathSet)
+                selectedNodeId?.let { add(it) }
+            }
+            GraphThreeAnalyticsAndExporter.applyInfinitySagaMacroCollapse(base, protectedSet)
+        } else {
+            base
+        }
     }
 
     val earthsPresent = remember(visibleEntries) {
@@ -311,17 +357,49 @@ fun MultiverseGraphScreen(
             .ifEmpty { listOf(EarthId.EARTH_616) }
     }
 
-    val positionedNodes = remember(visibleEntries, earthsPresent, watchedIdSet) {
+    val positionedNodes = remember(
+        visibleEntries,
+        earthsPresent,
+        watchedIdSet,
+        useTvaParallelSwimlanes,
+        showYearScrubber,
+        scrubYear,
+        activeSpotlightThread,
+        keystoneScores
+    ) {
         val rowMap = earthsPresent.withIndex().associate { it.value to it.index }
+        val tvaXMap = if (useTvaParallelSwimlanes) {
+            GraphThreeAnalyticsAndExporter.computeTvaParallelSwimlaneXPositions(visibleEntries)
+        } else {
+            emptyMap()
+        }
+        val activeWatchedSet = buildSet {
+            addAll(watchedIdSet)
+            visibleEntries.filter { it.catalog.tmdbId.startsWith("macro:") && it.isWatched }
+                .forEach { add(it.catalog.tmdbId) }
+        }
         visibleEntries.mapIndexed { idx, entry ->
             val row = rowMap[entry.catalog.earthId] ?: 0
-            val x = 180f + (idx * 135f)
+            val x = if (useTvaParallelSwimlanes) {
+                tvaXMap[entry.catalog.tmdbId] ?: (180f + idx * 125f)
+            } else {
+                180f + (idx * 135f)
+            }
             val y = 95f + (row * 135f)
+            val yearOk = !showYearScrubber ||
+                GraphThreeAnalyticsAndExporter.isIlluminatedAtYear(entry, scrubYear)
+            val spotlightOk = activeSpotlightThread == null ||
+                GraphThreeAnalyticsAndExporter.matchesSpotlightThread(entry, activeSpotlightThread!!)
+            val ks = keystoneScores[entry.catalog.tmdbId]
+            val isApex = ks != null && (ks.transitiveDownstreamCount >= 12 || (ks.rankOneBased <= 6 && ks.transitiveDownstreamCount >= 5))
             PositionedNode(
                 entry = entry,
                 worldPos = Offset(x, y),
-                isUnlockedReady = ContinuityGraphAnalyzer.isUnlockedAndReadyNext(entry, watchedIdSet),
-                unmetPrereqCount = ContinuityGraphAnalyzer.unmetPrerequisiteCount(entry, watchedIdSet)
+                isUnlockedReady = ContinuityGraphAnalyzer.isUnlockedAndReadyNext(entry, activeWatchedSet),
+                unmetPrereqCount = ContinuityGraphAnalyzer.unmetPrerequisiteCount(entry, activeWatchedSet),
+                isDimmedByFilter = !(yearOk && spotlightOk),
+                isKeystoneApex = isApex,
+                keystoneDownstreamCount = ks?.transitiveDownstreamCount ?: 0
             )
         }
     }
@@ -435,12 +513,12 @@ fun MultiverseGraphScreen(
                 Spacer(modifier = Modifier.width(8.dp))
                 Column {
                     Text(
-                        text = "Multiverse Continuity Graph 2.0",
+                        text = "Multiverse Continuity Graph 3.0",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "${readyNextAll.size} Ready Next • ${edges.size} Causal Links • Tap arcs or minimap",
+                        text = "${earthsPresent.size} Earth Lanes • ${readyNextAll.size} Ready Next • ${edges.size} Links",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -487,27 +565,8 @@ fun MultiverseGraphScreen(
                         tint = if (showSkipSimulator) Color(0xFFF43F5E) else MaterialTheme.colorScheme.onSurface
                     )
                 }
-                IconButton(
-                    onClick = {
-                        scope.launch {
-                            val pathBanner = if (showPathfinderBar && shortestPathIds.size >= 2) {
-                                shortestPathIds.mapNotNull { byIdAll[it]?.catalog?.title }.joinToString(" → ")
-                            } else {
-                                null
-                            }
-                            exportSubGraphPng(
-                                context = context,
-                                clusterTitle = cluster.label,
-                                earths = earthsPresent,
-                                nodes = positionedNodes,
-                                edges = edges,
-                                highlightedPath = shortestPathIds,
-                                pathSubtitle = pathBanner
-                            )
-                        }
-                    }
-                ) {
-                    Icon(Icons.Default.Share, contentDescription = "Export High-Res Sub-Graph PNG")
+                IconButton(onClick = { showWallChartExportDialog = true }) {
+                    Icon(Icons.Default.Share, contentDescription = "Export 4K PNG or Vector SVG Wall-Chart")
                 }
                 IconButton(
                     onClick = {
@@ -963,6 +1022,57 @@ fun MultiverseGraphScreen(
                 )
             }
             FilterChip(
+                selected = useTvaParallelSwimlanes,
+                onClick = { useTvaParallelSwimlanes = !useTvaParallelSwimlanes },
+                label = {
+                    Text(
+                        text = if (useTvaParallelSwimlanes) "TVA Swimlanes ✓" else "Narrative Spread",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            )
+            FilterChip(
+                selected = showYearScrubber,
+                onClick = {
+                    showYearScrubber = !showYearScrubber
+                    if (!showYearScrubber) {
+                        scrubYear = GraphThreeAnalyticsAndExporter.MAX_SCRUB_YEAR
+                    }
+                },
+                label = {
+                    Text(
+                        text = if (showYearScrubber) "⏳ Year ≤ $scrubYear" else "⏳ Year Scrubber",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            )
+            FilterChip(
+                selected = showSpotlightBar || activeSpotlightThread != null,
+                onClick = {
+                    if (activeSpotlightThread != null && !showSpotlightBar) {
+                        activeSpotlightThread = null
+                    } else {
+                        showSpotlightBar = !showSpotlightBar
+                    }
+                },
+                label = {
+                    Text(
+                        text = activeSpotlightThread?.let { "${it.badgeEmoji} ${it.label}" } ?: "🔦 Thread Spotlight",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            )
+            FilterChip(
+                selected = collapseInfinityMacroNodes,
+                onClick = { collapseInfinityMacroNodes = !collapseInfinityMacroNodes },
+                label = {
+                    Text(
+                        text = if (collapseInfinityMacroNodes) "📦 Phases 1–3 Collapsed" else "📦 Collapse Phases 1–3",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            )
+            FilterChip(
                 selected = showArcTypeFilters || edgeTypeFilter != null,
                 onClick = {
                     if (edgeTypeFilter != null && !showArcTypeFilters) {
@@ -978,6 +1088,71 @@ fun MultiverseGraphScreen(
                     )
                 }
             )
+        }
+
+        if (showYearScrubber) {
+            val illuminatedCount = positionedNodes.count { !it.isDimmedByFilter }
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "⏳ In-Universe Year Scrubber: 1942 → $scrubYear ($illuminatedCount/${positionedNodes.size} nodes illuminated)",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = SacredAmber
+                        )
+                        if (scrubYear < GraphThreeAnalyticsAndExporter.MAX_SCRUB_YEAR) {
+                            TextButton(
+                                onClick = { scrubYear = GraphThreeAnalyticsAndExporter.MAX_SCRUB_YEAR },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Text("Reset 2029", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                    Slider(
+                        value = scrubYear.toFloat(),
+                        onValueChange = { scrubYear = it.roundToInt() },
+                        valueRange = GraphThreeAnalyticsAndExporter.MIN_SCRUB_YEAR.toFloat()..GraphThreeAnalyticsAndExporter.MAX_SCRUB_YEAR.toFloat()
+                    )
+                }
+            }
+        }
+
+        if (showSpotlightBar) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilterChip(
+                    selected = activeSpotlightThread == null,
+                    onClick = { activeSpotlightThread = null },
+                    label = { Text("All Threads", style = MaterialTheme.typography.labelSmall) }
+                )
+                ContinuitySpotlightThread.entries.forEach { thread ->
+                    val isSel = activeSpotlightThread == thread
+                    FilterChip(
+                        selected = isSel,
+                        onClick = { activeSpotlightThread = if (isSel) null else thread },
+                        label = {
+                            Text("${thread.badgeEmoji} ${thread.label}", style = MaterialTheme.typography.labelSmall)
+                        }
+                    )
+                }
+            }
         }
 
         if (showArcTypeFilters) {
@@ -1073,19 +1248,25 @@ fun MultiverseGraphScreen(
                     y = world.y * scale + panOffset.y
                 )
 
-                // 1. Draw Earth horizontal swimlanes
+                // 1. Draw TVA Parallel Earth horizontal swimlane bands & tracks
                 earthsPresent.forEachIndexed { rowIdx, earth ->
                     val worldY = 95f + (rowIdx * 135f)
                     val screenY = worldY * scale + panOffset.y
-                    if (screenY in -80f..(size.height + 80f)) {
+                    val bandHalfH = 44f * scale.coerceIn(0.55f, 1.25f)
+                    if (screenY in -120f..(size.height + 120f)) {
+                        drawRect(
+                            color = earth.badgeColor().copy(alpha = 0.045f),
+                            topLeft = Offset(0f, screenY - bandHalfH),
+                            size = Size(size.width, bandHalfH * 2f)
+                        )
                         drawLine(
-                            color = earth.badgeColor().copy(alpha = 0.16f),
+                            color = earth.badgeColor().copy(alpha = 0.22f),
                             start = Offset(0f, screenY),
                             end = Offset(size.width, screenY),
-                            strokeWidth = 2f
+                            strokeWidth = 2.2f
                         )
                         val labelLayout = textMeasurer.measure(
-                            text = earth.canonicalName,
+                            text = "${earth.canonicalName} • ${earth.subtitle.take(28)}",
                             style = TextStyle(
                                 color = earth.badgeColor(),
                                 fontSize = 11.sp,
@@ -1094,7 +1275,7 @@ fun MultiverseGraphScreen(
                         )
                         drawText(
                             textLayoutResult = labelLayout,
-                            topLeft = Offset(10f, (screenY - 26f).coerceAtLeast(4f))
+                            topLeft = Offset(10f, (screenY - bandHalfH + 4f).coerceAtLeast(4f))
                         )
                     }
                 }
@@ -1108,6 +1289,8 @@ fun MultiverseGraphScreen(
 
                     if (maxOf(p0.x, p1.x) < -100f || minOf(p0.x, p1.x) > size.width + 100f) continue
 
+                    val isDimmedEdge = src.isDimmedByFilter || dst.isDimmedByFilter
+                    val dimMul = if (isDimmedEdge) 0.20f else 1f
                     val isFracturedSkipEdge = showSkipSimulator &&
                         skipSimulationReport?.fracturedEdgePairs?.contains(edge.fromTmdbId to edge.toTmdbId) == true
                     val isPathEdge = (edge.fromTmdbId to edge.toTmdbId) in shortestPathUndirectedPairs
@@ -1117,22 +1300,23 @@ fun MultiverseGraphScreen(
                         (edge.fromTmdbId == selectedNodeId || edge.toTmdbId == selectedNodeId)
 
                     val baseTypeColor = edge.edgeType.arcTint()
-                    val arcColor = when {
+                    val rawArcColor = when {
                         isFracturedSkipEdge -> Color(0xFFF43F5E)
                         isPickedEdge || isPathEdge -> SacredAmber
                         isRelatedToSelected -> baseTypeColor
                         edgeTypeFilter != null -> baseTypeColor.copy(alpha = 0.8f)
-                        edge.isCrossEarthIncursion -> SacredAmber.copy(alpha = 0.55f)
+                        edge.isCrossEarthIncursion -> SacredAmber.copy(alpha = 0.65f)
                         edge.edgeType == CausalEdgeType.RELIC_OR_STONE -> RelicViolet.copy(alpha = 0.42f)
                         edge.edgeType == CausalEdgeType.POST_CREDITS_HOOK -> StingerCyan.copy(alpha = 0.38f)
                         else -> YggdrasilEmerald.copy(alpha = 0.25f)
                     }
+                    val arcColor = rawArcColor.copy(alpha = (rawArcColor.alpha * dimMul).coerceIn(0.05f, 1f))
 
                     val strokeW = when {
                         isFracturedSkipEdge -> 4.6f
                         isPickedEdge || isPathEdge -> 5.4f
                         isRelatedToSelected || edgeTypeFilter != null -> 3.8f
-                        edge.isCrossEarthIncursion -> 2.4f
+                        edge.isCrossEarthIncursion -> 2.8f
                         else -> 1.5f
                     }
 
@@ -1158,22 +1342,22 @@ fun MultiverseGraphScreen(
                         )
                     )
 
-                    // Midpoint tappable causal type dot & directional arrowhead on active/zoomed edges
-                    if (isFracturedSkipEdge || isPickedEdge || isPathEdge || isRelatedToSelected || scale >= 0.72f) {
+                    // Midpoint tappable causal type dot & directional arrowhead on active/zoomed/incursion edges
+                    if (!isDimmedEdge && (edge.isCrossEarthIncursion || isFracturedSkipEdge || isPickedEdge || isPathEdge || isRelatedToSelected || scale >= 0.72f)) {
                         val midPt = evaluateCubicBezier(p0, c1, c2, p1, 0.5f)
                         drawCircle(
                             color = when {
                                 isFracturedSkipEdge -> Color(0xFFFB7185)
-                                isPickedEdge -> SacredAmber
+                                isPickedEdge || edge.isCrossEarthIncursion -> SacredAmber
                                 else -> baseTypeColor.copy(alpha = 0.88f)
                             },
-                            radius = if (isFracturedSkipEdge || isPickedEdge || isPathEdge) 5.2f else 3.4f,
+                            radius = if (isFracturedSkipEdge || isPickedEdge || isPathEdge || edge.isCrossEarthIncursion) 5.2f else 3.4f,
                             center = midPt
                         )
                         val nearEnd = evaluateCubicBezier(p0, c1, c2, p1, 0.82f)
                         val nearPrev = evaluateCubicBezier(p0, c1, c2, p1, 0.74f)
                         val angle = atan2(nearEnd.y - nearPrev.y, nearEnd.x - nearPrev.x)
-                        val wing = 7.5f * scale.coerceIn(0.65f, 1.2f)
+                        val wing = 7.8f * scale.coerceIn(0.65f, 1.2f)
                         val leftWing = Offset(
                             x = nearEnd.x - wing * cos(angle - 0.5f),
                             y = nearEnd.y - wing * sin(angle - 0.5f)
@@ -1187,7 +1371,7 @@ fun MultiverseGraphScreen(
                     }
                 }
 
-                // 3. Draw Timeline Nodes (with Wave 3 #3 Pulsing Ready-Next Ring, Blocker Badges & Wave 15 Skip Halos)
+                // 3. Draw Timeline Nodes (with Ready-Next Ring, Keystone Crowns, Scrubber/Spotlight Dimming & Skip Halos)
                 val pathIdSet = shortestPathIds.toSet()
                 val convergenceNexusId = pathResult?.convergenceNexusId
                 val impactedBySkipSet = skipSimulationReport?.transitiveImpactedIds.orEmpty()
@@ -1197,29 +1381,43 @@ fun MultiverseGraphScreen(
                         center.y !in -120f..(size.height + 120f)
                     ) continue
 
+                    val dimAlpha = if (node.isDimmedByFilter) 0.18f else 1f
                     val earthColor = node.entry.catalog.earthId.badgeColor()
                     val isSelected = node.entry.catalog.tmdbId == selectedNodeId
                     val isOnShortestPath = node.entry.catalog.tmdbId in pathIdSet
                     val isConvergenceNexus = node.entry.catalog.tmdbId == convergenceNexusId
                     val isSimulatedSkipped = showSkipSimulator && node.entry.catalog.tmdbId in simulatedSkippedIds
                     val isDownstreamFractured = showSkipSimulator && node.entry.catalog.tmdbId in impactedBySkipSet
-                    val radius = (if (isSelected || isOnShortestPath || isSimulatedSkipped) 21f else 16f) * scale.coerceIn(0.6f, 1.35f)
+                    val isMacroSuperNode = node.entry.catalog.tmdbId.startsWith("macro:")
+                    val baseR = when {
+                        isMacroSuperNode -> 23f
+                        isSelected || isOnShortestPath || isSimulatedSkipped -> 21f
+                        node.isKeystoneApex -> 18.5f
+                        else -> 16f
+                    }
+                    val radius = baseR * scale.coerceIn(0.6f, 1.35f)
 
-                    if (isSimulatedSkipped) {
+                    if (!node.isDimmedByFilter && isSimulatedSkipped) {
                         drawCircle(
                             color = Color(0xFFF43F5E).copy(alpha = 0.36f),
                             radius = radius * pulseMultiplier,
                             center = center
                         )
-                    } else if (node.isUnlockedReady) {
+                    } else if (!node.isDimmedByFilter && node.isUnlockedReady) {
                         drawCircle(
                             color = YggdrasilEmerald.copy(alpha = 0.28f),
                             radius = radius * pulseMultiplier,
                             center = center
                         )
+                    } else if (!node.isDimmedByFilter && node.isKeystoneApex) {
+                        drawCircle(
+                            color = SacredAmber.copy(alpha = 0.18f),
+                            radius = radius * 1.42f,
+                            center = center
+                        )
                     }
 
-                    if (isSelected || isOnShortestPath || isDownstreamFractured) {
+                    if (!node.isDimmedByFilter && (isSelected || isOnShortestPath || isDownstreamFractured)) {
                         drawCircle(
                             color = when {
                                 isDownstreamFractured -> Color(0xFFF43F5E)
@@ -1237,7 +1435,7 @@ fun MultiverseGraphScreen(
                             node.entry.isWatched -> earthColor
                             node.isUnlockedReady -> Color(0xFF0F2D2A)
                             else -> Color(0xFF161D2E)
-                        },
+                        }.copy(alpha = dimAlpha),
                         radius = radius,
                         center = center
                     )
@@ -1246,24 +1444,40 @@ fun MultiverseGraphScreen(
                             isSimulatedSkipped -> Color(0xFFFB7185)
                             isDownstreamFractured -> SacredAmber
                             isConvergenceNexus -> RelicViolet
-                            isSelected || isOnShortestPath -> SacredAmber
+                            isSelected || isOnShortestPath || node.isKeystoneApex -> SacredAmber
                             node.isUnlockedReady -> YggdrasilEmerald
                             else -> earthColor
-                        },
+                        }.copy(alpha = dimAlpha),
                         radius = radius,
                         center = center,
                         style = Stroke(
-                            width = if (isSimulatedSkipped || isSelected || isOnShortestPath || node.isUnlockedReady) 3.6f else 2.2f,
+                            width = if (isSimulatedSkipped || isSelected || isOnShortestPath || node.isUnlockedReady || node.isKeystoneApex) 3.6f else 2.2f,
                             pathEffect = if (isSimulatedSkipped) PathEffect.dashPathEffect(floatArrayOf(8f, 5f), 0f) else null
                         )
                     )
 
-                    // Wave 3 #3: Unmet prerequisite blocker count pill on zoomed-in locked nodes
-                    if (!node.entry.isWatched && !node.isUnlockedReady && node.unmetPrereqCount > 0 && scale >= 0.7f) {
+                    // Keystone Crown or Unmet Prerequisite Blocker Pill
+                    if (!node.isDimmedByFilter && node.isKeystoneApex && scale >= 0.65f) {
+                        val ksBadge = textMeasurer.measure(
+                            text = "★${node.keystoneDownstreamCount}",
+                            style = TextStyle(
+                                color = if (node.entry.isWatched) Color(0xFF0B0F19) else SacredAmber,
+                                fontSize = (8.5f * scale.coerceIn(0.75f, 1.1f)).sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        )
+                        drawText(
+                            textLayoutResult = ksBadge,
+                            topLeft = Offset(
+                                x = center.x - ksBadge.size.width / 2f,
+                                y = center.y - ksBadge.size.height / 2f
+                            )
+                        )
+                    } else if (!node.entry.isWatched && !node.isUnlockedReady && node.unmetPrereqCount > 0 && scale >= 0.7f) {
                         val badgeLayout = textMeasurer.measure(
                             text = "-${node.unmetPrereqCount}",
                             style = TextStyle(
-                                color = Color(0xFF94A3B8),
+                                color = Color(0xFF94A3B8).copy(alpha = dimAlpha),
                                 fontSize = (9f * scale.coerceIn(0.75f, 1.1f)).sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -1284,9 +1498,10 @@ fun MultiverseGraphScreen(
                         val titleLayout = textMeasurer.measure(
                             text = shortTitle,
                             style = TextStyle(
-                                color = if (isSelected || isOnShortestPath) Color.White else Color(0xFFCBD5E1),
+                                color = (if (isSelected || isOnShortestPath) Color.White else Color(0xFFCBD5E1))
+                                    .copy(alpha = dimAlpha),
                                 fontSize = (10f * scale.coerceIn(0.75f, 1.15f)).sp,
-                                fontWeight = if (isSelected || node.isUnlockedReady) FontWeight.Bold else FontWeight.Normal
+                                fontWeight = if (isSelected || node.isUnlockedReady || node.isKeystoneApex) FontWeight.Bold else FontWeight.Normal
                             )
                         )
                         drawText(
@@ -1541,8 +1756,12 @@ fun MultiverseGraphScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            val ksInfo = keystoneScores[entry.catalog.tmdbId]
+                            val ksSuffix = ksInfo?.takeIf { it.transitiveDownstreamCount > 0 }
+                                ?.let { " • ${it.tierBadge}" }
+                                .orEmpty()
                             Text(
-                                text = "${entry.catalog.earthId.canonicalName} • ${entry.catalog.sagaName} • Year ${entry.catalog.inUniverseYearStart}",
+                                text = "${entry.catalog.earthId.canonicalName} • ${entry.catalog.sagaName} • Year ${entry.catalog.inUniverseYearStart}$ksSuffix",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = entry.catalog.earthId.badgeColor()
                             )
@@ -1710,6 +1929,92 @@ fun MultiverseGraphScreen(
             }
         )
     }
+
+    if (showWallChartExportDialog) {
+        val pathBanner = if (showPathfinderBar && shortestPathIds.size >= 2) {
+            shortestPathIds.mapNotNull { byIdAll[it]?.catalog?.title }.joinToString(" → ")
+        } else {
+            null
+        }
+        AlertDialog(
+            onDismissRequest = { showWallChartExportDialog = false },
+            title = { Text("Export Continuity Wall-Chart", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Export the active ${cluster.label} graph (${positionedNodes.size} nodes across ${earthsPresent.size} Earth lanes) as a print-grade vector SVG or 4K UHD poster:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = {
+                            showWallChartExportDialog = false
+                            scope.launch {
+                                exportSubGraphPng(
+                                    context = context,
+                                    clusterTitle = cluster.label,
+                                    earths = earthsPresent,
+                                    nodes = positionedNodes,
+                                    edges = edges,
+                                    highlightedPath = shortestPathIds,
+                                    pathSubtitle = pathBanner,
+                                    width = 3840,
+                                    height = 2160
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("🖼️ 4K UHD Wall-Chart PNG (3840×2160)")
+                    }
+                    Button(
+                        onClick = {
+                            showWallChartExportDialog = false
+                            scope.launch {
+                                exportSubGraphSvg(
+                                    context = context,
+                                    clusterTitle = cluster.label,
+                                    earths = earthsPresent,
+                                    nodes = positionedNodes,
+                                    edges = edges,
+                                    highlightedPath = shortestPathIds,
+                                    scrubYear = if (showYearScrubber) scrubYear else null,
+                                    spotlightLabel = activeSpotlightThread?.label
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("📐 Print-Grade Vector Wall-Chart (.svg)")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showWallChartExportDialog = false
+                            scope.launch {
+                                exportSubGraphPng(
+                                    context = context,
+                                    clusterTitle = cluster.label,
+                                    earths = earthsPresent,
+                                    nodes = positionedNodes,
+                                    edges = edges,
+                                    highlightedPath = shortestPathIds,
+                                    pathSubtitle = pathBanner,
+                                    width = 2000,
+                                    height = 1250
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("📱 Standard HD Sub-Graph PNG (2000×1250)")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showWallChartExportDialog = false }) { Text("Close") }
+            }
+        )
+    }
 }
 
 @Composable
@@ -1784,9 +2089,65 @@ private fun PathEndpointPickerDialog(
 }
 
 /**
- * Wave 3 #7: Exports the focused Continuity Sub-Graph as a high-res 2000x1250 Bezier PNG poster
- * complete with Ready-Next emerald rings, A->B Shortest Continuity Path banner, directional
- * arrowheads, and a Causal Edge & Earth Legend footer.
+ * Wave 17 #6: Print-Grade Standalone Vector `.svg` Wall-Chart Exporter (3840x2160 viewBox).
+ */
+private suspend fun exportSubGraphSvg(
+    context: Context,
+    clusterTitle: String,
+    earths: List<EarthId>,
+    nodes: List<PositionedNode>,
+    edges: List<GraphEdge>,
+    highlightedPath: List<String>,
+    scrubYear: Int?,
+    spotlightLabel: String?
+) = withContext(Dispatchers.IO) {
+    val pathSet = highlightedPath.toSet()
+    val svgNodes = nodes.map { node ->
+        SvgExportNode(
+            tmdbId = node.entry.catalog.tmdbId,
+            title = node.entry.catalog.title,
+            earthId = node.entry.catalog.earthId,
+            year = node.entry.catalog.inUniverseYearStart,
+            worldX = node.worldPos.x,
+            worldY = node.worldPos.y,
+            isWatched = node.entry.isWatched,
+            isUnlockedReady = node.isUnlockedReady,
+            isOnHighlightedPath = node.entry.catalog.tmdbId in pathSet,
+            isKeystoneApex = node.isKeystoneApex,
+            keystoneDownstreamCount = node.keystoneDownstreamCount,
+            isDimmedByFilter = node.isDimmedByFilter
+        )
+    }
+    val svgContent = GraphThreeAnalyticsAndExporter.buildStandaloneSvgWallChart(
+        clusterTitle = clusterTitle,
+        earths = earths,
+        nodes = svgNodes,
+        edges = edges,
+        highlightedPath = highlightedPath,
+        scrubYear = scrubYear,
+        spotlightLabel = spotlightLabel
+    )
+    val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+    val file = File(dir, "multiverse_continuity_wallchart.svg")
+    file.writeText(svgContent, Charsets.UTF_8)
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "image/svg+xml"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        putExtra(Intent.EXTRA_TEXT, "Marvel Multiverse Continuity Graph 3.0 Vector Wall-Chart ($clusterTitle)")
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    withContext(Dispatchers.Main) {
+        context.startActivity(
+            Intent.createChooser(shareIntent, "Share Print-Grade Vector SVG Wall-Chart")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+}
+
+/**
+ * Wave 3 #7 & Wave 17 #6: Exports the focused Continuity Sub-Graph as a high-res HD (2000x1250)
+ * or 4K UHD (3840x2160) Bezier PNG wall-chart poster.
  */
 private suspend fun exportSubGraphPng(
     context: Context,
@@ -1795,50 +2156,57 @@ private suspend fun exportSubGraphPng(
     nodes: List<PositionedNode>,
     edges: List<GraphEdge>,
     highlightedPath: List<String>,
-    pathSubtitle: String?
+    pathSubtitle: String?,
+    width: Int = 2000,
+    height: Int = 1250
 ) = withContext(Dispatchers.IO) {
-    val width = 2000
-    val height = 1250
+    val scaleFactor = width / 2000f
     val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(bmp)
     canvas.drawColor(0xFF070A12.toInt())
 
     val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFFBBF24.toInt()
-        textSize = 42f
+        textSize = 42f * scaleFactor
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
     val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFCBD5E1.toInt()
-        textSize = 24f
+        textSize = 24f * scaleFactor
     }
     val pathBannerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFF34D399.toInt()
-        textSize = 21f
+        textSize = 21f * scaleFactor
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
 
-    canvas.drawText("MULTIVERSE CONTINUITY GRAPH 2.0 • ${clusterTitle.uppercase()}", 56f, 64f, headerPaint)
+    val resBadge = if (width >= 3840) "4K WALL-CHART" else "HD SUB-GRAPH"
+    canvas.drawText(
+        "MULTIVERSE CONTINUITY GRAPH 3.0 ($resBadge) • ${clusterTitle.uppercase()}",
+        56f * scaleFactor,
+        64f * scaleFactor,
+        headerPaint
+    )
     val readyCount = nodes.count { it.isUnlockedReady }
     canvas.drawText(
         "${nodes.count { it.entry.isWatched }}/${nodes.size} Watched • $readyCount Ready Next • ${edges.count { it.isCrossEarthIncursion }} Cross-Earth Incursions",
-        56f,
-        102f,
+        56f * scaleFactor,
+        102f * scaleFactor,
         subPaint
     )
     if (!pathSubtitle.isNullOrBlank()) {
         val clipped = if (pathSubtitle.length > 108) pathSubtitle.take(105) + "..." else pathSubtitle
-        canvas.drawText("A→B PATH: $clipped", 56f, 134f, pathBannerPaint)
+        canvas.drawText("A→B PATH: $clipped", 56f * scaleFactor, 134f * scaleFactor, pathBannerPaint)
     }
 
     val maxWorldX = (nodes.maxOfOrNull { it.worldPos.x } ?: 1200f) + 160f
     val maxWorldY = (nodes.maxOfOrNull { it.worldPos.y } ?: 600f) + 140f
-    fun mapX(wx: Float): Float = 160f + ((wx / maxWorldX) * (width - 240f))
-    fun mapY(wy: Float): Float = 175f + ((wy / maxWorldY) * (height - 275f))
+    fun mapX(wx: Float): Float = 160f * scaleFactor + ((wx / maxWorldX) * (width - 240f * scaleFactor))
+    fun mapY(wy: Float): Float = 175f * scaleFactor + ((wy / maxWorldY) * (height - 275f * scaleFactor))
 
-    val lanePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 2f }
+    val lanePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 2f * scaleFactor }
     val laneLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = 20f
+        textSize = 20f * scaleFactor
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
     earths.forEachIndexed { idx, earth ->
@@ -1846,8 +2214,8 @@ private suspend fun exportSubGraphPng(
         val c = earth.badgeColor().toArgb()
         lanePaint.color = (c and 0x00FFFFFF) or 0x33000000
         laneLabelPaint.color = c
-        canvas.drawLine(48f, sy, width - 48f, sy, lanePaint)
-        canvas.drawText(earth.canonicalName, 54f, sy - 12f, laneLabelPaint)
+        canvas.drawLine(48f * scaleFactor, sy, width - 48f * scaleFactor, sy, lanePaint)
+        canvas.drawText(earth.canonicalName, 54f * scaleFactor, sy - 12f * scaleFactor, laneLabelPaint)
     }
 
     val pathIdSet = highlightedPath.toSet()
@@ -1868,8 +2236,9 @@ private suspend fun exportSubGraphPng(
         val s = nodeLookup[edge.fromTmdbId] ?: continue
         val d = nodeLookup[edge.toTmdbId] ?: continue
         val inPath = (edge.fromTmdbId to edge.toTmdbId) in pathPairs
-        edgePaint.strokeWidth = if (inPath) 5.5f else if (edge.isCrossEarthIncursion) 3.0f else 1.8f
+        edgePaint.strokeWidth = (if (inPath) 5.5f else if (edge.isCrossEarthIncursion) 3.0f else 1.8f) * scaleFactor
         edgePaint.color = when {
+            s.isDimmedByFilter || d.isDimmedByFilter -> 0x2294A3B8
             inPath -> 0xFFFBBF24.toInt()
             edge.isCrossEarthIncursion -> 0xBBFBBF24.toInt()
             edge.edgeType == CausalEdgeType.RELIC_OR_STONE -> 0x88C084FC.toInt()
@@ -1881,7 +2250,7 @@ private suspend fun exportSubGraphPng(
         val dx = mapX(d.worldPos.x)
         val dy = mapY(d.worldPos.y)
         val midX = (sx + dx) / 2f
-        val lift = if (edge.fromEarth == edge.toEarth) -32f else 0f
+        val lift = if (edge.fromEarth == edge.toEarth) -32f * scaleFactor else 0f
 
         bezierPath.reset()
         bezierPath.moveTo(sx, sy)
@@ -1892,63 +2261,67 @@ private suspend fun exportSubGraphPng(
     val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 3.4f
+        strokeWidth = 3.4f * scaleFactor
     }
     val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFE2E8F0.toInt()
-        textSize = 15f
+        textSize = 15f * scaleFactor
         textAlign = Paint.Align.CENTER
     }
 
-    val labelStride = (nodes.size / 26).coerceAtLeast(1)
+    val labelStride = if (width >= 3840) (nodes.size / 48).coerceAtLeast(1) else (nodes.size / 26).coerceAtLeast(1)
     nodes.forEachIndexed { idx, node ->
         val cx = mapX(node.worldPos.x)
         val cy = mapY(node.worldPos.y)
         val earthArgb = node.entry.catalog.earthId.badgeColor().toArgb()
         val inPath = node.entry.catalog.tmdbId in pathIdSet
 
-        if (node.isUnlockedReady) {
+        if (!node.isDimmedByFilter && node.isUnlockedReady) {
             haloPaint.color = 0x4434D399
-            canvas.drawCircle(cx, cy, 20f, haloPaint)
-        } else if (inPath) {
+            canvas.drawCircle(cx, cy, 20f * scaleFactor, haloPaint)
+        } else if (!node.isDimmedByFilter && (inPath || node.isKeystoneApex)) {
             haloPaint.color = 0x55FBBF24
-            canvas.drawCircle(cx, cy, 22f, haloPaint)
+            canvas.drawCircle(cx, cy, 22f * scaleFactor, haloPaint)
         }
 
         fillPaint.color = when {
+            node.isDimmedByFilter -> 0x33161D2E
             node.entry.isWatched -> earthArgb
             node.isUnlockedReady -> 0xFF0F2D2A.toInt()
             else -> 0xFF161D2E.toInt()
         }
         strokePaint.color = when {
-            inPath -> 0xFFFBBF24.toInt()
+            node.isDimmedByFilter -> 0x3364748B
+            inPath || node.isKeystoneApex -> 0xFFFBBF24.toInt()
             node.isUnlockedReady -> 0xFF34D399.toInt()
             else -> earthArgb
         }
-        val r = if (inPath) 14f else if (node.isUnlockedReady) 12f else 9.5f
+        val r = (if (inPath || node.isKeystoneApex) 14f else if (node.isUnlockedReady) 12f else 9.5f) * scaleFactor
         canvas.drawCircle(cx, cy, r, fillPaint)
         canvas.drawCircle(cx, cy, r, strokePaint)
-        if (idx % labelStride == 0 || inPath || node.isUnlockedReady) {
+        if (!node.isDimmedByFilter && (idx % labelStride == 0 || inPath || node.isUnlockedReady || node.isKeystoneApex)) {
+            val prefix = if (node.isKeystoneApex) "★ " else ""
             val short = node.entry.catalog.title.let { if (it.length > 20) it.take(19) + "…" else it }
-            canvas.drawText(short, cx, cy + r + 18f, labelPaint)
+            canvas.drawText(prefix + short, cx, cy + r + 18f * scaleFactor, labelPaint)
         }
     }
 
     // Legend Footer Bar
     val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFF94A3B8.toInt()
-        textSize = 18f
+        textSize = 18f * scaleFactor
     }
     canvas.drawText(
-        "Legend:  ● Solid = Watched   ◎ Emerald Halo = Ready Next   ━ Amber = Incursion / A→B Path   ━ Violet = Relic/Stone   ━ Cyan = Post-Credits Hook",
-        56f,
-        height - 34f,
+        "Legend:  ● Solid = Watched   ◎ Emerald Halo = Ready Next   ★ Gold Crown = Keystone Nexus   ━ Amber = Incursion / A→B Path   ━ Violet = Relic   ━ Cyan = Stinger",
+        56f * scaleFactor,
+        height - 34f * scaleFactor,
         footerPaint
     )
 
     val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-    val file = File(dir, "multiverse_continuity_graph.png")
+    val fileName = if (width >= 3840) "multiverse_continuity_wallchart_4k.png" else "multiverse_continuity_graph.png"
+    val file = File(dir, fileName)
     FileOutputStream(file).use { out ->
         bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
     }
@@ -1956,13 +2329,14 @@ private suspend fun exportSubGraphPng(
     val shareIntent = Intent(Intent.ACTION_SEND).apply {
         type = "image/png"
         putExtra(Intent.EXTRA_STREAM, uri)
-        putExtra(Intent.EXTRA_TEXT, "Marvel Multiverse Continuity Graph 2.0 ($clusterTitle)")
+        putExtra(Intent.EXTRA_TEXT, "Marvel Multiverse Continuity Graph 3.0 $resBadge ($clusterTitle)")
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     withContext(Dispatchers.Main) {
         context.startActivity(
-            Intent.createChooser(shareIntent, "Share Multiverse Continuity Graph")
+            Intent.createChooser(shareIntent, "Share Multiverse Continuity Wall-Chart")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
     }
 }
+

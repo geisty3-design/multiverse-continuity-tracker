@@ -195,7 +195,10 @@ private fun MultiverseLivingRoomTvScreen(catalog: List<TvCatalogItem>) {
     val mutantsAndSpiderItems = remember(activeItems) {
         activeItems.filter {
             it.earthId.contains("10005") || it.earthId.contains("96283") ||
-                it.earthId.contains("120703") || it.earthId.contains("Spider", ignoreCase = true)
+                it.earthId.contains("120703") || it.earthId.contains("1610") ||
+                it.earthId.contains("828") || it.earthId.contains("92131") ||
+                it.earthId.contains("8096") || it.earthId.contains("26496") ||
+                it.earthId.contains("Spider", ignoreCase = true)
         }
     }
 

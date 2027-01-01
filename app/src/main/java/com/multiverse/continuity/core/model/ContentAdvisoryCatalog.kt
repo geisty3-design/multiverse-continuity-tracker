@@ -48,16 +48,23 @@ object ContentAdvisoryCatalog {
         "tv:93289:",  // Marvel's M.O.D.O.K.
         "tv:93288:",  // Marvel's Hit-Monkey
         "tv:88987:",  // Helstrom
-        "tv:67195:"   // Legion
+        "tv:67195:",  // Legion
+        "tv:156:"     // Blade: The Series
     )
 
     private val KIDS_ANIMATED_PREFIXES = listOf(
         "tv:114471:", // I Am Groot
         "tv:4574:",   // X-Men: TAS
         "tv:888:",    // Spider-Man: TAS
+        "tv:4604:",   // Fantastic Four: TAS (1994)
+        "tv:2912:",   // Iron Man: TAS (1994)
+        "tv:3486:",   // The Incredible Hulk: TAS (1996)
+        "tv:3702:",   // Silver Surfer: TAS (1998)
+        "tv:1668:",   // Spider-Man Unlimited (1999)
         "tv:3854:",   // Spectacular Spider-Man
         "tv:15447:",  // Wolverine and the X-Men
         "tv:33623:",  // Avengers: EMH
+        "movie:15257", // Thor: Tales of Asgard
         "movie:324857", // Into the Spider-Verse (PG)
         "movie:569094"  // Across the Spider-Verse (PG)
     )
@@ -663,6 +670,79 @@ object ContentAdvisoryCatalog {
                 "Adventure into Fear (1970) #19 & Howard the Duck (1976) #1–27",
                 "Steve Gerber, Val Mayerik & Gene Colan",
                 "Howard the Duck Steve Gerber"
+            )
+            // Wave 16: 90s Marvel Animated Universe, Yost-Verse, Cult Live-Action & Viral One-Shots
+            id == "tv:4604:s1" -> pointer(
+                "The Galactus Trilogy & This Man... This Monster!",
+                "Fantastic Four (1961) #48–51, #57–60 & #74–77",
+                "Stan Lee & Jack Kirby",
+                "Fantastic Four Galactus Trilogy Lee Kirby"
+            )
+            id == "tv:2912:s1" -> pointer(
+                "Armor Wars & Force Works",
+                "Iron Man (1968) #225–232 'Armor Wars' & Force Works (1994) #1–12",
+                "David Michelinie, Bob Layton, Dan Abnett & Andy Lanning",
+                "Iron Man Armor Wars Force Works"
+            )
+            id == "tv:3486:s1" -> pointer(
+                "The Incredible Hulk & Savage She-Hulk",
+                "Incredible Hulk (1968) #324–346 & Savage She-Hulk (1980) #1",
+                "Al Milgrom, Peter David, Stan Lee & John Buscema",
+                "Incredible Hulk Grey Hulk She-Hulk"
+            )
+            id == "tv:3702:s1" -> pointer(
+                "Parable & Rebirth of Thanos",
+                "Silver Surfer (1968) #1–18, Silver Surfer: Parable (1988) #1–2 & Silver Surfer (1987) #34–38",
+                "Stan Lee, John Buscema, Moebius & Jim Starlin",
+                "Silver Surfer Stan Lee Buscema Starlin"
+            )
+            id == "tv:1668:s1" -> pointer(
+                "Counter-Earth & High Evolutionary",
+                "Marvel Premiere (1972) #1–2 'The Power of Warlock' & Spider-Man Unlimited (1999) #1–5",
+                "Roy Thomas, Gil Kane & Mark Bagley",
+                "High Evolutionary Counter-Earth Spider-Man"
+            )
+            id == "movie:14611" -> pointer(
+                "And Now... The Wolverine! & Thor vs. Hulk",
+                "Incredible Hulk (1968) #180–181, Wolverine (1988) #1–10 & Thor (1966) #385",
+                "Len Wein, Herb Trimpe, Chris Claremont & Stan Lee",
+                "Incredible Hulk 181 Wolverine Thor"
+            )
+            id == "movie:15257" -> pointer(
+                "Tales of Asgard",
+                "Journey into Mystery (1952) #97–125 & Thor: Son of Asgard (2004) #1–12",
+                "Stan Lee, Jack Kirby & Akira Yoshida",
+                "Thor Tales of Asgard Lee Kirby"
+            )
+            id.startsWith("tv:71694:") -> pointer(
+                "Mutant Underground, Fenris & The Inner Circle",
+                "Uncanny X-Men (1963) #141–142, #194, #200 & Exiles (2001) #1–12",
+                "Chris Claremont, John Byrne, John Romita Jr. & Judd Winick",
+                "Uncanny X-Men Fenris Hellfire Club"
+            )
+            id == "tv:156:s1" -> pointer(
+                "House of Chthon & Nightstalkers",
+                "Tomb of Dracula (1972) #10 & Blade: Vampire Hunter (1999) #1–6",
+                "Marv Wolfman, Gene Colan & Bart Sears",
+                "Blade Vampire Hunter Wolfman Colan"
+            )
+            id == "tv:2398:s1" -> pointer(
+                "Mutant X: Origin of the New Mutants",
+                "Marvel Graphic Novel (1982) #4 'The New Mutants' & Mutant X: Origin (2002) #1",
+                "Chris Claremont, Bob McLeod & Howard Mackie",
+                "New Mutants Chris Claremont"
+            )
+            id == "short:631132" -> pointer(
+                "Spider-Man Street-Level Crime Busts",
+                "Amazing Spider-Man (1963) #1, #263 & Friendly Neighborhood Spider-Man (2019) #1–6",
+                "Stan Lee, Steve Ditko & Tom Taylor",
+                "Friendly Neighborhood Spider-Man Tom Taylor"
+            )
+            id == "short:413279" || id == "short:441829" || id == "short:498492" -> pointer(
+                "Thor on Midgard & Contest of Champions",
+                "Thor (2007) #1–6 & Contest of Champions (2015) #1–6",
+                "J. Michael Straczynski, Olivier Coipel & Al Ewing",
+                "Thor J Michael Straczynski"
             )
 
             else -> pointer(

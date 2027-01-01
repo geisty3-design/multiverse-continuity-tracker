@@ -58,10 +58,15 @@ fun MultiversePosterThumbnail(
     }
     val earthShort = when (catalog.earthId) {
         EarthId.EARTH_616 -> "616"
+        EarthId.EARTH_828 -> "828"
         EarthId.EARTH_10005 -> "10005"
         EarthId.EARTH_96283 -> "96283"
         EarthId.EARTH_120703 -> "120703"
+        EarthId.EARTH_1610B -> "1610B"
         EarthId.SPIDER_VERSE -> "SV"
+        EarthId.EARTH_92131 -> "92131"
+        EarthId.EARTH_8096 -> "8096"
+        EarthId.EARTH_26496 -> "26496"
         EarthId.TVA_VOID -> "TVA"
         EarthId.ALTERNATE -> "ALT"
     }

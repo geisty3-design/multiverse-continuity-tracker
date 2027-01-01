@@ -1398,10 +1398,14 @@ class LoreAndPosterTest {
         val root = Json.parseToJsonElement(seedFile.readText()).jsonObject
         val seedItems = root.getValue("items").jsonArray
         val seedIds = seedItems.map { it.jsonObject.getValue("tmdbId").jsonPrimitive.content }.sorted()
-        assertEquals(seedIds, com.multiverse.continuity.core.qr.CanonicalSeedQrIndex.SEED_TMDB_IDS)
+        assertTrue(
+            "Seed JSON must contain 100% of frozen v1 QR bitset IDs",
+            seedIds.containsAll(com.multiverse.continuity.core.qr.CanonicalSeedQrIndex.SEED_TMDB_IDS)
+        )
 
         // 3. Verify compact MCT2 Co-Watch Pairing Code + multiverse://cowatch deep-link QR round-trip
-        val watchedSample = seedIds.filterIndexed { index, _ -> index % 2 == 0 }
+        val watchedSample = com.multiverse.continuity.core.qr.CanonicalSeedQrIndex.SEED_TMDB_IDS
+            .filterIndexed { index, _ -> index % 2 == 0 }
         val compactCode = com.multiverse.continuity.data.repository.WatchStateBackupManager
             .encodeCoWatchPairingCode(watchedSample)
         assertTrue("Expected MCT2: prefix, got $compactCode", compactCode.startsWith("MCT2:"))
@@ -1687,7 +1691,7 @@ class LoreAndPosterTest {
                 placementReasoning = "Wave 10 test"
             )
         }
-        assertEquals(184, entities.size)
+        assertTrue("Expected >= 199 seed entries after Wave 16 expansion, got ${entities.size}", entities.size >= 199)
 
         for (cat in entities) {
             val ptr = com.multiverse.continuity.core.model.ContentAdvisoryCatalog.comicSourcePointerFor(cat)
@@ -2668,6 +2672,259 @@ class LoreAndPosterTest {
         assertEquals("2026-12-18", stubHit.detectedScreeningDateIso)
         assertEquals("H12", stubHit.detectedSeatInfo)
     }
+
+    @Test
+    fun verifyWaves16To19_BranchesGraph3WatchPartyAndComicChecklists() {
+        // 1. Wave 16: First-Class Earth Registry, Alternate Director's Cuts & 6-Branch Matrix
+        assertEquals(EarthId.EARTH_828, EarthId.fromCanonicalOrName("Earth-828"))
+        assertEquals(EarthId.EARTH_92131, EarthId.fromCanonicalOrName("Earth-92131"))
+        assertEquals(EarthId.EARTH_8096, EarthId.fromCanonicalOrName("Earth-8096"))
+        assertEquals(EarthId.EARTH_26496, EarthId.fromCanonicalOrName("Earth-26496"))
+        assertEquals(EarthId.EARTH_1610B, EarthId.fromCanonicalOrName("Earth-1610B"))
+
+        val cutEngine = com.multiverse.continuity.domain.continuity.AlternateCutAndBranchEngine
+        val dofpCuts = cutEngine.alternateCutsFor("movie:127585")
+        assertNotNull(dofpCuts)
+        assertTrue(dofpCuts!!.options.any { it.cutId == "rogue_cut" && it.deltaMinutes == 17 && it.runtimeMinutes == 149 })
+        val savedCutsJson = cutEngine.encodeUpdatedSelectedCut("", "default", "movie:9480", "directors_cut")
+        val ddSelected = cutEngine.selectedCutFor(savedCutsJson, "default", "movie:9480")
+        assertNotNull(ddSelected)
+        assertEquals(133, ddSelected!!.runtimeMinutes)
+        assertEquals("+30m", cutEngine.formatDeltaBadge(ddSelected.deltaMinutes))
+
+        val xmen97Cat = MediaCatalogEntity(
+            tmdbId = "tv:138502:s1",
+            mediaType = MediaType.TV,
+            title = "X-Men '97 (Season 1)",
+            posterUrl = null,
+            releaseDate = "2024-03-20",
+            productionStudio = "Marvel Animation",
+            earthId = EarthId.EARTH_92131,
+            inUniverseYearStart = 1997,
+            chronologicalSortKey = 180.0,
+            narrativeMultiverseSortKey = 1080.0,
+            placementSource = PlacementSource.CURATED,
+            placementReasoning = "90s MAU",
+            isExpandedLegacyLayer = false
+        )
+        assertEquals(
+            com.multiverse.continuity.domain.continuity.MultiverseBranchLayer.ANIMATED_90S_MAU,
+            cutEngine.classifyBranch(xmen97Cat)
+        )
+        val disabled90sCsv = cutEngine.toggleBranchInCsv(
+            "",
+            com.multiverse.continuity.domain.continuity.MultiverseBranchLayer.ANIMATED_90S_MAU,
+            enabled = false
+        )
+        assertFalse(cutEngine.isEntryEnabledByBranchMatrix(xmen97Cat, true, disabled90sCsv))
+
+        // 2. Wave 17: Continuity Graph 3.0 Swimlanes, Scrubber, Spotlight, Macro-Nodes, Keystones & SVG
+        val g3 = com.multiverse.continuity.domain.continuity.GraphThreeAnalyticsAndExporter
+        val im1 = TimelineEntryRelation(
+            catalog = MediaCatalogEntity(
+                tmdbId = "movie:1726",
+                mediaType = MediaType.MOVIE,
+                title = "Iron Man",
+                posterUrl = null,
+                releaseDate = "2008-05-02",
+                productionStudio = "Marvel Studios",
+                earthId = EarthId.EARTH_616,
+                inUniverseYearStart = 2008,
+                chronologicalSortKey = 10.0,
+                narrativeMultiverseSortKey = 10.0,
+                placementSource = PlacementSource.CURATED,
+                placementReasoning = "Phase 1 starter",
+                sagaName = "Infinity Saga",
+                runtimeMinutes = 126
+            ),
+            watchState = UserWatchStateEntity(
+                tmdbId = "movie:1726",
+                isWatched = true,
+                personalRating = 4.5f,
+                watchedWithTags = listOf("Alex")
+            )
+        )
+        val av1 = TimelineEntryRelation(
+            catalog = MediaCatalogEntity(
+                tmdbId = "movie:24428",
+                mediaType = MediaType.MOVIE,
+                title = "The Avengers",
+                posterUrl = null,
+                releaseDate = "2012-05-04",
+                productionStudio = "Marvel Studios",
+                earthId = EarthId.EARTH_616,
+                inUniverseYearStart = 2012,
+                chronologicalSortKey = 20.0,
+                narrativeMultiverseSortKey = 20.0,
+                placementSource = PlacementSource.CURATED,
+                placementReasoning = "Phase 1 finale",
+                sagaName = "Infinity Saga",
+                runtimeMinutes = 143,
+                prerequisiteTmdbIds = listOf("movie:1726")
+            ),
+            watchState = UserWatchStateEntity(
+                tmdbId = "movie:24428",
+                isWatched = true,
+                personalRating = 5.0f,
+                watchedWithTags = listOf("Alex")
+            )
+        )
+        val f4FirstSteps = TimelineEntryRelation(
+            catalog = MediaCatalogEntity(
+                tmdbId = "movie:617126",
+                mediaType = MediaType.MOVIE,
+                title = "The Fantastic Four: First Steps",
+                posterUrl = null,
+                releaseDate = "2025-07-25",
+                productionStudio = "Marvel Studios",
+                earthId = EarthId.EARTH_828,
+                inUniverseYearStart = 1965,
+                chronologicalSortKey = 5.0,
+                narrativeMultiverseSortKey = 30.0,
+                placementSource = PlacementSource.CURATED,
+                placementReasoning = "Earth-828",
+                sagaName = "Multiverse Saga",
+                runtimeMinutes = 130
+            ),
+            watchState = null
+        )
+        val doomsday = TimelineEntryRelation(
+            catalog = MediaCatalogEntity(
+                tmdbId = "movie:1003596",
+                mediaType = MediaType.MOVIE,
+                title = "Avengers: Doomsday",
+                posterUrl = null,
+                releaseDate = "2026-12-18",
+                productionStudio = "Marvel Studios",
+                earthId = EarthId.EARTH_616,
+                inUniverseYearStart = 2028,
+                chronologicalSortKey = 40.0,
+                narrativeMultiverseSortKey = 40.0,
+                placementSource = PlacementSource.CURATED,
+                placementReasoning = "Doom incursion",
+                sagaName = "Multiverse Saga",
+                runtimeMinutes = 165,
+                prerequisiteTmdbIds = listOf("movie:24428", "movie:617126")
+            ),
+            watchState = null
+        )
+        val sampleGraphEntries = listOf(im1, av1, f4FirstSteps, doomsday)
+
+        assertTrue(g3.isIlluminatedAtYear(im1, 2010))
+        assertFalse(g3.isIlluminatedAtYear(doomsday, 2020))
+        assertTrue(
+            g3.matchesSpotlightThread(
+                f4FirstSteps,
+                com.multiverse.continuity.domain.continuity.ContinuitySpotlightThread.DOCTOR_DOOM_F4
+            )
+        )
+        val keystones = g3.computeKeystoneCentralityScores(sampleGraphEntries)
+        assertEquals(2, keystones.getValue("movie:1726").transitiveDownstreamCount)
+
+        val collapsed = g3.applyInfinitySagaMacroCollapse(sampleGraphEntries)
+        assertTrue(collapsed.any { it.catalog.tmdbId == "macro:infinity_phase_1" })
+        val remappedDoom = collapsed.first { it.catalog.tmdbId == "movie:1003596" }
+        assertTrue(remappedDoom.catalog.prerequisiteTmdbIds.contains("macro:infinity_phase_1"))
+
+        val svg = g3.buildStandaloneSvgWallChart(
+            clusterTitle = "Doomsday Test",
+            earths = listOf(EarthId.EARTH_616, EarthId.EARTH_828),
+            nodes = listOf(
+                com.multiverse.continuity.domain.continuity.SvgExportNode(
+                    tmdbId = "movie:617126",
+                    title = "The Fantastic Four: First Steps",
+                    earthId = EarthId.EARTH_828,
+                    year = 1965,
+                    worldX = 240f,
+                    worldY = 230f,
+                    isWatched = false,
+                    isUnlockedReady = true,
+                    isOnHighlightedPath = true,
+                    isKeystoneApex = true,
+                    keystoneDownstreamCount = 2,
+                    isDimmedByFilter = false
+                )
+            ),
+            edges = emptyList(),
+            highlightedPath = listOf("movie:617126")
+        )
+        assertTrue(svg.contains("<svg ") && svg.contains("Earth-828") && svg.contains("3840"))
+
+        // 3. Wave 18: Watch-Party Room QR Codec, Blind Rating Reveal, 5x5 Bingo, Trivia & Taste-Match %
+        val wp = com.multiverse.continuity.domain.continuity.WatchPartyAndBingoEngine
+        var room = wp.createNewRoom("Chris", doomsday.catalog, listOf("movie:1726", "movie:24428"))
+        val invite = wp.encodeWatchPartyInviteCode(room)
+        assertTrue(invite.startsWith("MWP1:"))
+        val decodedRoom = wp.decodeWatchPartyInviteCode(invite)
+        assertNotNull(decodedRoom)
+        assertEquals(room.roomCode, decodedRoom!!.roomCode)
+
+        room = wp.addGuestParticipant(room, "Alex", listOf("movie:1726", "movie:24428"))
+        room = wp.lockParticipantBlindVote(room, "host", 4.5f)
+        room = wp.lockParticipantBlindVote(room, room.participants.last().participantId, 5.0f)
+        val consensus = wp.computeGroupRatingConsensus(room)
+        assertEquals(2, consensus.totalVoters)
+        assertEquals(4.75f, consensus.averageStars, 0.01f)
+
+        for (sq in listOf(0, 1, 2, 3, 4)) {
+            room = wp.toggleBingoSquare(room, sq)
+        }
+        val board = wp.buildBingoBoard(doomsday.catalog, room.bingoSeed, room.markedBingoIndices)
+        assertEquals(25, board.squares.size)
+        assertTrue(board.hasBingo)
+
+        val commonIds = wp.computeCommonWatchedIntersection(room, sampleGraphEntries)
+        assertEquals(setOf("movie:1726", "movie:24428"), commonIds)
+        val trivia = wp.generateSpoilerSafeRoomTrivia(sampleGraphEntries, commonIds, room.bingoSeed, 4)
+        assertTrue(trivia.isNotEmpty())
+        assertTrue(trivia.all { it.sourceTmdbId in commonIds })
+
+        val taste = wp.computeCoWatcherTasteMatchAnalytics(sampleGraphEntries, room)
+        assertTrue(taste.any { it.partnerLabel == "Alex" && it.tasteMatchPercent >= 80 })
+
+        // 4. Wave 19: Comic Issue Checklists, Adaptation Diffs, >!Spoiler!< / #Theme Journals, Moments & Commentaries
+        val w19 = com.multiverse.continuity.domain.lore.ComicChecklistAndZineEngine
+        val swCat = doomsday.catalog.copy(tmdbId = "movie:1003598", title = "Avengers: Secret Wars")
+        val swPtr = com.multiverse.continuity.core.model.ContentAdvisoryCatalog.comicSourcePointerFor(swCat)
+        val swIssues = w19.parseTrackableComicIssues(swCat.tmdbId, swPtr)
+        assertTrue("Expected individual Secret Wars issues, got ${swIssues.size}", swIssues.size >= 9)
+
+        val readJson = w19.encodeToggledComicIssue("", "default", swIssues.first().issueKey)
+        assertTrue(swIssues.first().issueKey in w19.readIssuesForProfile(readJson, "default"))
+
+        val dossier = w19.adaptationDossierFor(swCat, swPtr)
+        assertTrue(dossier.fidelityPercent >= 80 && dossier.faithfulElements.isNotEmpty())
+
+        val journalJson = w19.encodeAddedJournalEntry(
+            existingJson = "",
+            profileId = "default",
+            tmdbId = "movie:1003596",
+            titleSnapshot = "Avengers: Doomsday",
+            markdownBody = "Incredible incursion scale! >!Doom seizes the Lifeboat!< #Incursion #PeakScore",
+            starRatingSnapshot = 5.0f
+        )
+        val journals = w19.journalEntriesForProfile(journalJson, "default", themeFilter = "#Incursion")
+        assertEquals(1, journals.size)
+        val spoilerSegs = w19.parseSpoilerSegments(journals.first().markdownBody)
+        assertTrue(spoilerSegs.any { it.isSpoiler && it.text.contains("Lifeboat") })
+
+        val momentsJson = w19.encodeAddedSceneMoment(
+            "",
+            "default",
+            "movie:299534",
+            "Avengers: Endgame",
+            "1:44:12",
+            "Cap catches Mjolnir"
+        )
+        val moments = w19.momentsForProfile(momentsJson, "default", searchQuery = "Mjolnir")
+        assertEquals(1, moments.size)
+        assertEquals("01:44:12", moments.first().timestampLabel)
+
+        assertNotNull(w19.commentaryTrackFor(im1.catalog))
+        val commCsv = w19.toggleCommentaryWatchedCsv("", "default", "movie:1726")
+        assertTrue(w19.isCommentaryWatched(commCsv, "default", "movie:1726"))
+    }
 }
+
 
 

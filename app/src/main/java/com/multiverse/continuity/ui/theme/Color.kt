@@ -21,10 +21,15 @@ val SacredTertiaryContainer = Color(0xFF543C00)
 
 fun EarthId.badgeColor(): Color = when (this) {
     EarthId.EARTH_616 -> Color(0xFF38BDF8)      // Sacred Timeline Sky Blue
+    EarthId.EARTH_828 -> Color(0xFF22D3EE)      // First Steps Retro-Futuristic Cyan
     EarthId.EARTH_10005 -> Color(0xFFFACC15)    // X-Men / Wolverine Gold
     EarthId.EARTH_96283 -> Color(0xFFF87171)    // Raimi Crimson
     EarthId.EARTH_120703 -> Color(0xFF60A5FA)   // Webb Electric Blue
+    EarthId.EARTH_1610B -> Color(0xFFFB7185)    // Miles Morales Glitch Coral
     EarthId.SPIDER_VERSE -> Color(0xFFF472B6)   // Spider-Verse Neon Magenta
+    EarthId.EARTH_92131 -> Color(0xFFF59E0B)    // 90s Animated / X-Men '97 Retro Gold
+    EarthId.EARTH_8096 -> Color(0xFF4ADE80)     // Yost-Verse EMH Emerald
+    EarthId.EARTH_26496 -> Color(0xFF818CF8)    // Spectacular Spider-Man Indigo
     EarthId.TVA_VOID -> Color(0xFFFB923C)       // TVA TemPad Amber-Orange
     EarthId.ALTERNATE -> Color(0xFFA78BFA)      // Branched Reality Violet
 }

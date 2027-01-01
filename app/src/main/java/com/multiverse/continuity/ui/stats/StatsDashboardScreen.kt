@@ -2772,6 +2772,16 @@ fun StatsDashboardScreen(
                 }
             }
         } else {
+            // Wave 19 (v8.4.0): Printable Continuity Zine PDF Book, Hall of Moments & #Theme Review Journal
+            item {
+                DiaryZineAndMomentsCard(
+                    activeEntries = activeEntries,
+                    activeProfileId = activeProfileId,
+                    activeProfileName = activeProfileName,
+                    onOpenWatchLog = onOpenWatchLog
+                )
+            }
+
             // Chronological Watch Diary, 12-Week Activity Heatmap & TMDB Sync Changelog
             item {
                 val totalDatedSessions = diarySessionsByMonth.sumOf { it.value.size }

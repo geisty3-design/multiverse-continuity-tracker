@@ -131,7 +131,9 @@ import com.multiverse.continuity.core.model.TimelineViewMode
 import com.multiverse.continuity.data.local.entity.CustomWatchlistEntity
 import com.multiverse.continuity.data.local.entity.MediaCatalogEntity
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
+import com.multiverse.continuity.domain.continuity.AlternateCutAndBranchEngine
 import com.multiverse.continuity.domain.continuity.EpisodeKeywordMatch
+import com.multiverse.continuity.domain.continuity.MultiverseBranchLayer
 import com.multiverse.continuity.domain.continuity.SmartQueueAndSearchEngine
 import com.multiverse.continuity.domain.continuity.SnoozedQueueRule
 import com.multiverse.continuity.domain.continuity.TimelineQuickViewPreset
@@ -198,6 +200,8 @@ fun TimelineScreen(
     ) -> Unit = { _, _, _, _, _, _, _, _ -> },
     onSearchQueryChange: (String) -> Unit,
     onToggleExpandedLegacyLayer: (Boolean) -> Unit,
+    onToggleMultiverseBranch: (MultiverseBranchLayer, Boolean) -> Unit = { _, _ -> },
+    onResetMultiverseBranches: () -> Unit = {},
     onToggleKidSafeFamilyMode: (Boolean) -> Unit = {},
     onPersistExpandedOrganizations: (Set<MarvelOrganization>) -> Unit = {},
     onBatchMarkWatched: (List<String>, String) -> Unit = { _, _ -> },
@@ -315,7 +319,8 @@ fun TimelineScreen(
         state.selectedEarth,
         state.filterMode,
         state.kidSafeFamilyMode,
-        state.includeExpandedLegacyLayer
+        state.includeExpandedLegacyLayer,
+        state.disabledMultiverseBranches
     ) {
         var count = 0
         if (state.selectedOrganization != null) count++
@@ -324,6 +329,7 @@ fun TimelineScreen(
         if (state.filterMode in SPECIAL_DRAWER_FILTERS) count++
         if (state.kidSafeFamilyMode) count++
         if (!state.includeExpandedLegacyLayer) count++
+        count += state.disabledMultiverseBranches.size
         count
     }
 
@@ -1020,10 +1026,7 @@ fun TimelineScreen(
             onClearAllSnoozeRules = onClearAllSnoozeRules,
             onToggleKidSafeFamilyMode = onToggleKidSafeFamilyMode,
             onToggleExpandedLegacyLayer = onToggleExpandedLegacyLayer,
-            onOpenCustomEntryCreator = {
-                showFiltersSheet = false
-                showCustomEntryCreator = true
-            },
+            onToggleMultiverseBranch = onToggleMultiverseBranch,
             onResetAllFilters = {
                 onSelectOrganization(null)
                 onSelectEra(null)
@@ -1032,6 +1035,11 @@ fun TimelineScreen(
                 onSelectOwnedFormatSubFilter(OwnedFormatSubFilter.ALL_OWNED)
                 if (state.kidSafeFamilyMode) onToggleKidSafeFamilyMode(false)
                 if (!state.includeExpandedLegacyLayer) onToggleExpandedLegacyLayer(true)
+                if (state.disabledMultiverseBranches.isNotEmpty()) onResetMultiverseBranches()
+            },
+            onOpenCustomEntryCreator = {
+                showFiltersSheet = false
+                showCustomEntryCreator = true
             }
         )
     }
@@ -1182,6 +1190,7 @@ private fun TimelineFiltersBottomSheet(
     onClearAllSnoozeRules: () -> Unit = {},
     onToggleKidSafeFamilyMode: (Boolean) -> Unit,
     onToggleExpandedLegacyLayer: (Boolean) -> Unit,
+    onToggleMultiverseBranch: (MultiverseBranchLayer, Boolean) -> Unit = { _, _ -> },
     onOpenCustomEntryCreator: () -> Unit,
     onResetAllFilters: () -> Unit
 ) {
@@ -1506,9 +1515,42 @@ private fun TimelineFiltersBottomSheet(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Include Expanded Legacy & SSU", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                            Text("Includes Sony SSU, Classic Animated Series, and 1990s/2000s Marvel films", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Master switch for expanded legacy, Sony SSU & animated layers", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(checked = state.includeExpandedLegacyLayer, onCheckedChange = onToggleExpandedLegacyLayer)
+                    }
+                    HorizontalDivider()
+                    Text(
+                        text = "Granular 6-Branch Multiverse Matrix",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    MultiverseBranchLayer.entries.forEach { branch ->
+                        val branchEnabled = branch !in state.disabledMultiverseBranches &&
+                            (branch == MultiverseBranchLayer.CORE_MCU || state.includeExpandedLegacyLayer)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(
+                                    text = branch.title,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = branch.description,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = branchEnabled,
+                                onCheckedChange = { next -> onToggleMultiverseBranch(branch, next) }
+                            )
+                        }
                     }
                 }
             }

@@ -117,10 +117,13 @@ import com.multiverse.continuity.data.local.entity.MediaCatalogEntity
 import com.multiverse.continuity.data.local.entity.SavedWatcherThreadEntity
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
 import com.multiverse.continuity.data.local.entity.UserWatchStateEntity
+import com.multiverse.continuity.data.preferences.AppSettingsDataStore
+import com.multiverse.continuity.data.preferences.AppSettingsSnapshot
 import com.multiverse.continuity.data.preferences.SpoilerShieldLevel
 import com.multiverse.continuity.data.repository.EpisodePacingTag
 import com.multiverse.continuity.data.repository.MultiverseRepository
 import com.multiverse.continuity.data.repository.OfflineEpisodeCatalog
+import com.multiverse.continuity.domain.continuity.AlternateCutAndBranchEngine
 import com.multiverse.continuity.domain.continuity.BingePaceCalculator
 import com.multiverse.continuity.domain.continuity.ContinuityGraphAnalyzer
 import com.multiverse.continuity.domain.continuity.FourPillarSubRating
@@ -217,6 +220,25 @@ fun WatchLogBottomSheet(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val localSettingsStore = remember(context) { AppSettingsDataStore(context.applicationContext) }
+    val liveSettings by localSettingsStore.settingsFlow.collectAsStateWithLifecycle(
+        initialValue = AppSettingsSnapshot()
+    )
+    val alternateCutCatalog = remember(entry.catalog.tmdbId) {
+        AlternateCutAndBranchEngine.alternateCutsFor(entry.catalog.tmdbId)
+    }
+    val selectedAlternateCut = remember(
+        entry.catalog.tmdbId,
+        liveSettings.selectedAlternateCutsJson,
+        activeProfileId
+    ) {
+        AlternateCutAndBranchEngine.selectedCutFor(
+            rawJson = liveSettings.selectedAlternateCutsJson,
+            profileId = activeProfileId,
+            tmdbId = entry.catalog.tmdbId
+        )
+    }
+    val effectiveRuntimeMinutes = selectedAlternateCut?.runtimeMinutes ?: entry.catalog.runtimeMinutes
     val speechNarrator = rememberWatcherSpeechNarrator()
     val maxSheetBodyHeight = (LocalConfiguration.current.screenHeightDp * 0.62f).dp
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -589,8 +611,13 @@ fun WatchLogBottomSheet(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        val runtimeSummary = if (selectedAlternateCut != null && !selectedAlternateCut.isTheatricalDefault) {
+                            "${effectiveRuntimeMinutes}m (${selectedAlternateCut.label} • ${AlternateCutAndBranchEngine.formatDeltaBadge(selectedAlternateCut.deltaMinutes)})"
+                        } else {
+                            "${effectiveRuntimeMinutes}m"
+                        }
                         Text(
-                            text = "${entry.catalog.earthId.canonicalName} • Year ${entry.catalog.inUniverseYearStart} • ${entry.catalog.runtimeMinutes}m",
+                            text = "${entry.catalog.earthId.canonicalName} • Year ${entry.catalog.inUniverseYearStart} • $runtimeSummary",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -782,6 +809,96 @@ fun WatchLogBottomSheet(
                                         }
                                     }
                                 )
+                            }
+                        }
+
+                        // Wave 16 #5: Theatrical vs. Extended / Director's Cut Selector
+                        if (alternateCutCatalog != null) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(
+                                        width = 1.dp,
+                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Theaters,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = "Edition / Director's Cut",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                        val activeCut = selectedAlternateCut ?: alternateCutCatalog.options.first()
+                                        Text(
+                                            text = "${activeCut.runtimeMinutes}m (${AlternateCutAndBranchEngine.formatDeltaBadge(activeCut.deltaMinutes)}) • ${activeCut.ratingBadge}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        alternateCutCatalog.options.forEach { cutOption ->
+                                            val isSelected = (selectedAlternateCut?.cutId ?: "theatrical") == cutOption.cutId
+                                            FilterChip(
+                                                selected = isSelected,
+                                                onClick = {
+                                                    scope.launch {
+                                                        val updatedJson = AlternateCutAndBranchEngine.encodeUpdatedSelectedCut(
+                                                            existingJson = liveSettings.selectedAlternateCutsJson,
+                                                            profileId = activeProfileId,
+                                                            tmdbId = entry.catalog.tmdbId,
+                                                            cutId = cutOption.cutId
+                                                        )
+                                                        localSettingsStore.setSelectedAlternateCutsJson(updatedJson)
+                                                    }
+                                                },
+                                                label = {
+                                                    val suffix = if (cutOption.deltaMinutes == 0) {
+                                                        "${cutOption.runtimeMinutes}m"
+                                                    } else {
+                                                        "${cutOption.runtimeMinutes}m (${AlternateCutAndBranchEngine.formatDeltaBadge(cutOption.deltaMinutes)})"
+                                                    }
+                                                    Text(
+                                                        text = "${cutOption.label} • $suffix",
+                                                        style = MaterialTheme.typography.labelSmall
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    }
+                                    selectedAlternateCut?.let { activeCut ->
+                                        Text(
+                                            text = activeCut.highlights,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -1783,6 +1900,15 @@ fun WatchLogBottomSheet(
                                 }
                             }
                         }
+
+                        // Wave 19 (v8.4.0): Audio Commentary Toggle, Scene Moment Bookmarker & Markdown Review Journal
+                        Wave19JournalMomentsCommentarySection(
+                            catalog = entry.catalog,
+                            activeProfileId = activeProfileId,
+                            currentRatingSnapshot = if (hasRating) ratingValue else null,
+                            liveSettings = liveSettings,
+                            settingsStore = localSettingsStore
+                        )
 
                         // Series II Wave 3 #4: Collectible Theatrical Ticket Stub & Venue Memory Creator
                         if (onSaveTicketStub != null) {
@@ -2815,6 +2941,15 @@ fun WatchLogBottomSheet(
                                     label = {
                                         Text("Explore Run on Marvel Comics / Unlimited", style = MaterialTheme.typography.labelSmall)
                                     }
+                                )
+                                Wave19ComicChecklistAndAdaptationSection(
+                                    catalog = entry.catalog,
+                                    isEntryWatched = isWatched,
+                                    comicPointer = comicPointer,
+                                    spoilerShieldLevel = spoilerShieldLevel,
+                                    activeProfileId = activeProfileId,
+                                    liveSettings = liveSettings,
+                                    settingsStore = localSettingsStore
                                 )
                             }
                         }
