@@ -2403,7 +2403,7 @@ class LoreAndPosterTest {
         // 6. Top Individual TV Episodes Hall of Fame
         val epHall = critic.buildTopEpisodesHallOfFame(entries)
         assertEquals(1, epHall.size)
-        assertEquals("Turn, Turn, Turn", epHall.first().episodeTitle)
+        assertEquals("Turn, Turn, Turn (HYDRA Uprising)", epHall.first().episodeTitle)
         assertTrue(epHall.first().isStarred)
         assertEquals("Ward twist changed everything!", epHall.first().personalNote)
 
