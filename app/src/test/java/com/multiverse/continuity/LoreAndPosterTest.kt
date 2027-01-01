@@ -110,7 +110,7 @@ class LoreAndPosterTest {
             File("app/src/main/assets/multiverse_seed.json")
         ).first { it.exists() }
         val root = Json.parseToJsonElement(seedFile.readText()).jsonObject
-        assertEquals(4, root.getValue("schemaVersion").jsonPrimitive.content.toInt())
+        assertEquals(5, root.getValue("schemaVersion").jsonPrimitive.content.toInt())
 
         val items = root.getValue("items").jsonArray.map { it.jsonObject }
         val byId = items.associateBy { it.getValue("tmdbId").jsonPrimitive.content }
