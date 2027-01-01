@@ -459,14 +459,12 @@ private fun EventPrepChecklistSubScreen(
                 targetReleaseDateIso = plan.targetEntry.catalog.releaseDate,
                 fallbackHorizonDays = fallbackHorizonDays
             )
-            val plannedSessions = remember(unwatchedItems, selectedDaysSet, selectedSessionCapMins) {
-                BingePaceCalculator.planMultiDayMarathonSchedule(
-                    unwatchedChecklist = unwatchedItems,
-                    preferredDaysOfWeek = selectedDaysSet,
-                    sessionMinutes = selectedSessionCapMins,
-                    maxSessions = 40
-                )
-            }
+            val plannedSessions = BingePaceCalculator.planMultiDayMarathonSchedule(
+                unwatchedChecklist = unwatchedItems,
+                preferredDaysOfWeek = selectedDaysSet,
+                sessionMinutes = selectedSessionCapMins,
+                maxSessions = 40
+            )
 
             item {
                 Card(
