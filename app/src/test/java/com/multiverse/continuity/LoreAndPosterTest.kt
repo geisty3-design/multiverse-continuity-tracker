@@ -2093,7 +2093,7 @@ class LoreAndPosterTest {
                 placementSource = PlacementSource.CURATED,
                 placementReasoning = "NYC crossover",
                 runtimeMinutes = 135,
-                prerequisiteTmdbIdsJson = "[\"tv:202555:s1\"]"
+                prerequisiteTmdbIds = listOf("tv:202555:s1")
             ),
             watchState = null
         )
@@ -2113,7 +2113,7 @@ class LoreAndPosterTest {
                 placementSource = PlacementSource.CURATED,
                 placementReasoning = "Multiverse incursion",
                 runtimeMinutes = 165,
-                prerequisiteTmdbIdsJson = "[\"movie:969681\"]"
+                prerequisiteTmdbIds = listOf("movie:969681")
             ),
             watchState = null
         )
