@@ -123,6 +123,7 @@ import com.multiverse.continuity.data.repository.MultiverseRepository
 import com.multiverse.continuity.data.repository.OfflineEpisodeCatalog
 import com.multiverse.continuity.domain.continuity.BingePaceCalculator
 import com.multiverse.continuity.domain.continuity.ContinuityGraphAnalyzer
+import com.multiverse.continuity.domain.continuity.FourPillarSubRating
 import com.multiverse.continuity.domain.continuity.ReleaseRadarAndStubEngine
 import com.multiverse.continuity.domain.continuity.SmartQueueAndSearchEngine
 import com.multiverse.continuity.domain.continuity.SnoozedQueueRule
@@ -196,6 +197,9 @@ fun WatchLogBottomSheet(
     existingTicketStub: TicketStubMemory? = null,
     onSaveTicketStub: ((TicketStubMemory) -> Unit)? = null,
     onDeleteTicketStub: ((String) -> Unit)? = null,
+    existingFourPillarRating: FourPillarSubRating? = null,
+    onSaveFourPillarRating: ((FourPillarSubRating) -> Unit)? = null,
+    onClearFourPillarRating: ((String) -> Unit)? = null,
     onDismiss: () -> Unit,
     onSave: (UserWatchStateEntity) -> Unit,
     onResetPin: (String) -> Unit,
@@ -460,6 +464,36 @@ fun WatchLogBottomSheet(
         companionsLabel = stubCompanions.trim(),
         memoryQuoteOrNote = stubMemoryNote.trim(),
         starRatingSnapshot = if (hasRating) ratingValue else null,
+        updatedAtEpochMs = System.currentTimeMillis()
+    )
+
+    val seedPillarScore = existing?.personalRating ?: 4.0f
+    var expandFourPillarSliders by remember(entry.catalog.tmdbId, existingFourPillarRating != null) {
+        mutableStateOf(existingFourPillarRating != null)
+    }
+    var fourPillarsEditedOrEnabled by remember(entry.catalog.tmdbId, existingFourPillarRating != null) {
+        mutableStateOf(existingFourPillarRating != null)
+    }
+    var pillarStory by remember(entry.catalog.tmdbId, existingFourPillarRating) {
+        mutableFloatStateOf(existingFourPillarRating?.storyScore ?: seedPillarScore)
+    }
+    var pillarActionCraft by remember(entry.catalog.tmdbId, existingFourPillarRating) {
+        mutableFloatStateOf(existingFourPillarRating?.actionCraftScore ?: seedPillarScore)
+    }
+    var pillarCastVillain by remember(entry.catalog.tmdbId, existingFourPillarRating) {
+        mutableFloatStateOf(existingFourPillarRating?.castVillainScore ?: seedPillarScore)
+    }
+    var pillarMultiverseImpact by remember(entry.catalog.tmdbId, existingFourPillarRating) {
+        mutableFloatStateOf(existingFourPillarRating?.multiverseImpactScore ?: seedPillarScore)
+    }
+
+    fun buildCurrentFourPillarDraft(): FourPillarSubRating = FourPillarSubRating(
+        profileId = activeProfileId,
+        tmdbId = entry.catalog.tmdbId,
+        storyScore = pillarStory,
+        actionCraftScore = pillarActionCraft,
+        castVillainScore = pillarCastVillain,
+        multiverseImpactScore = pillarMultiverseImpact,
         updatedAtEpochMs = System.currentTimeMillis()
     )
 
@@ -1473,8 +1507,22 @@ fun WatchLogBottomSheet(
                                             fontWeight = FontWeight.SemiBold
                                         )
                                     }
-                                    TextButton(onClick = { hasRating = !hasRating }) {
-                                        Text(if (hasRating) "Clear" else "Rate")
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (onSaveFourPillarRating != null) {
+                                            TextButton(
+                                                onClick = {
+                                                    expandFourPillarSliders = !expandFourPillarSliders
+                                                    if (expandFourPillarSliders && !hasRating) {
+                                                        hasRating = true
+                                                    }
+                                                }
+                                            ) {
+                                                Text(if (expandFourPillarSliders) "Hide 4 Pillars" else "4 Pillars")
+                                            }
+                                        }
+                                        TextButton(onClick = { hasRating = !hasRating }) {
+                                            Text(if (hasRating) "Clear" else "Rate")
+                                        }
                                     }
                                 }
                                 if (hasRating) {
@@ -1484,6 +1532,83 @@ fun WatchLogBottomSheet(
                                         valueRange = 0.5f..5.0f,
                                         steps = 8
                                     )
+                                }
+
+                                // Series II Wave 4 #5: Optional 4-Pillar Sub-Ratings averaging into headline ★ score
+                                if (expandFourPillarSliders && onSaveFourPillarRating != null) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            fun syncHeadlineFromPillars(
+                                                s: Float = pillarStory,
+                                                a: Float = pillarActionCraft,
+                                                c: Float = pillarCastVillain,
+                                                m: Float = pillarMultiverseImpact
+                                            ) {
+                                                fourPillarsEditedOrEnabled = true
+                                                hasRating = true
+                                                val avg = (s + a + c + m) / 4.0f
+                                                ratingValue = ((avg * 2.0f).roundToInt().toFloat() / 2.0f).coerceIn(0.5f, 5.0f)
+                                            }
+
+                                            Text(
+                                                text = "4-Pillar Critic Breakdown → ${"%.2f".format((pillarStory + pillarActionCraft + pillarCastVillain + pillarMultiverseImpact) / 4f)} avg (${"%.1f".format(ratingValue)}★)",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+
+                                            Text("Story & Writing: ${"%.1f".format(pillarStory)}★", style = MaterialTheme.typography.labelSmall)
+                                            Slider(
+                                                value = pillarStory,
+                                                onValueChange = { raw ->
+                                                    pillarStory = (raw * 2f).roundToInt() / 2f
+                                                    syncHeadlineFromPillars(s = pillarStory)
+                                                },
+                                                valueRange = 0.5f..5.0f,
+                                                steps = 8
+                                            )
+
+                                            Text("Action & Craft: ${"%.1f".format(pillarActionCraft)}★", style = MaterialTheme.typography.labelSmall)
+                                            Slider(
+                                                value = pillarActionCraft,
+                                                onValueChange = { raw ->
+                                                    pillarActionCraft = (raw * 2f).roundToInt() / 2f
+                                                    syncHeadlineFromPillars(a = pillarActionCraft)
+                                                },
+                                                valueRange = 0.5f..5.0f,
+                                                steps = 8
+                                            )
+
+                                            Text("Cast & Villain: ${"%.1f".format(pillarCastVillain)}★", style = MaterialTheme.typography.labelSmall)
+                                            Slider(
+                                                value = pillarCastVillain,
+                                                onValueChange = { raw ->
+                                                    pillarCastVillain = (raw * 2f).roundToInt() / 2f
+                                                    syncHeadlineFromPillars(c = pillarCastVillain)
+                                                },
+                                                valueRange = 0.5f..5.0f,
+                                                steps = 8
+                                            )
+
+                                            Text("Multiverse Impact: ${"%.1f".format(pillarMultiverseImpact)}★", style = MaterialTheme.typography.labelSmall)
+                                            Slider(
+                                                value = pillarMultiverseImpact,
+                                                onValueChange = { raw ->
+                                                    pillarMultiverseImpact = (raw * 2f).roundToInt() / 2f
+                                                    syncHeadlineFromPillars(m = pillarMultiverseImpact)
+                                                },
+                                                valueRange = 0.5f..5.0f,
+                                                steps = 8
+                                            )
+                                        }
+                                    }
                                 }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -2875,6 +3000,11 @@ fun WatchLogBottomSheet(
                 }
                 Button(
                     onClick = {
+                        if (hasRating && fourPillarsEditedOrEnabled && onSaveFourPillarRating != null) {
+                            onSaveFourPillarRating(buildCurrentFourPillarDraft())
+                        } else if (!hasRating && existingFourPillarRating != null && onClearFourPillarRating != null) {
+                            onClearFourPillarRating(entry.catalog.tmdbId)
+                        }
                         onSave(buildCurrentWatchStateEntity())
                         onDismiss()
                     },

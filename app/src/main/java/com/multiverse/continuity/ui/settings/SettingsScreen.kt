@@ -1068,7 +1068,7 @@ fun SettingsScreen(
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Text(
-                                    text = "External CSV Import & Spreadsheet Reports",
+                                    text = "Letterboxd Bridge, CSV Import & Spreadsheet Reports",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -1086,6 +1086,15 @@ fun SettingsScreen(
                                     Text("Import Letterboxd / Trakt / IMDb CSV")
                                 }
 
+                                OutlinedButton(
+                                    onClick = { viewModel.shareLetterboxdExportCsv() },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Default.FileUpload, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Export Letterboxd-Ready Diary (.csv)")
+                                }
+
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -1096,7 +1105,7 @@ fun SettingsScreen(
                                     ) {
                                         Icon(Icons.Default.FileUpload, contentDescription = null)
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Export CSV")
+                                        Text("Full CSV")
                                     }
                                     OutlinedButton(
                                         onClick = { viewModel.shareMarkdownWatchReport() },

@@ -938,13 +938,19 @@ private fun MultiverseAppShell(
                                         activeEntries = state.activeEntries,
                                         includeExpandedLegacyLayer = state.includeExpandedLegacyLayer,
                                         syncChangelogs = syncChangelogs,
+                                        activeProfileId = state.activeProfileId,
                                         activeProfileName = state.activeProfileName,
                                         activeProfileBadge = settingsState.savedSettings.activeViewerProfileBadge,
+                                        eloRankingsJson = state.eloRankingsJson,
+                                        tierOverridesJson = state.tierOverridesJson,
+                                        fourPillarRatingsJson = state.fourPillarRatingsJson,
+                                        watchAnniversaries = state.watchAnniversaries,
                                         onToggleExpandedLegacyLayer = { enabled ->
                                             timelineViewModel.setIncludeExpandedLegacyLayer(enabled)
                                             MultiverseUpNextWidgetProvider.refreshAllWidgets(appContext)
                                         },
                                         onOpenWatchLog = handleEntryTap,
+                                        onOpenWatchLogWithEpisode = handleEntryTapWithEpisode,
                                         onVerifyStinger = timelineViewModel::verifyPostCreditsStinger,
                                         onQuickRateEntry = { entry, newRating ->
                                             val base = entry.watchState ?: UserWatchStateEntity(
@@ -959,7 +965,12 @@ private fun MultiverseAppShell(
                                                     personalRating = newRating
                                                 )
                                             )
-                                        }
+                                        },
+                                        onRecordEloMatch = timelineViewModel::recordEloFaceOffMatch,
+                                        onResetEloRankings = timelineViewModel::resetProfileEloRankings,
+                                        onSetStudioTierOverride = timelineViewModel::setStudioTierOverride,
+                                        onClearStudioTierOverrides = timelineViewModel::clearStudioTierOverrides,
+                                        onExportLetterboxdCsv = settingsViewModel::shareLetterboxdExportCsv
                                     )
                                 }
                             }
@@ -1265,6 +1276,12 @@ private fun MultiverseAppShell(
         val existingStubForEntry = state.ticketStubs.firstOrNull {
             it.tmdbId == liveEntry.catalog.tmdbId
         }
+        val existingFourPillarForEntry = com.multiverse.continuity.domain.continuity.CriticAndRankingEngine
+            .findFourPillarSubRating(
+                rawJson = state.fourPillarRatingsJson,
+                profileId = state.activeProfileId,
+                tmdbId = liveEntry.catalog.tmdbId
+            )
 
         WatchLogBottomSheet(
             entry = liveEntry,
@@ -1280,6 +1297,9 @@ private fun MultiverseAppShell(
             existingTicketStub = existingStubForEntry,
             onSaveTicketStub = timelineViewModel::saveTicketStubMemory,
             onDeleteTicketStub = timelineViewModel::deleteTicketStubMemory,
+            existingFourPillarRating = existingFourPillarForEntry,
+            onSaveFourPillarRating = timelineViewModel::saveFourPillarSubRating,
+            onClearFourPillarRating = timelineViewModel::clearFourPillarSubRating,
             onDismiss = {
                 activeWatchLogFocusEpisode = null
                 activeWatchLogEntry = null

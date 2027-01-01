@@ -1295,7 +1295,8 @@ class WatchStateBackupManager(
 
             val headers = splitCsvRow(lines.first()).map { it.trim().lowercase() }
             val isLetterboxd = headers.any { it.contains("letterboxd") } ||
-                (headers.contains("name") && headers.contains("year") && headers.contains("date"))
+                (headers.contains("name") && headers.contains("year") && headers.contains("date")) ||
+                (headers.contains("tmdbid") && headers.contains("watcheddate"))
             val isImdb = headers.any { it.contains("const") || it.contains("your rating") }
             val formatLabel = when {
                 isLetterboxd -> "Letterboxd CSV"
@@ -1312,7 +1313,7 @@ class WatchStateBackupManager(
             }
 
             val watchedDateIdx = headers.indexOfFirst {
-                it in setOf("watched date", "watched_at", "watchedat", "last_watched_at", "date rated")
+                it in setOf("watched date", "watcheddate", "watched_at", "watchedat", "last_watched_at", "date rated")
             }.takeIf { it >= 0 } ?: headers.indexOfFirst { it == "date" }
 
             val ratingIdx = headers.indexOfFirst {
@@ -1321,6 +1322,18 @@ class WatchStateBackupManager(
 
             val tmdbIdx = headers.indexOfFirst {
                 it in setOf("tmdb", "tmdb_id", "tmdbid")
+            }
+
+            val tagsIdx = headers.indexOfFirst {
+                it in setOf("tags", "watchedwithtags")
+            }
+
+            val reviewIdx = headers.indexOfFirst {
+                it in setOf("review", "reviews", "comments", "notes")
+            }
+
+            val rewatchIdx = headers.indexOfFirst {
+                it == "rewatch"
             }
 
             val catalogById = allCatalog.associateBy { it.tmdbId }
@@ -1399,10 +1412,35 @@ class WatchStateBackupManager(
                     scaled.coerceIn(0.5f, 5.0f)
                 }
 
+                val csvTags = if (tagsIdx >= 0) {
+                    cols.getOrNull(tagsIdx)
+                        ?.split(",", ";")
+                        ?.map { it.trim() }
+                        ?.filter { it.isNotEmpty() }
+                        .orEmpty()
+                } else {
+                    emptyList()
+                }
+
+                val csvReview = if (reviewIdx >= 0) {
+                    cols.getOrNull(reviewIdx)?.trim().orEmpty()
+                } else {
+                    ""
+                }
+
+                val explicitRewatchFlag = if (rewatchIdx >= 0) {
+                    cols.getOrNull(rewatchIdx)?.trim()?.lowercase() in setOf("yes", "true", "1")
+                } else {
+                    false
+                }
+
                 val prior = updatesByTmdbId[target.tmdbId] ?: existingWatchStates[target.tmdbId]
                 val totalEps = target.totalEpisodes.coerceAtLeast(1)
                 val mergedTags = buildList {
                     prior?.watchedWithTags?.let { addAll(it) }
+                    csvTags.forEach { t ->
+                        if (none { it.equals(t, ignoreCase = true) }) add(t)
+                    }
                     val tag = if (isLetterboxd) "Letterboxd" else "CSV Import"
                     if (none { it.equals(tag, ignoreCase = true) }) add(tag)
                 }
@@ -1412,7 +1450,13 @@ class WatchStateBackupManager(
                     ratingsApplied++
                 }
 
-                val isRepeatDiaryRow = updatesByTmdbId.containsKey(target.tmdbId) &&
+                val finalNotes = when {
+                    !prior?.continuityNotes.isNullOrBlank() -> prior!!.continuityNotes
+                    csvReview.isNotBlank() -> csvReview
+                    else -> ""
+                }
+
+                val isRepeatDiaryRow = (updatesByTmdbId.containsKey(target.tmdbId) || explicitRewatchFlag) &&
                     rawDate != null &&
                     rawDate != prior?.watchedDate &&
                     rawDate !in (prior?.rewatchHistoryDates ?: emptyList())
@@ -1433,6 +1477,7 @@ class WatchStateBackupManager(
                     watchedDate = prior?.watchedDate ?: rawDate,
                     watchedWithTags = mergedTags,
                     personalRating = finalRating,
+                    continuityNotes = finalNotes,
                     watchedEpisodesCount = maxOf(prior?.watchedEpisodesCount ?: 0, totalEps),
                     rewatchCount = updatedRewatchCount,
                     rewatchHistoryDates = updatedRewatchDates
@@ -1446,6 +1491,81 @@ class WatchStateBackupManager(
                 ratingsAppliedCount = ratingsApplied,
                 sourceFormatDetected = formatLabel
             )
+        }
+
+        /**
+         * Series II Wave 4 #3: Official Letterboxd Import Format (`Title,Year,tmdbID,WatchedDate,Rating,Rewatch,Tags,Review`).
+         * Exports all watched Marvel films, specials, and shorts (plus dated rewatch rows) ready for
+         * 1-click upload at https://letterboxd.com/import/.
+         */
+        fun formatLetterboxdExportCsv(entries: List<TimelineEntryRelation>): Pair<String, Int> {
+            val watchedFilms = entries
+                .filter { it.isWatched && it.catalog.mediaType != MediaType.TV }
+                .sortedWith(
+                    compareBy<TimelineEntryRelation> { it.watchState?.watchedDate ?: "9999-12-31" }
+                        .thenBy { it.effectiveNarrativeSortKey }
+                )
+
+            fun esc(s: String): String =
+                if (s.contains(',') || s.contains('"') || s.contains('\n') || s.contains('\r')) {
+                    "\"" + s.replace("\"", "\"\"") + "\""
+                } else {
+                    s
+                }
+
+            var exportedRows = 0
+            val csv = buildString {
+                appendLine("Title,Year,tmdbID,WatchedDate,Rating,Rewatch,Tags,Review")
+                for (entry in watchedFilms) {
+                    val ws = entry.watchState
+                    val year = entry.catalog.releaseDate?.take(4).orEmpty()
+                    val numericTmdb = entry.catalog.rawTmdbNumericId?.toString()
+                        ?: entry.catalog.tmdbId.substringAfter(":").takeWhile { it.isDigit() }
+                    val primaryDate = ws?.watchedDate?.take(10).orEmpty()
+                    val ratingStr = ws?.personalRating?.let { "%.1f".format(it) }.orEmpty()
+                    val cleanTags = ws?.watchedWithTags
+                        ?.filterNot { it.equals("Letterboxd", ignoreCase = true) || it.equals("CSV Import", ignoreCase = true) }
+                        ?.joinToString(", ")
+                        .orEmpty()
+                    val review = ws?.continuityNotes?.trim().orEmpty()
+
+                    appendLine(
+                        listOf(
+                            esc(entry.catalog.title),
+                            esc(year),
+                            esc(numericTmdb),
+                            esc(primaryDate),
+                            ratingStr,
+                            "false",
+                            esc(cleanTags),
+                            esc(review)
+                        ).joinToString(",")
+                    )
+                    exportedRows++
+
+                    ws?.rewatchHistoryDates
+                        ?.map { it.take(10) }
+                        ?.filter { it.length == 10 && it != primaryDate }
+                        ?.distinct()
+                        ?.sorted()
+                        ?.forEach { rwDate ->
+                            appendLine(
+                                listOf(
+                                    esc(entry.catalog.title),
+                                    esc(year),
+                                    esc(numericTmdb),
+                                    esc(rwDate),
+                                    ratingStr,
+                                    "true",
+                                    esc(cleanTags),
+                                    ""
+                                ).joinToString(",")
+                            )
+                            exportedRows++
+                        }
+                }
+            }
+            return csv to exportedRows
         }
 
         fun formatContinuityReport(
@@ -1549,6 +1669,41 @@ class WatchStateBackupManager(
                     WearSyncBridge.pushSnapshotToWatch(context)
                 }
                 report
+            }
+        }
+
+    suspend fun shareLetterboxdExportCsv(): Result<Int> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val entries = mediaCatalogDao.getAllTimelineEntriesSnapshot()
+                val (csvBody, exportedRows) = formatLetterboxdExportCsv(entries)
+                val vaultDir = File(context.cacheDir, "cloud_vault").apply { mkdirs() }
+                val outFile = File(vaultDir, "letterboxd_marvel_diary_${LocalDate.now()}.csv")
+                outFile.writeText(csvBody, Charsets.UTF_8)
+
+                val uri = FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    outFile
+                )
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/csv"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(
+                        Intent.EXTRA_SUBJECT,
+                        "Letterboxd Marvel Multiverse Diary Export (${LocalDate.now()})"
+                    )
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                val chooser = Intent.createChooser(
+                    shareIntent,
+                    "Export Letterboxd-Ready Marvel Diary (.csv)"
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+                withContext(Dispatchers.Main) {
+                    context.startActivity(chooser)
+                }
+                exportedRows
             }
         }
 

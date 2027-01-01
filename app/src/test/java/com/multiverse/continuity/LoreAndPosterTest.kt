@@ -2225,6 +2225,201 @@ class LoreAndPosterTest {
         assertFalse(overnightSettings.isWithinQuietHours(19))
         assertFalse(overnightSettings.copy(quietHoursEnabled = false).isWithinQuietHours(2))
     }
+
+    @Test
+    fun `Wave 14 Elo Ranker, Visual Tier Studio, Letterboxd Export Round-Trip, Hot Takes, 4-Pillars, Episode Hall, and Anniversaries work accurately`() {
+        val critic = com.multiverse.continuity.domain.continuity.CriticAndRankingEngine
+
+        val winterSoldier = TimelineEntryRelation(
+            catalog = MediaCatalogEntity(
+                tmdbId = "movie:100402",
+                mediaType = MediaType.MOVIE,
+                title = "Captain America: The Winter Soldier",
+                posterUrl = null,
+                releaseDate = "2014-04-04",
+                productionStudio = "Marvel Studios",
+                earthId = EarthId.EARTH_616,
+                inUniverseYearStart = 2014,
+                chronologicalSortKey = 20.0,
+                narrativeMultiverseSortKey = 20.0,
+                placementSource = PlacementSource.CURATED,
+                placementReasoning = "HYDRA uprising",
+                rawTmdbNumericId = 100402,
+                sagaName = "Infinity Saga",
+                runtimeMinutes = 136
+            ),
+            watchState = UserWatchStateEntity(
+                tmdbId = "movie:100402",
+                isWatched = true,
+                watchedDate = "2024-06-15",
+                watchedWithTags = listOf("IMAX", "With Friends"),
+                personalRating = 3.0f, // Tough critic vs 4.3 global consensus (-1.3)
+                continuityNotes = "Espionage thriller peak.",
+                rewatchCount = 1,
+                rewatchHistoryDates = listOf("2025-06-15")
+            )
+        )
+
+        val darkWorld = TimelineEntryRelation(
+            catalog = MediaCatalogEntity(
+                tmdbId = "movie:76338",
+                mediaType = MediaType.MOVIE,
+                title = "Thor: The Dark World",
+                posterUrl = null,
+                releaseDate = "2013-11-08",
+                productionStudio = "Marvel Studios",
+                earthId = EarthId.EARTH_616,
+                inUniverseYearStart = 2013,
+                chronologicalSortKey = 18.0,
+                narrativeMultiverseSortKey = 18.0,
+                placementSource = PlacementSource.CURATED,
+                placementReasoning = "Reality Stone",
+                rawTmdbNumericId = 76338,
+                sagaName = "Infinity Saga",
+                runtimeMinutes = 112
+            ),
+            watchState = UserWatchStateEntity(
+                tmdbId = "movie:76338",
+                isWatched = true,
+                watchedDate = "2026-03-07",
+                personalRating = 4.5f // Underrated gem vs 3.1 global consensus (+1.4)
+            )
+        )
+
+        val shieldS1 = TimelineEntryRelation(
+            catalog = MediaCatalogEntity(
+                tmdbId = "tv:1403:s1",
+                mediaType = MediaType.TV,
+                title = "Agents of S.H.I.E.L.D. (Season 1)",
+                posterUrl = null,
+                releaseDate = "2013-09-24",
+                productionStudio = "Marvel Television / ABC",
+                earthId = EarthId.EARTH_616,
+                inUniverseYearStart = 2013,
+                chronologicalSortKey = 19.0,
+                narrativeMultiverseSortKey = 19.0,
+                placementSource = PlacementSource.CURATED,
+                placementReasoning = "ABC tie-in",
+                rawTmdbNumericId = 1403,
+                parentSeriesTmdbId = 1403,
+                seasonNumber = 1,
+                sagaName = "Marvel Television (ABC/Hulu)",
+                runtimeMinutes = 946,
+                totalEpisodes = 22
+            ),
+            watchState = UserWatchStateEntity(
+                tmdbId = "tv:1403:s1",
+                isWatched = true,
+                watchedDate = "2025-08-01",
+                personalRating = 4.5f,
+                watchedEpisodesCount = 22,
+                starredEpisodeNumbers = listOf(17),
+                episodeNotesJson = "{\"17\":\"Ward twist changed everything!\"}"
+            )
+        )
+
+        val entries = listOf(winterSoldier, darkWorld, shieldS1)
+
+        // 1. Pairwise Elo Face-Off math & profile isolation
+        var rawElo = critic.recordEloMatchResult(
+            rawJson = "",
+            profileId = "default",
+            leftEntry = winterSoldier,
+            rightEntry = darkWorld,
+            outcome = com.multiverse.continuity.domain.continuity.EloMatchOutcome.LEFT_WINS
+        )
+        rawElo = critic.recordEloMatchResult(
+            rawJson = rawElo,
+            profileId = "default",
+            leftEntry = winterSoldier,
+            rightEntry = darkWorld,
+            outcome = com.multiverse.continuity.domain.continuity.EloMatchOutcome.LEFT_WINS
+        )
+        val eloMap = critic.eloRecordsForProfile(rawElo, "default")
+        assertEquals(2, eloMap["movie:100402"]?.wins)
+        assertEquals(2, eloMap["movie:76338"]?.losses)
+        assertTrue(critic.eloRecordsForProfile(rawElo, "other_profile").isEmpty())
+
+        val pair = critic.pickNextFaceOffPair(entries, eloMap, randomSeed = 42L)
+        assertNotNull(pair)
+        assertTrue(pair!!.first.catalog.tmdbId != pair.second.catalog.tmdbId)
+
+        // 2. Visual Tier Studio custom override + Movies-Only scope
+        val rawOverrides = critic.upsertTierOverride("", "default", "movie:100402", "S")
+        val movieBuckets = critic.buildStudioTierBuckets(
+            activeEntries = entries,
+            rawTierOverridesJson = rawOverrides,
+            rawEloJson = rawElo,
+            profileId = "default",
+            scope = com.multiverse.continuity.domain.continuity.TierStudioScope.MOVIES_ONLY,
+            seedFromElo = false
+        )
+        assertTrue(movieBuckets[com.multiverse.continuity.ui.stats.MultiverseTier.S].orEmpty().any { it.catalog.tmdbId == "movie:100402" })
+        assertTrue(movieBuckets.values.flatten().none { it.catalog.mediaType == MediaType.TV })
+
+        // 3. Letterboxd CSV export + bidirectional round-trip import
+        val (letterboxdCsv, rowCount) = com.multiverse.continuity.data.repository.WatchStateBackupManager
+            .formatLetterboxdExportCsv(entries)
+        assertEquals(3, rowCount) // Winter Soldier (primary + 1 rewatch row) + Dark World (primary)
+        assertTrue(letterboxdCsv.startsWith("Title,Year,tmdbID,WatchedDate,Rating,Rewatch,Tags,Review"))
+        assertTrue(letterboxdCsv.contains("100402"))
+        assertTrue(letterboxdCsv.contains("Espionage thriller peak."))
+
+        val (reimported, lbReport) = com.multiverse.continuity.data.repository.WatchStateBackupManager
+            .parseExternalWatchHistoryCsv(
+                rawCsv = letterboxdCsv,
+                allCatalog = entries.map { it.catalog },
+                existingWatchStates = emptyMap()
+            )
+        assertEquals("Letterboxd CSV", lbReport.sourceFormatDetected)
+        assertEquals(2, lbReport.matchedMarvelCount)
+        val reimportedWs = reimported.first { it.tmdbId == "movie:100402" }
+        assertEquals("Espionage thriller peak.", reimportedWs.continuityNotes)
+        assertEquals(1, reimportedWs.rewatchCount)
+        assertTrue(reimportedWs.watchedWithTags.any { it == "IMAX" })
+
+        // 4. Hot Takes Personal vs. Global Consensus outliers
+        val hotTakes = critic.computeHotTakes(entries)
+        assertEquals(3, hotTakes.totalCompared)
+        assertTrue(hotTakes.underratedGems.any { it.entry.catalog.tmdbId == "movie:76338" && it.delta > 1.0f })
+        assertTrue(hotTakes.toughCriticPicks.any { it.entry.catalog.tmdbId == "movie:100402" && it.delta < -1.0f })
+
+        // 5. 4-Pillar Sub-Ratings rounded 0.5★ average & profile averages
+        val fourPillar = com.multiverse.continuity.domain.continuity.FourPillarSubRating(
+            profileId = "default",
+            tmdbId = "movie:100402",
+            storyScore = 5.0f,
+            actionCraftScore = 5.0f,
+            castVillainScore = 4.5f,
+            multiverseImpactScore = 4.0f
+        )
+        assertEquals(4.5f, fourPillar.computedHeadlineStarRating, 0.01f)
+        val rawPillars = critic.upsertFourPillarSubRating("", fourPillar)
+        val pillarAvg = critic.computeFourPillarProfileAverages(rawPillars, "default")!!
+        assertEquals(1, pillarAvg.ratedProjectsCount)
+        assertEquals(5.0f, pillarAvg.avgStory, 0.01f)
+
+        // 6. Top Individual TV Episodes Hall of Fame
+        val epHall = critic.buildTopEpisodesHallOfFame(entries)
+        assertEquals(1, epHall.size)
+        assertEquals("Turn, Turn, Turn", epHall.first().episodeTitle)
+        assertTrue(epHall.first().isStarred)
+        assertEquals("Ward twist changed everything!", epHall.first().personalNote)
+
+        // 7. "On This Day in Your Multiverse" Watch Anniversary (annual + 100-day milestone)
+        val annivAnnual = critic.findWatchAnniversaries(
+            activeEntries = entries,
+            today = java.time.LocalDate.of(2026, 6, 15)
+        )
+        assertTrue(annivAnnual.any { it.entry.catalog.tmdbId == "movie:100402" && it.yearsAgo == 2 })
+        assertTrue(annivAnnual.any { it.entry.catalog.tmdbId == "movie:100402" && it.isRewatch && it.yearsAgo == 1 })
+
+        val anniv100Days = critic.findWatchAnniversaries(
+            activeEntries = entries,
+            today = java.time.LocalDate.of(2026, 6, 15) // 100 days after 2026-03-07!
+        )
+        assertTrue(anniv100Days.any { it.entry.catalog.tmdbId == "movie:76338" && it.daysAgo == 100L })
+    }
 }
 
 

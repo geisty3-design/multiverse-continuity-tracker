@@ -18,7 +18,11 @@ import com.multiverse.continuity.data.local.entity.UserWatchStateEntity
 import com.multiverse.continuity.data.preferences.AppSettingsDataStore
 import com.multiverse.continuity.data.preferences.SpoilerShieldLevel
 import com.multiverse.continuity.data.repository.MultiverseRepository
+import com.multiverse.continuity.domain.continuity.CriticAndRankingEngine
+import com.multiverse.continuity.domain.continuity.EloMatchOutcome
 import com.multiverse.continuity.domain.continuity.EpisodeKeywordMatch
+import com.multiverse.continuity.domain.continuity.FourPillarSubRating
+import com.multiverse.continuity.domain.continuity.MultiverseAnniversaryItem
 import com.multiverse.continuity.domain.continuity.ReleaseRadarAndStubEngine
 import com.multiverse.continuity.domain.continuity.SmartQueueAndSearchEngine
 import com.multiverse.continuity.domain.continuity.SnoozedQueueRule
@@ -82,6 +86,10 @@ data class TimelineUiState(
     val spoilerShieldLevel: SpoilerShieldLevel = SpoilerShieldLevel.STRICT_FIRST_WATCH,
     val spottedCreatorCameoIds: Set<String> = emptySet(),
     val ticketStubs: List<TicketStubMemory> = emptyList(),
+    val eloRankingsJson: String = "",
+    val tierOverridesJson: String = "",
+    val fourPillarRatingsJson: String = "",
+    val watchAnniversaries: List<MultiverseAnniversaryItem> = emptyList(),
     val hiddenMatureCount: Int = 0,
     val swipeActionsEnabled: Boolean = true,
     val activeProfileId: String = "default",
@@ -317,6 +325,15 @@ class TimelineViewModel(
             emptyMap()
         }
 
+        val profileStubs = ReleaseRadarAndStubEngine.ticketStubsForProfile(
+            rawJson = settings.ticketStubMemoriesJson,
+            profileId = settings.activeViewerProfileId
+        )
+        val todayAnniversaries = CriticAndRankingEngine.findWatchAnniversaries(
+            activeEntries = layerFiltered,
+            ticketStubs = profileStubs
+        )
+
         TimelineUiState(
             viewMode = mode,
             filterMode = ctrl.filter,
@@ -330,10 +347,11 @@ class TimelineViewModel(
             kidSafeFamilyMode = settings.kidSafeFamilyMode,
             spoilerShieldLevel = settings.spoilerShieldLevel,
             spottedCreatorCameoIds = settings.spottedCreatorCameoIds,
-            ticketStubs = ReleaseRadarAndStubEngine.ticketStubsForProfile(
-                rawJson = settings.ticketStubMemoriesJson,
-                profileId = settings.activeViewerProfileId
-            ),
+            ticketStubs = profileStubs,
+            eloRankingsJson = settings.eloRankingsJson,
+            tierOverridesJson = settings.tierOverridesJson,
+            fourPillarRatingsJson = settings.fourPillarRatingsJson,
+            watchAnniversaries = todayAnniversaries,
             hiddenMatureCount = matureHidden,
             swipeActionsEnabled = settings.swipeActionsEnabled,
             activeProfileId = settings.activeViewerProfileId,
@@ -367,6 +385,85 @@ class TimelineViewModel(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = TimelineUiState()
     )
+
+    fun recordEloFaceOffMatch(
+        leftEntry: TimelineEntryRelation,
+        rightEntry: TimelineEntryRelation,
+        outcome: EloMatchOutcome
+    ) {
+        viewModelScope.launch {
+            val snap = settingsDataStore.getSnapshot()
+            val updated = CriticAndRankingEngine.recordEloMatchResult(
+                rawJson = snap.eloRankingsJson,
+                profileId = snap.activeViewerProfileId,
+                leftEntry = leftEntry,
+                rightEntry = rightEntry,
+                outcome = outcome
+            )
+            settingsDataStore.setEloRankingsJson(updated)
+        }
+    }
+
+    fun resetProfileEloRankings() {
+        viewModelScope.launch {
+            val snap = settingsDataStore.getSnapshot()
+            val cleared = CriticAndRankingEngine.resetProfileEloRecords(
+                rawJson = snap.eloRankingsJson,
+                profileId = snap.activeViewerProfileId
+            )
+            settingsDataStore.setEloRankingsJson(cleared)
+        }
+    }
+
+    fun setStudioTierOverride(tmdbId: String, tierCode: String?) {
+        viewModelScope.launch {
+            val snap = settingsDataStore.getSnapshot()
+            val updated = CriticAndRankingEngine.upsertTierOverride(
+                rawJson = snap.tierOverridesJson,
+                profileId = snap.activeViewerProfileId,
+                tmdbId = tmdbId,
+                tierCode = tierCode
+            )
+            settingsDataStore.setTierOverridesJson(updated)
+        }
+    }
+
+    fun clearStudioTierOverrides() {
+        viewModelScope.launch {
+            val snap = settingsDataStore.getSnapshot()
+            val cleared = CriticAndRankingEngine.clearProfileTierOverrides(
+                rawJson = snap.tierOverridesJson,
+                profileId = snap.activeViewerProfileId
+            )
+            settingsDataStore.setTierOverridesJson(cleared)
+        }
+    }
+
+    fun saveFourPillarSubRating(subRating: FourPillarSubRating) {
+        viewModelScope.launch {
+            val snap = settingsDataStore.getSnapshot()
+            val updated = CriticAndRankingEngine.upsertFourPillarSubRating(
+                rawJson = snap.fourPillarRatingsJson,
+                updated = subRating.copy(
+                    profileId = snap.activeViewerProfileId,
+                    updatedAtEpochMs = System.currentTimeMillis()
+                )
+            )
+            settingsDataStore.setFourPillarRatingsJson(updated)
+        }
+    }
+
+    fun clearFourPillarSubRating(tmdbId: String) {
+        viewModelScope.launch {
+            val snap = settingsDataStore.getSnapshot()
+            val updated = CriticAndRankingEngine.deleteFourPillarSubRating(
+                rawJson = snap.fourPillarRatingsJson,
+                profileId = snap.activeViewerProfileId,
+                tmdbId = tmdbId
+            )
+            settingsDataStore.setFourPillarRatingsJson(updated)
+        }
+    }
 
     fun saveTicketStubMemory(stub: TicketStubMemory) {
         viewModelScope.launch {

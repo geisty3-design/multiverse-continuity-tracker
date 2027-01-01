@@ -88,6 +88,10 @@ import com.multiverse.continuity.core.model.MarvelOrganization
 import com.multiverse.continuity.core.model.MediaType
 import com.multiverse.continuity.data.local.entity.SyncChangelogEntity
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
+import com.multiverse.continuity.domain.continuity.CriticAndRankingEngine
+import com.multiverse.continuity.domain.continuity.EloMatchOutcome
+import com.multiverse.continuity.domain.continuity.MultiverseAnniversaryItem
+import com.multiverse.continuity.domain.continuity.TierStudioScope
 import com.multiverse.continuity.ui.theme.SacredAmber
 import com.multiverse.continuity.ui.theme.YggdrasilEmerald
 import com.multiverse.continuity.ui.theme.badgeColor
@@ -145,12 +149,23 @@ fun StatsDashboardScreen(
     activeEntries: List<TimelineEntryRelation>,
     includeExpandedLegacyLayer: Boolean,
     syncChangelogs: List<SyncChangelogEntity> = emptyList(),
+    activeProfileId: String = "default",
     activeProfileName: String = "Primary Canon",
     activeProfileBadge: String = "616",
+    eloRankingsJson: String = "",
+    tierOverridesJson: String = "",
+    fourPillarRatingsJson: String = "",
+    watchAnniversaries: List<MultiverseAnniversaryItem> = emptyList(),
     onToggleExpandedLegacyLayer: (Boolean) -> Unit,
     onOpenWatchLog: ((TimelineEntryRelation) -> Unit)? = null,
+    onOpenWatchLogWithEpisode: ((TimelineEntryRelation, Int?) -> Unit)? = null,
     onVerifyStinger: ((String, Boolean) -> Unit)? = null,
-    onQuickRateEntry: ((TimelineEntryRelation, Float) -> Unit)? = null
+    onQuickRateEntry: ((TimelineEntryRelation, Float) -> Unit)? = null,
+    onRecordEloMatch: ((TimelineEntryRelation, TimelineEntryRelation, EloMatchOutcome) -> Unit)? = null,
+    onResetEloRankings: (() -> Unit)? = null,
+    onSetStudioTierOverride: ((String, String?) -> Unit)? = null,
+    onClearStudioTierOverrides: (() -> Unit)? = null,
+    onExportLetterboxdCsv: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -181,6 +196,74 @@ fun StatsDashboardScreen(
     var expandedCoWatchTag by rememberSaveable { mutableStateOf<String?>(null) }
     val expandedDiaryMonths = remember { mutableStateMapOf<String, Boolean>() }
     val expandedTiers = remember { mutableStateMapOf<String, Boolean>() }
+
+    // Series II Wave 4 (v7.4.0): Elo Face-Off, Visual Tier Studio, Hot Takes, 4-Pillars & Episode Hall of Fame
+    var studioScope by rememberSaveable { mutableStateOf(TierStudioScope.ALL_WATCHED) }
+    var seedTiersFromElo by rememberSaveable { mutableStateOf(false) }
+    var expandEloFaceOff by rememberSaveable { mutableStateOf(true) }
+    var expandEloLeaderboard by rememberSaveable { mutableStateOf(false) }
+    var expandHotTakes by rememberSaveable { mutableStateOf(false) }
+    var expandEpisodeHallOfFame by rememberSaveable { mutableStateOf(false) }
+    var editingTierOverrideEntryId by rememberSaveable { mutableStateOf<String?>(null) }
+    var faceOffRoundCounter by rememberSaveable { mutableIntStateOf(0) }
+    var lastFaceOffPairKey by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val eloMap = remember(eloRankingsJson, activeProfileId) {
+        CriticAndRankingEngine.eloRecordsForProfile(eloRankingsJson, activeProfileId)
+    }
+    val totalEloDuelsPlayed = remember(eloMap) {
+        eloMap.values.sumOf { it.matchesPlayed } / 2
+    }
+    val eloLeaderboard = remember(activeEntries, eloRankingsJson, activeProfileId, studioScope) {
+        CriticAndRankingEngine.buildEloLeaderboard(
+            activeEntries = activeEntries,
+            rawEloJson = eloRankingsJson,
+            profileId = activeProfileId,
+            scope = studioScope
+        )
+    }
+    val faceOffCandidates = remember(activeEntries, studioScope) {
+        val scoped = CriticAndRankingEngine.filterByStudioScope(activeEntries, studioScope)
+        val watchedPool = scoped.filter { it.isWatched || it.watchState?.personalRating != null }
+        if (watchedPool.size >= 2) watchedPool else scoped
+    }
+    val currentFaceOffPair = remember(faceOffCandidates, eloMap, faceOffRoundCounter) {
+        CriticAndRankingEngine.pickNextFaceOffPair(
+            candidates = faceOffCandidates,
+            eloByTmdbId = eloMap,
+            lastPairKey = lastFaceOffPairKey,
+            randomSeed = System.nanoTime() + faceOffRoundCounter
+        )
+    }
+    val studioTierBuckets = remember(
+        activeEntries,
+        tierOverridesJson,
+        eloRankingsJson,
+        activeProfileId,
+        studioScope,
+        seedTiersFromElo
+    ) {
+        CriticAndRankingEngine.buildStudioTierBuckets(
+            activeEntries = activeEntries,
+            rawTierOverridesJson = tierOverridesJson,
+            rawEloJson = eloRankingsJson,
+            profileId = activeProfileId,
+            scope = studioScope,
+            seedFromElo = seedTiersFromElo
+        )
+    }
+    val tierOverridesMap = remember(tierOverridesJson, activeProfileId) {
+        CriticAndRankingEngine.tierOverridesForProfile(tierOverridesJson, activeProfileId)
+    }
+    val hotTakesReport = remember(activeEntries) {
+        CriticAndRankingEngine.computeHotTakes(activeEntries)
+    }
+    val fourPillarAverages = remember(fourPillarRatingsJson, activeProfileId) {
+        CriticAndRankingEngine.computeFourPillarProfileAverages(fourPillarRatingsJson, activeProfileId)
+    }
+    val episodeHallOfFame = remember(activeEntries) {
+        CriticAndRankingEngine.buildTopEpisodesHallOfFame(activeEntries)
+    }
 
     val totalCount = activeEntries.size
     val watchedCount = remember(activeEntries) { activeEntries.count { it.isWatched } }
@@ -416,6 +499,59 @@ fun StatsDashboardScreen(
                         }
                     ) {
                         Text(sub.label, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+
+        if (watchAnniversaries.isNotEmpty()) {
+            item(key = "on_this_day_anniversary_card") {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "🎉 On This Day in Your Multiverse (${watchAnniversaries.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                        watchAnniversaries.take(4).forEach { ann ->
+                            val starSuffix = ann.personalRating?.let { " • ${"%.1f".format(it)}★" }.orEmpty()
+                            val rwTag = if (ann.isRewatch) " (Rewatch)" else ""
+                            val venueTag = ann.venueSnapshot?.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(enabled = onOpenWatchLog != null) {
+                                        onOpenWatchLog?.invoke(ann.entry)
+                                    }
+                                    .padding(vertical = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${ann.milestoneLabel}$rwTag: ${ann.entry.catalog.title}$starSuffix",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                    Text(
+                                        text = "Logged ${ann.historicalDateIso} • ${ann.entry.catalog.earthId.canonicalName}$venueTag",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.82f)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1311,14 +1447,16 @@ fun StatsDashboardScreen(
                 .filter { it.isWatched && it.watchState?.personalRating == null }
                 .sortedBy { it.effectiveNarrativeSortKey }
 
-            val rankById = ratedLeaderboard
-                .mapIndexed { idx, rel -> rel.catalog.tmdbId to (idx + 1) }
-                .toMap()
+            val rankById = if (seedTiersFromElo || totalEloDuelsPlayed > 0) {
+                eloLeaderboard.associate { it.entry.catalog.tmdbId to it.rank }
+            } else {
+                ratedLeaderboard.mapIndexed { idx, rel -> rel.catalog.tmdbId to (idx + 1) }.toMap()
+            }
 
-            item {
-                val context = LocalContext.current
-                val scope = rememberCoroutineScope()
-                val topPick = ratedLeaderboard.firstOrNull()
+            // 1. Visual Tier Studio Header, Scope Filter, 4-Pillar Tendencies & Letterboxd Export
+            item(key = "tier_studio_header") {
+                val studioRankedEntries = MultiverseTier.entries.flatMap { studioTierBuckets[it].orEmpty() }
+                val topPick = eloLeaderboard.firstOrNull()?.entry ?: ratedLeaderboard.firstOrNull()
 
                 Card(
                     shape = RoundedCornerShape(18.dp),
@@ -1347,7 +1485,7 @@ fun StatsDashboardScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "S–D Multiverse Tier List & Rankings",
+                                    text = "Visual Tier Studio & Elo Rankings",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -1357,12 +1495,59 @@ fun StatsDashboardScreen(
                                     scope.launch {
                                         ProgressPosterGenerator.renderAndShareTierListPoster(
                                             context = context,
-                                            activeEntries = activeEntries
+                                            activeEntries = activeEntries,
+                                            tierBucketsOverride = studioTierBuckets,
+                                            scopeSubtitle = studioScope.label
                                         )
                                     }
                                 }
                             ) {
-                                Text("Share Tier Poster")
+                                Text("Share 1080p Tier")
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            TierStudioScope.entries.forEach { scopeOpt ->
+                                FilterChip(
+                                    selected = studioScope == scopeOpt,
+                                    onClick = { studioScope = scopeOpt },
+                                    label = { Text(scopeOpt.label, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FilterChip(
+                                selected = !seedTiersFromElo,
+                                onClick = { seedTiersFromElo = false },
+                                label = { Text("Seed Tiers by ★ Stars", style = MaterialTheme.typography.labelSmall) }
+                            )
+                            FilterChip(
+                                selected = seedTiersFromElo,
+                                onClick = { seedTiersFromElo = true },
+                                label = { Text("Seed Tiers by Elo ($totalEloDuelsPlayed Duels)", style = MaterialTheme.typography.labelSmall) }
+                            )
+                            if (tierOverridesMap.isNotEmpty() && onClearStudioTierOverrides != null) {
+                                AssistChip(
+                                    onClick = onClearStudioTierOverrides,
+                                    label = {
+                                        Text(
+                                            "Reset Custom Tier Pins (${tierOverridesMap.size})",
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                )
                             }
                         }
 
@@ -1377,13 +1562,13 @@ fun StatsDashboardScreen(
                             ) {
                                 Column(modifier = Modifier.padding(10.dp)) {
                                     Text(
-                                        text = "${ratedLeaderboard.size}",
+                                        text = "${studioRankedEntries.size}",
                                         style = MaterialTheme.typography.titleLarge,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                     Text(
-                                        text = "Ranked Titles",
+                                        text = "${studioScope.label} Ranked",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1410,7 +1595,33 @@ fun StatsDashboardScreen(
                             }
                         }
 
+                        fourPillarAverages?.let { pillars ->
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text(
+                                        text = "4-Pillar Critic Signature (${pillars.ratedProjectsCount} broken down • Top: ${pillars.strongestPillarLabel})",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                    Text(
+                                        text = "Story ${"%.1f".format(pillars.avgStory)}★ • Craft ${"%.1f".format(pillars.avgActionCraft)}★ • Cast/Villain ${"%.1f".format(pillars.avgCastVillain)}★ • Continuity ${"%.1f".format(pillars.avgMultiverseImpact)}★",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+
                         topPick?.let { crown ->
+                            val crownElo = eloMap[crown.catalog.tmdbId]?.eloScore
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = MaterialTheme.colorScheme.primaryContainer,
@@ -1418,17 +1629,506 @@ fun StatsDashboardScreen(
                             ) {
                                 Column(modifier = Modifier.padding(12.dp)) {
                                     Text(
-                                        text = "#1 MULTIVERSE PICK",
+                                        text = "#1 MULTIVERSE PICK (${studioScope.label.uppercase()})",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
+                                    val ratingDetail = buildList {
+                                        crown.watchState?.personalRating?.let { add("${"%.1f".format(it)}★") }
+                                        crownElo?.let { add("${it.roundToInt()} Elo") }
+                                        add(crown.catalog.earthId.canonicalName)
+                                    }.joinToString(" • ")
                                     Text(
-                                        text = "${crown.catalog.title} • ${"%.1f".format(crown.watchState?.personalRating ?: 0f)}★ (${crown.catalog.earthId.canonicalName})",
+                                        text = "${crown.catalog.title} • $ratingDetail",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
+                                }
+                            }
+                        }
+
+                        if (onExportLetterboxdCsv != null) {
+                            OutlinedButton(
+                                onClick = onExportLetterboxdCsv,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Export Watched Films to Letterboxd (.csv)")
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Series II Wave 4 #1: "Marvel Face-Off" Pairwise Elo Ranking Engine
+            if (onRecordEloMatch != null) {
+                item(key = "marvel_face_off_elo_card") {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { expandEloFaceOff = !expandEloFaceOff },
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "⚔️ Marvel Face-Off Pairwise Elo Ranker",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "$totalEloDuelsPlayed head-to-head duel${if (totalEloDuelsPlayed == 1) "" else "s"} • Tap your favorite in each 1v1 matchup",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Icon(
+                                    imageVector = if (expandEloFaceOff) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = "Toggle Marvel Face-Off"
+                                )
+                            }
+
+                            if (expandEloFaceOff) {
+                                HorizontalDivider()
+                                val pair = currentFaceOffPair
+                                if (pair == null) {
+                                    Text(
+                                        text = "Need at least 2 projects in ${studioScope.label} to deal a Face-Off duel.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                } else {
+                                    val (leftEntry, rightEntry) = pair
+                                    val leftElo = (eloMap[leftEntry.catalog.tmdbId]?.eloScore
+                                        ?: CriticAndRankingEngine.baseInitialElo(leftEntry.watchState?.personalRating)).roundToInt()
+                                    val rightElo = (eloMap[rightEntry.catalog.tmdbId]?.eloScore
+                                        ?: CriticAndRankingEngine.baseInitialElo(rightEntry.watchState?.personalRating)).roundToInt()
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable {
+                                                    lastFaceOffPairKey = "${leftEntry.catalog.tmdbId}|${rightEntry.catalog.tmdbId}"
+                                                    onRecordEloMatch(leftEntry, rightEntry, EloMatchOutcome.LEFT_WINS)
+                                                    faceOffRoundCounter++
+                                                }
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(12.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Text(
+                                                    text = "TAP TO CROWN",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                                Text(
+                                                    text = leftEntry.catalog.title,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "${leftEntry.catalog.earthId.canonicalName} • ${leftEntry.catalog.inUniverseYearStart}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                val lStars = leftEntry.watchState?.personalRating?.let { " • ${"%.1f".format(it)}★" }.orEmpty()
+                                                Text(
+                                                    text = "$leftElo Elo$lStars",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = SacredAmber
+                                                )
+                                            }
+                                        }
+
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable {
+                                                    lastFaceOffPairKey = "${leftEntry.catalog.tmdbId}|${rightEntry.catalog.tmdbId}"
+                                                    onRecordEloMatch(leftEntry, rightEntry, EloMatchOutcome.RIGHT_WINS)
+                                                    faceOffRoundCounter++
+                                                }
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(12.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Text(
+                                                    text = "TAP TO CROWN",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = MaterialTheme.colorScheme.secondary
+                                                )
+                                                Text(
+                                                    text = rightEntry.catalog.title,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "${rightEntry.catalog.earthId.canonicalName} • ${rightEntry.catalog.inUniverseYearStart}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                val rStars = rightEntry.watchState?.personalRating?.let { " • ${"%.1f".format(it)}★" }.orEmpty()
+                                                Text(
+                                                    text = "$rightElo Elo$rStars",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = SacredAmber
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        TextButton(
+                                            onClick = {
+                                                lastFaceOffPairKey = "${leftEntry.catalog.tmdbId}|${rightEntry.catalog.tmdbId}"
+                                                onRecordEloMatch(leftEntry, rightEntry, EloMatchOutcome.TIE)
+                                                faceOffRoundCounter++
+                                            }
+                                        ) {
+                                            Text("Too Close (Tie)", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                        TextButton(
+                                            onClick = {
+                                                lastFaceOffPairKey = "${leftEntry.catalog.tmdbId}|${rightEntry.catalog.tmdbId}"
+                                                faceOffRoundCounter++
+                                            }
+                                        ) {
+                                            Text("Skip Matchup", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                        TextButton(
+                                            onClick = { expandEloLeaderboard = !expandEloLeaderboard }
+                                        ) {
+                                            Text(
+                                                if (expandEloLeaderboard) "Hide #1–#${eloLeaderboard.size}" else "Elo Table (${eloLeaderboard.size})",
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (expandEloLeaderboard && eloLeaderboard.isNotEmpty()) {
+                                    HorizontalDivider()
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Live Elo Leaderboard (${studioScope.label})",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        if (totalEloDuelsPlayed > 0 && onResetEloRankings != null) {
+                                            TextButton(onClick = onResetEloRankings) {
+                                                Text("Reset Elo", style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
+                                    }
+                                    eloLeaderboard.take(25).forEach { ranked ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable(enabled = onOpenWatchLog != null) {
+                                                    onOpenWatchLog?.invoke(ranked.entry)
+                                                }
+                                                .padding(vertical = 3.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "#${ranked.rank} ${ranked.entry.catalog.title}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = if (ranked.rank <= 3) FontWeight.Bold else FontWeight.Normal,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = "${ranked.effectiveElo.roundToInt()} Elo (${ranked.wins}W-${ranked.losses}L)",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = SacredAmber
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Series II Wave 4 #4: "Hot Takes" Personal vs. Global Consensus Outlier Analytics
+            if (hotTakesReport.totalCompared > 0) {
+                item(key = "hot_takes_consensus_card") {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { expandHotTakes = !expandHotTakes },
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "🔥 Hot Takes vs. Global Consensus",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = hotTakesReport.criticPersonaLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Icon(
+                                    imageVector = if (expandHotTakes) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = "Toggle Hot Takes"
+                                )
+                            }
+
+                            if (expandHotTakes) {
+                                HorizontalDivider()
+                                Text(
+                                    text = "Your Avg: ${"%.2f".format(hotTakesReport.averagePersonal)}★ vs. Global Baseline: ${"%.2f".format(hotTakesReport.averageConsensus)}★ (${hotTakesReport.totalCompared} compared)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+
+                                if (hotTakesReport.underratedGems.isNotEmpty()) {
+                                    Text(
+                                        text = "💎 Your Underrated Gems (Higher Than Consensus)",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = YggdrasilEmerald
+                                    )
+                                    hotTakesReport.underratedGems.forEach { gem ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable(enabled = onOpenWatchLog != null) {
+                                                    onOpenWatchLog?.invoke(gem.entry)
+                                                }
+                                                .padding(vertical = 2.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = gem.entry.catalog.title,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Text(
+                                                text = "You ${"%.1f".format(gem.personalRating)}★ vs ${"%.1f".format(gem.globalConsensusRating)}★ (+${"%.1f".format(gem.delta)})",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = YggdrasilEmerald
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (hotTakesReport.toughCriticPicks.isNotEmpty()) {
+                                    Text(
+                                        text = "⚖️ Your Tough-Critic Outliers (Lower Than Consensus)",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.tertiary
+                                    )
+                                    hotTakesReport.toughCriticPicks.forEach { tough ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable(enabled = onOpenWatchLog != null) {
+                                                    onOpenWatchLog?.invoke(tough.entry)
+                                                }
+                                                .padding(vertical = 2.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = tough.entry.catalog.title,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Text(
+                                                text = "You ${"%.1f".format(tough.personalRating)}★ vs ${"%.1f".format(tough.globalConsensusRating)}★ (${"%.1f".format(tough.delta)})",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.tertiary
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (hotTakesReport.underratedGems.isEmpty() && hotTakesReport.toughCriticPicks.isEmpty()) {
+                                    Text(
+                                        text = "Your ratings track within ±0.4★ of global fan consensus across every rated project so far!",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. Series II Wave 4 #6: Top Individual TV Episodes Hall of Fame
+            item(key = "top_tv_episodes_hall_of_fame") {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { expandEpisodeHallOfFame = !expandEpisodeHallOfFame },
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "🏆 Top TV Episodes Hall of Fame (${episodeHallOfFame.size})",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = if (episodeHallOfFame.isEmpty()) {
+                                        "Star ★ or note individual episodes in any TV checklist to induct them"
+                                    } else {
+                                        "Unified cross-series leaderboard of your starred & noted episodes"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(
+                                imageVector = if (expandEpisodeHallOfFame) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = "Toggle Episodes Hall of Fame"
+                            )
+                        }
+
+                        if (expandEpisodeHallOfFame) {
+                            HorizontalDivider()
+                            if (episodeHallOfFame.isEmpty()) {
+                                Text(
+                                    text = "Open any Disney+, ABC, Netflix, or Animated series sheet and tap ★ on standout episodes (like \"Turn, Turn, Turn\" or \"Glorious Purpose\") to build your Hall of Fame.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                episodeHallOfFame.take(25).forEachIndexed { idx, epItem ->
+                                    val parentEntry = byId[epItem.tmdbId]
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable(enabled = parentEntry != null) {
+                                                parentEntry?.let { target ->
+                                                    if (onOpenWatchLogWithEpisode != null) {
+                                                        onOpenWatchLogWithEpisode(target, epItem.episodeNumber)
+                                                    } else {
+                                                        onOpenWatchLog?.invoke(target)
+                                                    }
+                                                }
+                                            }
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "#${idx + 1} ${if (epItem.isStarred) "★ " else ""}Ep ${epItem.episodeNumber}: ${epItem.episodeTitle}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Text(
+                                                    text = "${epItem.runtimeMinutes}m",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Text(
+                                                text = "${epItem.seriesTitle} • ${epItem.earthName}" +
+                                                    (epItem.seriesRating?.let { " • Series ${"%.1f".format(it)}★" } ?: ""),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.secondary
+                                            )
+                                            if (epItem.personalNote.isNotBlank()) {
+                                                Text(
+                                                    text = "📝 ${epItem.personalNote}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1802,11 +2502,10 @@ fun StatsDashboardScreen(
                 }
             }
 
+            // 5. Interactive S–D Visual Tier Studio Buckets (with 1-Tap Custom Tier Reassignment)
             MultiverseTier.entries.forEach { tier ->
                 item(key = "tier_card_${tier.code}") {
-                    val tierItems = ratedLeaderboard.filter {
-                        ProgressPosterGenerator.tierForRating(it.watchState?.personalRating ?: 0f) == tier
-                    }
+                    val tierItems = studioTierBuckets[tier].orEmpty()
                     val defaultOpen = tierItems.isNotEmpty() && (tier == MultiverseTier.S || tier == MultiverseTier.A || tier == MultiverseTier.B)
                     val isOpen = expandedTiers[tier.code] ?: defaultOpen
                     val tierAccent = when (tier) {
@@ -1861,7 +2560,7 @@ fun StatsDashboardScreen(
                                             fontWeight = FontWeight.Bold
                                         )
                                         Text(
-                                            text = tier.subtitle,
+                                            text = tier.subtitle + (if (onSetStudioTierOverride != null) " • Tap title to move tier" else ""),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -1877,43 +2576,100 @@ fun StatsDashboardScreen(
                                 HorizontalDivider()
                                 if (tierItems.isEmpty()) {
                                     Text(
-                                        text = "No titles in ${tier.code} Tier yet.",
+                                        text = "No titles in ${tier.code} Tier for ${studioScope.label} yet.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 } else {
                                     tierItems.forEach { entry ->
-                                        val rankNum = rankById[entry.catalog.tmdbId] ?: 0
+                                        val rankNum = rankById[entry.catalog.tmdbId]
                                         val epSuffix = entry.catalog.episodeRangeLabel
                                             .takeIf { it.isNotBlank() }
                                             ?.let { " ($it)" }
                                             .orEmpty()
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
+                                        val isPinnedOverride = tierOverridesMap.containsKey(entry.catalog.tmdbId)
+                                        val isEditingThis = editingTierOverrideEntryId == entry.catalog.tmdbId
+                                        val entryElo = eloMap[entry.catalog.tmdbId]?.eloScore?.roundToInt()
+
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    editingTierOverrideEntryId = if (isEditingThis) null else entry.catalog.tmdbId
+                                                }
+                                                .padding(vertical = 2.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
-                                            Column(modifier = Modifier.weight(1f)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    val rankPrefix = rankNum?.let { "#$it " }.orEmpty()
+                                                    Text(
+                                                        text = "$rankPrefix${entry.catalog.title}$epSuffix" + (if (isPinnedOverride) " 📌" else ""),
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = "${entry.catalog.earthId.canonicalName} • ${entry.catalog.inUniverseYearStart}" +
+                                                            (entryElo?.let { " • $it Elo" } ?: ""),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.width(8.dp))
                                                 Text(
-                                                    text = "#$rankNum ${entry.catalog.title}$epSuffix",
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Text(
-                                                    text = "${entry.catalog.earthId.canonicalName} • ${entry.catalog.inUniverseYearStart}",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    text = entry.watchState?.personalRating?.let { "${"%.1f".format(it)}★" } ?: tier.code,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = tierAccent
                                                 )
                                             }
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(
-                                                text = "${"%.1f".format(entry.watchState?.personalRating ?: 0f)}★",
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.Bold,
-                                                color = tierAccent
-                                            )
+
+                                            if (isEditingThis && onSetStudioTierOverride != null) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .horizontalScroll(rememberScrollState()),
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    MultiverseTier.entries.forEach { targetTier ->
+                                                        FilterChip(
+                                                            selected = tier == targetTier,
+                                                            onClick = {
+                                                                onSetStudioTierOverride(entry.catalog.tmdbId, targetTier.code)
+                                                                editingTierOverrideEntryId = null
+                                                            },
+                                                            label = {
+                                                                Text("Move → ${targetTier.code}", style = MaterialTheme.typography.labelSmall)
+                                                            }
+                                                        )
+                                                    }
+                                                    if (isPinnedOverride) {
+                                                        AssistChip(
+                                                            onClick = {
+                                                                onSetStudioTierOverride(entry.catalog.tmdbId, null)
+                                                                editingTierOverrideEntryId = null
+                                                            },
+                                                            label = { Text("Auto", style = MaterialTheme.typography.labelSmall) }
+                                                        )
+                                                    }
+                                                    if (onOpenWatchLog != null) {
+                                                        AssistChip(
+                                                            onClick = {
+                                                                editingTierOverrideEntryId = null
+                                                                onOpenWatchLog(entry)
+                                                            },
+                                                            label = { Text("Open Sheet", style = MaterialTheme.typography.labelSmall) }
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }

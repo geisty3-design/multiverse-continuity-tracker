@@ -651,6 +651,18 @@ class SettingsViewModel(
         }
     }
 
+    fun shareLetterboxdExportCsv() {
+        viewModelScope.launch {
+            val outcome = backupManager.shareLetterboxdExportCsv()
+            feedbackMessage.value = outcome.fold(
+                onSuccess = { rows ->
+                    "Prepared Letterboxd-ready diary CSV ($rows watched & rewatch rows) for letterboxd.com/import."
+                },
+                onFailure = { err -> "Letterboxd CSV export failed: ${err.localizedMessage}" }
+            )
+        }
+    }
+
     fun shareCsvWatchReport() {
         viewModelScope.launch {
             val outcome = backupManager.shareFormattedWatchReport(asMarkdown = false)

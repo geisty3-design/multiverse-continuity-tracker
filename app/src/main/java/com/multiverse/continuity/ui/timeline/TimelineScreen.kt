@@ -718,6 +718,54 @@ fun TimelineScreen(
                         }
                     }
                 }
+
+                // Series II Wave 4 #7: Compact dismissible "On This Day in Your Multiverse" Watch Anniversary pill
+                var dismissedAnniversaryBanner by rememberSaveable { mutableStateOf(false) }
+                val leadAnniversary = state.watchAnniversaries.firstOrNull()
+                if (leadAnniversary != null && !dismissedAnniversaryBanner && state.searchQuery.isBlank()) {
+                    val starTag = leadAnniversary.personalRating?.let { " • ${"%.1f".format(it)}★" }.orEmpty()
+                    val extraCount = if (state.watchAnniversaries.size > 1) {
+                        " (+${state.watchAnniversaries.size - 1} more)"
+                    } else {
+                        ""
+                    }
+                    Surface(
+                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.78f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenWatchLog(leadAnniversary.entry) }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "🎉 ${leadAnniversary.milestoneLabel}: ${leadAnniversary.entry.catalog.title}$starTag$extraCount",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = { dismissedAnniversaryBanner = true },
+                                modifier = Modifier.size(22.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Dismiss Anniversary Banner",
+                                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             PullToRefreshBox(

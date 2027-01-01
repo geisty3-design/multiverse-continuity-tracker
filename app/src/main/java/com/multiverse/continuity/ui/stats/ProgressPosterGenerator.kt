@@ -404,19 +404,25 @@ object ProgressPosterGenerator {
 
     suspend fun renderAndShareTierListPoster(
         context: Context,
-        activeEntries: List<TimelineEntryRelation>
+        activeEntries: List<TimelineEntryRelation>,
+        tierBucketsOverride: Map<MultiverseTier, List<TimelineEntryRelation>>? = null,
+        scopeSubtitle: String? = null
     ) = withContext(Dispatchers.IO) {
         val width = 1080
-        val height = 1350
+        val height = 1420
         val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
 
-        val ratedEntries = activeEntries
-            .filter { it.watchState?.personalRating != null }
-            .sortedWith(
-                compareByDescending<TimelineEntryRelation> { it.watchState?.personalRating ?: 0f }
-                    .thenBy { it.effectiveNarrativeSortKey }
-            )
+        val ratedEntries = if (tierBucketsOverride != null) {
+            MultiverseTier.entries.flatMap { tierBucketsOverride[it].orEmpty() }
+        } else {
+            activeEntries
+                .filter { it.watchState?.personalRating != null }
+                .sortedWith(
+                    compareByDescending<TimelineEntryRelation> { it.watchState?.personalRating ?: 0f }
+                        .thenBy { it.effectiveNarrativeSortKey }
+                )
+        }
 
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
@@ -433,33 +439,35 @@ object ProgressPosterGenerator {
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
 
         val plaquePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(185, 28, 28) }
-        canvas.drawRoundRect(RectF(64f, 56f, 1016f, 220f), 26f, 26f, plaquePaint)
+        canvas.drawRoundRect(RectF(64f, 52f, 1016f, 220f), 26f, 26f, plaquePaint)
         val goldBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 4f
             color = Color.rgb(253, 224, 71)
         }
-        canvas.drawRoundRect(RectF(64f, 56f, 1016f, 220f), 26f, 26f, goldBorder)
+        canvas.drawRoundRect(RectF(64f, 52f, 1016f, 220f), 26f, 26f, goldBorder)
 
         val headerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = 46f
+            textSize = 45f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        canvas.drawText("MARVEL MULTIVERSE TIER LIST", 98f, 128f, headerPaint)
+        canvas.drawText("MARVEL MULTIVERSE TIER STUDIO", 98f, 124f, headerPaint)
 
         val avgText = if (ratedEntries.isEmpty()) {
-            "Rate watched titles to populate your S–D tiers"
+            "Rate watched titles or run Marvel Face-Off to populate S–D tiers"
         } else {
-            val avg = ratedEntries.mapNotNull { it.watchState?.personalRating }.average()
-            "${ratedEntries.size} RATED PROJECTS • AVG ${"%.2f".format(avg)} ★"
+            val ratings = ratedEntries.mapNotNull { it.watchState?.personalRating }
+            val avgPart = if (ratings.isNotEmpty()) " • AVG ${"%.2f".format(ratings.average())} ★" else ""
+            val scopePart = scopeSubtitle?.takeIf { it.isNotBlank() }?.let { "${it.uppercase()} • " }.orEmpty()
+            "$scopePart${ratedEntries.size} RANKED PROJECTS$avgPart"
         }
         val subHeaderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(254, 240, 138)
-            textSize = 27f
+            textSize = 26f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        canvas.drawText(avgText, 98f, 182f, subHeaderPaint)
+        canvas.drawText(avgText, 98f, 180f, subHeaderPaint)
 
         val rowCardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(22, 29, 47) }
         val badgeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -470,55 +478,61 @@ object ProgressPosterGenerator {
         }
         val rowTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(241, 245, 249)
-            textSize = 25f
+            textSize = 24f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val rowBodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(203, 213, 225)
-            textSize = 23f
+            textSize = 22f
         }
 
-        var topY = 252f
-        val rowHeight = 166f
+        var topY = 248f
+        val rowHeight = 182f
         for (tier in MultiverseTier.entries) {
-            val tierItems = ratedEntries.filter {
+            val tierItems = tierBucketsOverride?.get(tier) ?: ratedEntries.filter {
                 tierForRating(it.watchState?.personalRating ?: 0f) == tier
             }
             canvas.drawRoundRect(RectF(64f, topY, 1016f, topY + rowHeight), 24f, 24f, rowCardPaint)
 
             val tilePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tier.badgeRgb }
             canvas.drawRoundRect(RectF(80f, topY + 16f, 200f, topY + rowHeight - 16f), 18f, 18f, tilePaint)
-            canvas.drawText(tier.code, 140f, topY + 102f, badgeTextPaint)
+            canvas.drawText(tier.code, 140f, topY + 110f, badgeTextPaint)
 
-            canvas.drawText("${tier.subtitle} (${tierItems.size})", 226f, topY + 46f, rowTitlePaint)
+            canvas.drawText("${tier.subtitle} (${tierItems.size})", 226f, topY + 42f, rowTitlePaint)
             if (tierItems.isEmpty()) {
-                canvas.drawText("— None assigned yet —", 226f, topY + 94f, rowBodyPaint)
+                canvas.drawText("— None assigned yet —", 226f, topY + 96f, rowBodyPaint)
             } else {
-                val line1 = tierItems.take(2).joinToString("  •  ") {
-                    "${it.catalog.title.take(26)} (${"%.1f".format(it.watchState?.personalRating ?: 0f)}★)"
+                fun fmtItem(e: TimelineEntryRelation): String {
+                    val r = e.watchState?.personalRating
+                    val starTag = if (r != null) " (${"%.1f".format(r)}★)" else ""
+                    return "${e.catalog.title.take(25)}$starTag"
                 }
-                canvas.drawText(line1, 226f, topY + 90f, rowBodyPaint)
+                val line1 = tierItems.take(2).joinToString("  •  ") { fmtItem(it) }
+                canvas.drawText(line1, 226f, topY + 86f, rowBodyPaint)
                 if (tierItems.size > 2) {
-                    val extra = if (tierItems.size > 4) " +${tierItems.size - 4} more" else ""
-                    val line2 = tierItems.drop(2).take(2).joinToString("  •  ") {
-                        "${it.catalog.title.take(26)} (${"%.1f".format(it.watchState?.personalRating ?: 0f)}★)"
-                    } + extra
-                    canvas.drawText(line2, 226f, topY + 130f, rowBodyPaint)
+                    val line2 = tierItems.drop(2).take(2).joinToString("  •  ") { fmtItem(it) }
+                    canvas.drawText(line2, 226f, topY + 122f, rowBodyPaint)
+                }
+                if (tierItems.size > 4) {
+                    val extra = if (tierItems.size > 6) " +${tierItems.size - 6} more" else ""
+                    val line3 = tierItems.drop(4).take(2).joinToString("  •  ") { fmtItem(it) } + extra
+                    canvas.drawText(line3, 226f, topY + 158f, rowBodyPaint)
                 }
             }
-            topY += rowHeight + 18f
+            topY += rowHeight + 16f
         }
 
-        canvas.drawRoundRect(RectF(64f, 1176f, 1016f, 1296f), 24f, 24f, rowCardPaint)
+        canvas.drawRoundRect(RectF(64f, 1246f, 1016f, 1366f), 24f, 24f, rowCardPaint)
         val crown = ratedEntries.firstOrNull()
+        val crownRating = crown?.watchState?.personalRating?.let { " (${"%.1f".format(it)}★)" }.orEmpty()
         canvas.drawText(
             if (crown != null) {
-                "#1 MULTIVERSE PICK: ${crown.catalog.title.take(34)} (${"%.1f".format(crown.watchState?.personalRating ?: 0f)}★)"
+                "#1 MULTIVERSE PICK: ${crown.catalog.title.take(34)}$crownRating"
             } else {
-                "MULTIVERSE CONTINUITY TRACKER • S–D PERSONAL RANKINGS"
+                "MULTIVERSE CONTINUITY TRACKER • S–D TIER STUDIO"
             },
             96f,
-            1246f,
+            1316f,
             subHeaderPaint
         )
 

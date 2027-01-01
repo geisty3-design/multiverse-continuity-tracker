@@ -96,7 +96,10 @@ data class AppSettingsSnapshot(
     val traktAutoScrobbleEnabled: Boolean = true,
     val customQuickViewPresetsJson: String = "",
     val snoozedQueueRulesJson: String = "",
-    val onDeckTmdbIdsCsv: String = ""
+    val onDeckTmdbIdsCsv: String = "",
+    val eloRankingsJson: String = "",
+    val tierOverridesJson: String = "",
+    val fourPillarRatingsJson: String = ""
 ) {
     val completedQuizIds: Set<String>
         get() = completedQuizIdsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
@@ -181,7 +184,10 @@ class AppSettingsDataStore(private val context: Context) {
             traktAutoScrobbleEnabled = prefs[KEY_TRAKT_AUTO_SCROBBLE] ?: true,
             customQuickViewPresetsJson = prefs[KEY_CUSTOM_QUICK_VIEW_PRESETS_JSON].orEmpty(),
             snoozedQueueRulesJson = prefs[KEY_SNOOZED_QUEUE_RULES_JSON].orEmpty(),
-            onDeckTmdbIdsCsv = prefs[KEY_ON_DECK_TMDB_IDS_CSV].orEmpty()
+            onDeckTmdbIdsCsv = prefs[KEY_ON_DECK_TMDB_IDS_CSV].orEmpty(),
+            eloRankingsJson = prefs[KEY_ELO_RANKINGS_JSON].orEmpty(),
+            tierOverridesJson = prefs[KEY_TIER_OVERRIDES_JSON].orEmpty(),
+            fourPillarRatingsJson = prefs[KEY_FOUR_PILLAR_RATINGS_JSON].orEmpty()
         )
     }
 
@@ -408,6 +414,24 @@ class AppSettingsDataStore(private val context: Context) {
         }
     }
 
+    suspend fun setEloRankingsJson(rawJson: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_ELO_RANKINGS_JSON] = rawJson
+        }
+    }
+
+    suspend fun setTierOverridesJson(rawJson: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_TIER_OVERRIDES_JSON] = rawJson
+        }
+    }
+
+    suspend fun setFourPillarRatingsJson(rawJson: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_FOUR_PILLAR_RATINGS_JSON] = rawJson
+        }
+    }
+
     companion object {
         private val KEY_TMDB_BEARER_TOKEN = stringPreferencesKey("tmdb_bearer_token")
         private val KEY_GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
@@ -450,5 +474,8 @@ class AppSettingsDataStore(private val context: Context) {
         private val KEY_CUSTOM_QUICK_VIEW_PRESETS_JSON = stringPreferencesKey("custom_quick_view_presets_json")
         private val KEY_SNOOZED_QUEUE_RULES_JSON = stringPreferencesKey("snoozed_queue_rules_json")
         private val KEY_ON_DECK_TMDB_IDS_CSV = stringPreferencesKey("on_deck_tmdb_ids_csv")
+        private val KEY_ELO_RANKINGS_JSON = stringPreferencesKey("elo_rankings_json")
+        private val KEY_TIER_OVERRIDES_JSON = stringPreferencesKey("tier_overrides_json")
+        private val KEY_FOUR_PILLAR_RATINGS_JSON = stringPreferencesKey("four_pillar_ratings_json")
     }
 }
