@@ -738,7 +738,7 @@ object CriticAndRankingEngine {
                     seasonNumber = seasonNum,
                     episodeNumber = epNum,
                     episodeTitle = offlineMeta.title,
-                    runtimeMinutes = offlineMeta.runtimeMinutes,
+                    runtimeMinutes = offlineMeta.runtimeMinutes ?: 45,
                     isStarred = isStarred,
                     personalNote = note,
                     seriesRating = ws.personalRating,
