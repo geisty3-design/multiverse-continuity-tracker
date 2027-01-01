@@ -99,7 +99,13 @@ data class AppSettingsSnapshot(
     val onDeckTmdbIdsCsv: String = "",
     val eloRankingsJson: String = "",
     val tierOverridesJson: String = "",
-    val fourPillarRatingsJson: String = ""
+    val fourPillarRatingsJson: String = "",
+    val vaultEncryptionPassphrase: String = "",
+    val encryptedVaultSyncEnabled: Boolean = false,
+    val lastDeltaSyncEpochMs: Long = 0L,
+    val widgetTonightsPickTmdbId: String = "",
+    val widgetTonightsPickMaxMinutes: Int = 135,
+    val liveWatcherContinuousVoiceLoop: Boolean = true
 ) {
     val completedQuizIds: Set<String>
         get() = completedQuizIdsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
@@ -187,7 +193,13 @@ class AppSettingsDataStore(private val context: Context) {
             onDeckTmdbIdsCsv = prefs[KEY_ON_DECK_TMDB_IDS_CSV].orEmpty(),
             eloRankingsJson = prefs[KEY_ELO_RANKINGS_JSON].orEmpty(),
             tierOverridesJson = prefs[KEY_TIER_OVERRIDES_JSON].orEmpty(),
-            fourPillarRatingsJson = prefs[KEY_FOUR_PILLAR_RATINGS_JSON].orEmpty()
+            fourPillarRatingsJson = prefs[KEY_FOUR_PILLAR_RATINGS_JSON].orEmpty(),
+            vaultEncryptionPassphrase = prefs[KEY_VAULT_ENCRYPTION_PASSPHRASE].orEmpty(),
+            encryptedVaultSyncEnabled = prefs[KEY_ENCRYPTED_VAULT_SYNC_ENABLED] ?: false,
+            lastDeltaSyncEpochMs = prefs[KEY_LAST_DELTA_SYNC_EPOCH_MS] ?: 0L,
+            widgetTonightsPickTmdbId = prefs[KEY_WIDGET_TONIGHTS_PICK_TMDB_ID].orEmpty(),
+            widgetTonightsPickMaxMinutes = prefs[KEY_WIDGET_TONIGHTS_PICK_MAX_MINUTES] ?: 135,
+            liveWatcherContinuousVoiceLoop = prefs[KEY_LIVE_WATCHER_CONTINUOUS_LOOP] ?: true
         )
     }
 
@@ -432,6 +444,32 @@ class AppSettingsDataStore(private val context: Context) {
         }
     }
 
+    suspend fun updateEncryptedVaultSyncConfig(passphrase: String, enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_VAULT_ENCRYPTION_PASSPHRASE] = passphrase.trim()
+            prefs[KEY_ENCRYPTED_VAULT_SYNC_ENABLED] = enabled
+        }
+    }
+
+    suspend fun recordDeltaSyncEpoch(epochMs: Long) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_LAST_DELTA_SYNC_EPOCH_MS] = epochMs
+        }
+    }
+
+    suspend fun setWidgetTonightsPick(tmdbId: String, maxMinutes: Int) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_WIDGET_TONIGHTS_PICK_TMDB_ID] = tmdbId.trim()
+            prefs[KEY_WIDGET_TONIGHTS_PICK_MAX_MINUTES] = maxMinutes.coerceIn(25, 300)
+        }
+    }
+
+    suspend fun setLiveWatcherContinuousVoiceLoop(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_LIVE_WATCHER_CONTINUOUS_LOOP] = enabled
+        }
+    }
+
     companion object {
         private val KEY_TMDB_BEARER_TOKEN = stringPreferencesKey("tmdb_bearer_token")
         private val KEY_GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
@@ -477,5 +515,11 @@ class AppSettingsDataStore(private val context: Context) {
         private val KEY_ELO_RANKINGS_JSON = stringPreferencesKey("elo_rankings_json")
         private val KEY_TIER_OVERRIDES_JSON = stringPreferencesKey("tier_overrides_json")
         private val KEY_FOUR_PILLAR_RATINGS_JSON = stringPreferencesKey("four_pillar_ratings_json")
+        private val KEY_VAULT_ENCRYPTION_PASSPHRASE = stringPreferencesKey("vault_encryption_passphrase")
+        private val KEY_ENCRYPTED_VAULT_SYNC_ENABLED = booleanPreferencesKey("encrypted_vault_sync_enabled")
+        private val KEY_LAST_DELTA_SYNC_EPOCH_MS = longPreferencesKey("last_delta_sync_epoch_ms")
+        private val KEY_WIDGET_TONIGHTS_PICK_TMDB_ID = stringPreferencesKey("widget_tonights_pick_tmdb_id")
+        private val KEY_WIDGET_TONIGHTS_PICK_MAX_MINUTES = intPreferencesKey("widget_tonights_pick_max_minutes")
+        private val KEY_LIVE_WATCHER_CONTINUOUS_LOOP = booleanPreferencesKey("live_watcher_continuous_loop")
     }
 }

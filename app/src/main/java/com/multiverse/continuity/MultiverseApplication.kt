@@ -101,6 +101,7 @@ class AppContainer(
         customWatchlistDao = database.customWatchlistDao(),
         episodeDetailDao = database.episodeDetailDao(),
         vaultAndLoreDao = database.vaultAndLoreDao(),
+        searchFtsDao = database.searchFtsDao(),
         seedCatalogLoader = seedCatalogLoader,
         settingsDataStore = settingsDataStore,
         tmdbApiService = tmdbApiService,

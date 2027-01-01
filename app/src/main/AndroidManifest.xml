@@ -68,6 +68,25 @@
                 android:resource="@xml/multiverse_premiere_mini_widget_info" />
         </receiver>
 
+        <!-- Interactive 4x3 Home-Screen Episode Checklist, Profile Switcher & Tonight's Pick Widget 2.0 -->
+        <receiver
+            android:name=".widget.MultiverseInteractiveDeckWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_interactive_deck_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.multiverse.continuity.ACTION_WIDGET_REFRESH" />
+                <action android:name="com.multiverse.continuity.ACTION_DECK_CHECK_EPISODE" />
+                <action android:name="com.multiverse.continuity.ACTION_DECK_MARK_ENTRY" />
+                <action android:name="com.multiverse.continuity.ACTION_DECK_CYCLE_PROFILE" />
+                <action android:name="com.multiverse.continuity.ACTION_DECK_CYCLE_BUDGET" />
+                <action android:name="com.multiverse.continuity.ACTION_DECK_ROLL_PICK" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/multiverse_interactive_deck_widget_info" />
+        </receiver>
+
         <!-- Pixel Pull-Down Quick Settings Tile -->
         <service
             android:name=".tile.MultiverseUpNextTileService"

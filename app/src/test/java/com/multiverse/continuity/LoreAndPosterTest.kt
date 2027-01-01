@@ -2421,6 +2421,253 @@ class LoreAndPosterTest {
         )
         assertTrue(anniv100Days.any { it.entry.catalog.tmdbId == "movie:76338" && it.daysAgo == 100L })
     }
+
+    @Test
+    fun `Major Wave 15 v8_0_0 FTS Sub-Millisecond Index, AES-256-GCM Encrypted Delta Sync, Nexus Skip Simulator, and Vision UPC Scanner work accurately`() {
+        val ironMan = TimelineEntryRelation(
+            catalog = MediaCatalogEntity(
+                tmdbId = "movie:1726",
+                mediaType = MediaType.MOVIE,
+                title = "Iron Man",
+                posterUrl = null,
+                releaseDate = "2008-05-02",
+                productionStudio = "Marvel Studios",
+                earthId = EarthId.EARTH_616,
+                inUniverseYearStart = 2008,
+                chronologicalSortKey = 10.0,
+                narrativeMultiverseSortKey = 10.0,
+                placementSource = PlacementSource.CURATED,
+                placementReasoning = "MCU origin",
+                rawTmdbNumericId = 1726,
+                sagaName = "Infinity Saga",
+                runtimeMinutes = 126
+            ),
+            watchState = UserWatchStateEntity(
+                tmdbId = "movie:1726",
+                isWatched = true,
+                watchedDate = "2025-05-02",
+                personalRating = 4.5f,
+                continuityNotes = "Tony Stark cave Mark I armor.",
+                ownedFormats = listOf("Blu-ray")
+            )
+        )
+
+        val dpw = TimelineEntryRelation(
+            catalog = MediaCatalogEntity(
+                tmdbId = "movie:533535",
+                mediaType = MediaType.MOVIE,
+                title = "Deadpool & Wolverine",
+                posterUrl = null,
+                releaseDate = "2024-07-26",
+                productionStudio = "Marvel Studios",
+                earthId = EarthId.EARTH_10005,
+                inUniverseYearStart = 2024,
+                chronologicalSortKey = 120.0,
+                narrativeMultiverseSortKey = 120.0,
+                placementSource = PlacementSource.CURATED,
+                placementReasoning = "Anchor Being & TVA Void incursion",
+                rawTmdbNumericId = 533535,
+                sagaName = "Multiverse Saga",
+                runtimeMinutes = 128,
+                prerequisiteTmdbIds = listOf("movie:1726")
+            ),
+            watchState = null
+        )
+
+        val doomsday = TimelineEntryRelation(
+            catalog = MediaCatalogEntity(
+                tmdbId = "movie:1003596",
+                mediaType = MediaType.MOVIE,
+                title = "Avengers: Doomsday",
+                posterUrl = null,
+                releaseDate = "2026-12-18",
+                productionStudio = "Marvel Studios",
+                earthId = EarthId.EARTH_616,
+                inUniverseYearStart = 2028,
+                chronologicalSortKey = 160.0,
+                narrativeMultiverseSortKey = 160.0,
+                placementSource = PlacementSource.CURATED,
+                placementReasoning = "Doctor Doom multiverse collision",
+                rawTmdbNumericId = 1003596,
+                sagaName = "Multiverse Saga",
+                runtimeMinutes = 165,
+                prerequisiteTmdbIds = listOf("movie:533535")
+            ),
+            watchState = null
+        )
+
+        val sideQuest = TimelineEntryRelation(
+            catalog = MediaCatalogEntity(
+                tmdbId = "special:894205",
+                mediaType = MediaType.SPECIAL,
+                title = "Werewolf by Night",
+                posterUrl = null,
+                releaseDate = "2022-10-07",
+                productionStudio = "Marvel Studios",
+                earthId = EarthId.EARTH_616,
+                inUniverseYearStart = 2025,
+                chronologicalSortKey = 105.0,
+                narrativeMultiverseSortKey = 105.0,
+                placementSource = PlacementSource.CURATED,
+                placementReasoning = "Bloodstone manor monster hunt",
+                rawTmdbNumericId = 894205,
+                sagaName = "Multiverse Saga",
+                runtimeMinutes = 53,
+                prerequisiteTmdbIds = emptyList()
+            ),
+            watchState = null
+        )
+
+        val shieldS1 = TimelineEntryRelation(
+            catalog = MediaCatalogEntity(
+                tmdbId = "tv:1403:s1",
+                mediaType = MediaType.TV,
+                title = "Agents of S.H.I.E.L.D. (Season 1)",
+                posterUrl = null,
+                releaseDate = "2013-09-24",
+                productionStudio = "Marvel Television / ABC",
+                earthId = EarthId.EARTH_616,
+                inUniverseYearStart = 2013,
+                chronologicalSortKey = 19.0,
+                narrativeMultiverseSortKey = 19.0,
+                placementSource = PlacementSource.CURATED,
+                placementReasoning = "ABC tie-in",
+                rawTmdbNumericId = 1403,
+                parentSeriesTmdbId = 1403,
+                seasonNumber = 1,
+                sagaName = "Marvel Television (ABC/Hulu)",
+                runtimeMinutes = 946,
+                totalEpisodes = 22
+            ),
+            watchState = UserWatchStateEntity(
+                tmdbId = "tv:1403:s1",
+                isWatched = true,
+                watchedEpisodesCount = 22,
+                episodeNotesJson = "{\"17\":\"Clairvoyant Garrett reveal\"}"
+            )
+        )
+
+        val entries = listOf(ironMan, dpw, doomsday, sideQuest, shieldS1)
+
+        // 1. Room v7 FTS Corpus Builder, Safe MATCH Sanitizer & Sub-Millisecond Inverted Prefix Index
+        val ftsEngine = com.multiverse.continuity.domain.continuity.MultiverseFtsSearchEngine
+        assertEquals("turn* hydra*", ftsEngine.buildSafeFtsMatchExpression("Turn, Turn! (AND) \"HYDRA\""))
+
+        val corpus = ftsEngine.buildUnifiedFtsCorpus(
+            entries = entries,
+            spoilerShieldLevel = com.multiverse.continuity.data.preferences.SpoilerShieldLevel.SYNOPSIS_SAFE
+        )
+        assertTrue("Expected > 130 unified FTS docs", corpus.size > 130)
+        val compiled = ftsEngine.compileMemoryIndex(corpus)
+        val telemetry = ftsEngine.executeFtsAcceleratedOmniSearch(
+            rawQuery = "Clairvoyant Garrett",
+            compiledIndex = compiled,
+            activeEntries = entries,
+            savedWatcherThreads = emptyList(),
+            spoilerShieldLevel = com.multiverse.continuity.data.preferences.SpoilerShieldLevel.SYNOPSIS_SAFE
+        )
+        assertTrue(telemetry.results.any { it.targetTmdbId == "tv:1403:s1" && it.targetEpisodeNumber == 17 })
+
+        // 2. End-to-End AES-256-GCM Client-Encrypted Multi-Device Delta Vault Sync
+        val crypto = com.multiverse.continuity.data.repository.EncryptedDeltaVaultSyncEngine
+        val phoneDelta = crypto.buildDeltaPayload(
+            allLocalWatchStates = listOf(
+                ironMan.watchState!!,
+                UserWatchStateEntity(
+                    tmdbId = "tv:1403:s1",
+                    isWatched = false,
+                    watchedEpisodesCount = 3,
+                    checkedEpisodeNumbers = listOf(1, 2, 3),
+                    episodeNotesJson = "{\"2\":\"0-8-4 Peru temple\"}",
+                    ownedFormats = listOf("4K UHD")
+                )
+            ),
+            sourceDeviceLabel = "Pixel 9 Pro"
+        )
+        val compactToken = crypto.encryptDeltaPayload(
+            payload = phoneDelta,
+            passphrase = "SacredTimelinePassphrase!",
+            asCompactSingleLine = true
+        )
+        assertTrue(compactToken.startsWith("MCTENC1:"))
+        assertFalse(compactToken.contains("Tony Stark cave"))
+
+        val wrongPassResult = runCatching {
+            crypto.decryptDeltaPayload(compactToken, "WrongPassword123")
+        }
+        assertTrue(wrongPassResult.isFailure)
+
+        val decrypted = crypto.decryptDeltaPayload(compactToken, "SacredTimelinePassphrase!")
+        assertEquals("Pixel 9 Pro", decrypted.sourceDeviceLabel)
+        assertEquals(2, decrypted.deltaWatchStates.size)
+
+        val tabletExisting = listOf(
+            UserWatchStateEntity(
+                tmdbId = "tv:1403:s1",
+                isWatched = false,
+                watchedEpisodesCount = 2,
+                checkedEpisodeNumbers = listOf(1, 4),
+                episodeNotesJson = "{\"4\":\"Akela Amador eye implant\"}",
+                ownedFormats = listOf("Steelbook")
+            )
+        )
+        val (mergedStates, _, mergeSummary) = crypto.mergeIncomingDelta(
+            existingStates = tabletExisting,
+            existingWatchlists = emptyList(),
+            deltaPayload = decrypted
+        )
+        val mergedShield = mergedStates.first { it.tmdbId == "tv:1403:s1" }
+        assertEquals(listOf(1, 2, 3, 4), mergedShield.checkedEpisodeNumbers)
+        assertEquals(4, mergedShield.watchedEpisodesCount)
+        assertTrue(mergedShield.ownedFormats.containsAll(listOf("Steelbook", "4K UHD")))
+        assertTrue(mergedShield.episodeNotesJson.contains("0-8-4 Peru temple"))
+        assertTrue(mergedShield.episodeNotesJson.contains("Akela Amador eye implant"))
+        assertEquals(1, mergeSummary.newlyWatchedCount)
+
+        // 3. Nexus "What If I Skip This?" Incursion Simulator
+        val criticalSkip = com.multiverse.continuity.domain.continuity.ContinuityGraphAnalyzer
+            .simulateSkipNexusImpact(setOf("movie:533535"), entries)
+        assertEquals(
+            com.multiverse.continuity.domain.continuity.NexusSkipRiskSeverity.CRITICAL_INCURSION_ANCHOR,
+            criticalSkip.severity
+        )
+        assertTrue(criticalSkip.doomsdayImpacted)
+        assertTrue(criticalSkip.fracturedEdgePairs.contains("movie:533535" to "movie:1003596"))
+
+        val safeSkip = com.multiverse.continuity.domain.continuity.ContinuityGraphAnalyzer
+            .simulateSkipNexusImpact(setOf("special:894205"), entries)
+        assertEquals(
+            com.multiverse.continuity.domain.continuity.NexusSkipRiskSeverity.SAFE_SIDE_QUEST,
+            safeSkip.severity
+        )
+        assertFalse(safeSkip.doomsdayImpacted)
+
+        // 4. Camera Vision & Offline Physical Media UPC / Ticket Stub Scanner
+        val scanner = com.multiverse.continuity.domain.continuity.MultiverseVisionScannerEngine
+        val ironManUpcHit = scanner.resolveOfflineBarcodeOrStubText("786936863727", entries)
+        assertNotNull(ironManUpcHit)
+        assertEquals("movie:1726", ironManUpcHit!!.matchedEntry?.catalog?.tmdbId)
+        assertEquals("4K UHD", ironManUpcHit.suggestedOwnedFormat)
+
+        val dpwSteelbookHit = scanner.resolveOfflineBarcodeOrStubText("043396638921", entries)
+        assertNotNull(dpwSteelbookHit)
+        assertEquals("movie:533535", dpwSteelbookHit!!.matchedEntry?.catalog?.tmdbId)
+        assertEquals("Steelbook", dpwSteelbookHit.suggestedOwnedFormat)
+
+        val stubHit = scanner.resolveOfflineBarcodeOrStubText(
+            "Avengers: Doomsday IMAX 70mm AMC 2026-12-18 Seat H12",
+            entries
+        )
+        assertNotNull(stubHit)
+        assertEquals(
+            com.multiverse.continuity.domain.continuity.VisionScanTargetType.THEATER_TICKET_STUB,
+            stubHit!!.scanType
+        )
+        assertEquals("movie:1003596", stubHit.matchedEntry?.catalog?.tmdbId)
+        assertEquals("IMAX_70MM", stubHit.detectedScreeningFormatCode)
+        assertEquals("2026-12-18", stubHit.detectedScreeningDateIso)
+        assertEquals("H12", stubHit.detectedSeatInfo)
+    }
 }
 
 

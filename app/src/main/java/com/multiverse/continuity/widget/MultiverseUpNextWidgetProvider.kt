@@ -107,6 +107,11 @@ class MultiverseUpNextWidgetProvider : AppWidgetProvider() {
                 action = ACTION_REFRESH_WIDGETS
             }
             context.sendBroadcast(miniIntent)
+
+            val deckIntent = Intent(context, MultiverseInteractiveDeckWidgetProvider::class.java).apply {
+                action = ACTION_REFRESH_WIDGETS
+            }
+            context.sendBroadcast(deckIntent)
         }
 
         private suspend fun renderWidgetsInternal(

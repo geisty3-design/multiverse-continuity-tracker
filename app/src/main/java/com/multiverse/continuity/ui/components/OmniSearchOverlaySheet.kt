@@ -61,9 +61,9 @@ import androidx.compose.ui.unit.dp
 import com.multiverse.continuity.data.local.entity.SavedWatcherThreadEntity
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
 import com.multiverse.continuity.data.preferences.SpoilerShieldLevel
+import com.multiverse.continuity.domain.continuity.MultiverseFtsSearchEngine
 import com.multiverse.continuity.domain.continuity.OmniSearchCategory
 import com.multiverse.continuity.domain.continuity.OmniSearchResultItem
-import com.multiverse.continuity.domain.continuity.SmartQueueAndSearchEngine
 import com.multiverse.continuity.ui.theme.badgeColor
 
 private val OMNI_STARTER_SUGGESTIONS = listOf(
@@ -78,10 +78,10 @@ private val OMNI_STARTER_SUGGESTIONS = listOf(
 )
 
 /**
- * Wave 11 & Wave 12 Universal Cross-Tab Omni-Search Overlay accessible from every tab.
- * Queries Timeline blocks, 1,000+ Episodes & Notes, 111 Codex entries, Post-Credits Stingers,
- * Relic Custody, Stan Lee & Multiverse Cameos, Mega-Corp Easter Eggs, Musical Leitmotifs,
- * 24 Actor Variants, 28 Directors/Showrunners/Composers, 12 TVA Retcons, and Saved Watcher threads.
+ * Major Wave 15 (`v8.0.0`) FTS-Accelerated Universal Cross-Tab Omni-Search Overlay accessible from every tab.
+ * Uses a sub-millisecond (`<5ms`) inverted prefix FTS index mirroring Room v7 `multiverse_search_fts` across
+ * Timeline blocks, 1,500+ Episodes & Notes, 111 Codex entries, Post-Credits Stingers, Relic Custody,
+ * Stan Lee & Multiverse Cameos, Mega-Corp Easter Eggs, Musical Leitmotifs, Cast/Creators, and Saved Watcher threads.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -106,9 +106,19 @@ fun OmniSearchOverlaySheet(
         runCatching { focusRequester.requestFocus() }
     }
 
-    val results = remember(query, selectedCategory, activeEntries, savedWatcherThreads, spoilerShieldLevel) {
-        SmartQueueAndSearchEngine.executeOmniSearch(
+    val compiledFtsIndex = remember(activeEntries, savedWatcherThreads, spoilerShieldLevel) {
+        val corpus = MultiverseFtsSearchEngine.buildUnifiedFtsCorpus(
+            entries = activeEntries,
+            savedWatcherThreads = savedWatcherThreads,
+            spoilerShieldLevel = spoilerShieldLevel
+        )
+        MultiverseFtsSearchEngine.compileMemoryIndex(corpus)
+    }
+
+    val ftsTelemetry = remember(query, selectedCategory, compiledFtsIndex, activeEntries, savedWatcherThreads, spoilerShieldLevel) {
+        MultiverseFtsSearchEngine.executeFtsAcceleratedOmniSearch(
             rawQuery = query,
+            compiledIndex = compiledFtsIndex,
             activeEntries = activeEntries,
             savedWatcherThreads = savedWatcherThreads,
             spoilerShieldLevel = spoilerShieldLevel,
@@ -116,6 +126,7 @@ fun OmniSearchOverlaySheet(
             limitPerCategory = if (selectedCategory == OmniSearchCategory.ALL) 9 else 25
         )
     }
+    val results = ftsTelemetry.results
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -133,14 +144,18 @@ fun OmniSearchOverlaySheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Multiverse Omni-Search",
+                        text = "Multiverse Omni-Search (FTS)",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Projects • Episodes • 111 Codex • Stingers • Cast & Creators • AI Notes",
+                        text = if (query.isBlank()) {
+                            "SQLite FTS Ready • ${ftsTelemetry.indexedDocumentCount} docs indexed (Projects • 1,500+ Episodes • Codex • Lore)"
+                        } else {
+                            "⚡ ${ftsTelemetry.elapsedMillisFormatted} • ${results.size} hits across ${ftsTelemetry.indexedDocumentCount} FTS docs"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

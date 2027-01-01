@@ -37,6 +37,7 @@ class MultiverseRepository(
     private val customWatchlistDao: com.multiverse.continuity.data.local.dao.CustomWatchlistDao,
     private val episodeDetailDao: com.multiverse.continuity.data.local.dao.EpisodeDetailDao? = null,
     private val vaultAndLoreDao: com.multiverse.continuity.data.local.dao.VaultAndLoreDao? = null,
+    private val searchFtsDao: com.multiverse.continuity.data.local.dao.MultiverseSearchFtsDao? = null,
     private val seedCatalogLoader: SeedCatalogLoader,
     private val settingsDataStore: AppSettingsDataStore,
     private val tmdbApiService: TmdbApiService,
@@ -346,7 +347,28 @@ class MultiverseRepository(
                 settingsDataStore.recordAppliedSeedVersion(envelope.schemaVersion)
             }
         }
+        runCatching { refreshSqliteFtsIndex() }
         onHomeWidgetRefreshRequested()
+    }
+
+    /**
+     * Major Wave 15 (`v8.0.0`) #7:
+     * Rebuilds Room v7's SQLite FTS virtual table (`multiverse_search_fts`) across all catalog overviews,
+     * 1,500+ offline & cached TMDB TV episodes, 111 Codex entries, Relic/Cameo lore, and personal reviews.
+     */
+    suspend fun refreshSqliteFtsIndex(): Int = withContext(Dispatchers.IO) {
+        val ftsDao = searchFtsDao ?: return@withContext 0
+        val entries = mediaCatalogDao.getAllTimelineEntriesSnapshot()
+        val episodes = episodeDetailDao?.getAllEpisodesSnapshot().orEmpty()
+        val shield = settingsDataStore.getSnapshot().spoilerShieldLevel
+        val docs = com.multiverse.continuity.domain.continuity.MultiverseFtsSearchEngine
+            .buildUnifiedFtsCorpus(
+                entries = entries,
+                cachedEpisodes = episodes,
+                spoilerShieldLevel = shield
+            )
+        ftsDao.rebuildFtsIndex(docs)
+        docs.size
     }
 
     /**
@@ -724,6 +746,40 @@ class MultiverseRepository(
         onHomeWidgetRefreshRequested()
         onWatchStateMutated(tmdbId)
     }
+
+    /**
+     * Major Wave 15 (`v8.0.0`) #6:
+     * Checks off a specific individual episode directly from the 4x3 Home-Screen Episode Checklist Widget,
+     * advancing `checkedEpisodeNumbers`, `watchedEpisodesCount`, and `isWatched` when the block completes.
+     */
+    suspend fun checkSpecificEpisodeFromWidget(tmdbId: String, episodeNumber: Int) =
+        withContext(Dispatchers.IO) {
+            val catalog = mediaCatalogDao.getById(tmdbId) ?: return@withContext
+            val bounds = parseEpisodeBounds(catalog)
+            val totalInBlock = bounds.count().coerceAtLeast(1)
+            val prev = userWatchStateDao.getById(tmdbId)
+            val base = prev ?: UserWatchStateEntity(tmdbId = tmdbId)
+
+            // Backfill implicitly watched leading episodes if count > checked set size
+            val implicitSet = bounds.take(base.watchedEpisodesCount.coerceAtLeast(0)).toSet()
+            val updatedChecked = (base.checkedEpisodeNumbers.toSet() + implicitSet + episodeNumber)
+                .filter { it in bounds }
+                .sorted()
+            val newWatchedCount = updatedChecked.size.coerceIn(0, totalInBlock)
+            val blockCompleted = newWatchedCount >= totalInBlock
+            val today = LocalDate.now().toString()
+
+            userWatchStateDao.upsertWatchState(
+                base.copy(
+                    isWatched = base.isWatched || blockCompleted,
+                    watchedDate = if (blockCompleted) (base.watchedDate ?: today) else base.watchedDate,
+                    watchedEpisodesCount = newWatchedCount,
+                    checkedEpisodeNumbers = updatedChecked
+                )
+            )
+            onHomeWidgetRefreshRequested()
+            onWatchStateMutated(tmdbId)
+        }
 
     suspend fun saveUserWatchState(watchState: UserWatchStateEntity) {
         userWatchStateDao.upsertWatchState(watchState)

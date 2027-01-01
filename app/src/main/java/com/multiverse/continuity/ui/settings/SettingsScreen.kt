@@ -1,5 +1,8 @@
 package com.multiverse.continuity.ui.settings
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -31,6 +34,7 @@ import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.InstallMobile
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
@@ -74,6 +78,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -105,6 +110,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     onNavigateBack: () -> Unit
 ) {
+    val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -131,10 +137,15 @@ fun SettingsScreen(
     var gistId by rememberSaveable(state.savedSettings.githubGistId) {
         mutableStateOf(state.savedSettings.githubGistId)
     }
+    var vaultPassphrase by rememberSaveable(state.savedSettings.vaultEncryptionPassphrase) {
+        mutableStateOf(state.savedSettings.vaultEncryptionPassphrase)
+    }
 
     var showTmdbToken by remember { mutableStateOf(false) }
     var showGeminiKey by remember { mutableStateOf(false) }
     var showGistToken by remember { mutableStateOf(false) }
+    var showVaultPassphrase by remember { mutableStateOf(false) }
+    var incomingEncryptedDeltaDraft by remember { mutableStateOf("") }
     var newProfileNameDraft by remember { mutableStateOf("") }
     var newProfileCrest by remember { mutableStateOf(ProfileAvatarCrest.EARTH_616) }
     var cloneCurrentForNewProfile by remember { mutableStateOf(false) }
@@ -1050,6 +1061,115 @@ fun SettingsScreen(
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Text("Pull & Diff Gist")
+                                    }
+                                }
+
+                                HorizontalDivider()
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Lock,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = "AES-256-GCM Encrypted Delta Sync",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                        Text(
+                                            text = "End-to-end client-encrypts Gist & multi-device delta packets across Phone, Tablet, Android TV & Pixel Watch 4.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Switch(
+                                        checked = state.savedSettings.encryptedVaultSyncEnabled,
+                                        onCheckedChange = { enabled ->
+                                            viewModel.updateEncryptedVaultSyncConfig(vaultPassphrase, enabled)
+                                        }
+                                    )
+                                }
+
+                                OutlinedTextField(
+                                    value = vaultPassphrase,
+                                    onValueChange = { vaultPassphrase = it },
+                                    label = { Text("Vault Encryption Passphrase (PBKDF2-SHA256)") },
+                                    placeholder = { Text("4+ character passphrase (never leaves your devices)") },
+                                    singleLine = true,
+                                    visualTransformation = if (showVaultPassphrase) VisualTransformation.None else PasswordVisualTransformation(),
+                                    trailingIcon = {
+                                        IconButton(onClick = { showVaultPassphrase = !showVaultPassphrase }) {
+                                            Icon(
+                                                imageVector = if (showVaultPassphrase) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                                contentDescription = "Toggle Encryption Passphrase Visibility"
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            viewModel.updateEncryptedVaultSyncConfig(
+                                                passphrase = vaultPassphrase,
+                                                enabled = state.savedSettings.encryptedVaultSyncEnabled || vaultPassphrase.trim().length >= 4
+                                            )
+                                        },
+                                        enabled = vaultPassphrase.trim().length >= 4,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("Save Passphrase")
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            viewModel.copyEncryptedDeltaTokenToClipboard(vaultPassphrase) { token ->
+                                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                cm?.setPrimaryClip(ClipData.newPlainText("Multiverse Encrypted Delta", token))
+                                            }
+                                        },
+                                        enabled = vaultPassphrase.trim().length >= 4,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("Copy MCTENC1 Packet")
+                                    }
+                                }
+
+                                OutlinedTextField(
+                                    value = incomingEncryptedDeltaDraft,
+                                    onValueChange = { incomingEncryptedDeltaDraft = it },
+                                    label = { Text("Paste MCTENC1: Encrypted Delta Packet (from Phone / Tablet / TV)") },
+                                    placeholder = { Text("MCTENC1:...") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                if (incomingEncryptedDeltaDraft.isNotBlank()) {
+                                    Button(
+                                        onClick = {
+                                            viewModel.importEncryptedDeltaTokenNow(incomingEncryptedDeltaDraft, vaultPassphrase)
+                                            incomingEncryptedDeltaDraft = ""
+                                        },
+                                        enabled = vaultPassphrase.isNotBlank() && !state.isVaultNetworkBusy,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("Decrypt & Conflict-Free Merge Delta")
                                     }
                                 }
                             }

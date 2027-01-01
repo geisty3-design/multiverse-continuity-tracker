@@ -182,6 +182,53 @@ class SettingsViewModel(
         }
     }
 
+    fun updateEncryptedVaultSyncConfig(passphrase: String, enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.updateEncryptedVaultSyncConfig(passphrase, enabled)
+            feedbackMessage.value = if (enabled) {
+                "AES-256-GCM End-to-End Encrypted Delta Sync enabled."
+            } else {
+                "Encrypted Delta Sync disabled (standard JSON vault mode)."
+            }
+        }
+    }
+
+    fun copyEncryptedDeltaTokenToClipboard(passphraseDraft: String, onTokenReady: (String) -> Unit) {
+        viewModelScope.launch {
+            if (passphraseDraft.trim().length >= 4) {
+                settingsDataStore.updateEncryptedVaultSyncConfig(
+                    passphrase = passphraseDraft,
+                    enabled = settingsDataStore.getSnapshot().encryptedVaultSyncEnabled
+                )
+            }
+            backupManager.buildEncryptedDeltaToken(passphraseDraft).fold(
+                onSuccess = { token ->
+                    onTokenReady(token)
+                    feedbackMessage.value = "Copied AES-256-GCM encrypted MCTENC1 delta packet to clipboard!"
+                },
+                onFailure = { err ->
+                    feedbackMessage.value = "Encrypt failed: ${err.localizedMessage}"
+                }
+            )
+        }
+    }
+
+    fun importEncryptedDeltaTokenNow(rawEncryptedPacket: String, passphraseDraft: String) {
+        viewModelScope.launch {
+            isVaultNetworkBusy.value = true
+            backupManager.importEncryptedDeltaToken(rawEncryptedPacket, passphraseDraft).fold(
+                onSuccess = { summary ->
+                    feedbackMessage.value =
+                        "Decrypted & merged ${summary.incomingDeltaCount} delta records from ${summary.sourceDeviceLabel} (+${summary.newlyWatchedCount} watched, +${summary.episodeAdvancesCount} episode advances)!"
+                },
+                onFailure = { err ->
+                    feedbackMessage.value = "Delta decrypt failed: ${err.localizedMessage}"
+                }
+            )
+            isVaultNetworkBusy.value = false
+        }
+    }
+
     fun setThemePreferences(palette: MultiverseThemePalette, pureAmoledBlack: Boolean) {
         viewModelScope.launch {
             settingsDataStore.setThemePreferences(palette, pureAmoledBlack)

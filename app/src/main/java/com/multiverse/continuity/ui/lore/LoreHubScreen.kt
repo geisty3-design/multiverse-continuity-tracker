@@ -121,6 +121,7 @@ import com.multiverse.continuity.domain.lore.WatcherMoodVibe
 import com.multiverse.continuity.domain.lore.WatcherQuizQuestion
 import com.multiverse.continuity.domain.lore.WatcherReply
 import com.multiverse.continuity.domain.lore.WorldBuildingAndCameoCatalog
+import com.multiverse.continuity.ui.components.WatcherLiveVoiceSessionCard
 import com.multiverse.continuity.ui.components.rememberWatcherSpeechNarrator
 import com.multiverse.continuity.ui.theme.badgeColor
 import kotlinx.coroutines.launch
@@ -346,6 +347,7 @@ private fun WatcherAiSection(
     }
     var isAsking by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf<List<Pair<String, WatcherReply>>>(emptyList()) }
+    var liveVoiceContinuousLoop by rememberSaveable { mutableStateOf(true) }
     var savedSearchQuery by rememberSaveable { mutableStateOf("") }
     var pinnedSavedOnly by rememberSaveable { mutableStateOf(false) }
 
@@ -887,17 +889,30 @@ private fun WatcherAiSection(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Ask The Watcher 2.0 (Multi-Turn Q&A)",
+                                        text = "Ask The Watcher 3.0 (Live Voice & Multi-Turn Q&A)",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = "Grounded in your ${activeEntries.count { it.isWatched }} watched entries (Gemini AI or ${MultiverseCodexCatalog.CODEX_ENTRIES.size}-entry offline archive)",
+                                        text = "Grounded in your ${activeEntries.count { it.isWatched }} watched entries (Gemini Helium or ${MultiverseCodexCatalog.CODEX_ENTRIES.size}-entry offline archive)",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
+
+                            // Major Wave 15 (v8.0.0) #1: Hands-Free Voice-Interactive "Ask The Watcher Live" Mode
+                            WatcherLiveVoiceSessionCard(
+                                narrator = speechNarrator,
+                                isWatcherBusy = isAsking,
+                                latestReply = history.firstOrNull()?.second,
+                                replyTurnToken = history.size,
+                                continuousLoopEnabled = liveVoiceContinuousLoop,
+                                onToggleContinuousLoop = { liveVoiceContinuousLoop = it },
+                                onSpokenQuestionCaptured = { spokenQuestion ->
+                                    submitPrompt(spokenQuestion)
+                                }
+                            )
 
                             // Wave 7 #1: 1-Tap "Before You Press Play" Primer for active Up Next block
                             upNextEntry?.let { next ->

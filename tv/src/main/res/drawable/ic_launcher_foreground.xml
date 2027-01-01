@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Back half of tilted Sacred Timeline / Quantum orbital rings -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="-26">
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M21,54 A33,13.5 0 1,1 87,54 A33,13.5 0 1,1 21,54 Z"
+            android:strokeWidth="2.2"
+            android:strokeAlpha="0.88"
+            android:strokeColor="#FFFBBF24" />
+    </group>
+
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="26">
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M21,54 A33,13.5 0 1,1 87,54 A33,13.5 0 1,1 21,54 Z"
+            android:strokeWidth="2.0"
+            android:strokeAlpha="0.85"
+            android:strokeColor="#FF38BDF8" />
+    </group>
+
+    <!-- Classic Marvel-Red Heroic Comic Plaque (centered inside 66dp safe zone) -->
+    <path
+        android:pathData="M31,35 C31,32.24 33.24,30 36,30 L72,30 C74.76,30 77,32.24 77,35 L77,73 C77,75.76 74.76,78 72,78 L36,78 C33.24,78 31,75.76 31,73 Z"
+        android:strokeWidth="1.8"
+        android:strokeColor="#FFFDE68A">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="77"
+                android:endY="78"
+                android:startX="31"
+                android:startY="30"
+                android:type="linear">
+                <item
+                    android:color="#FFF03E3E"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FFE23636"
+                    android:offset="0.5" />
+                <item
+                    android:color="#FF991B1B"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle top comic gloss highlight inside the Marvel-red plaque -->
+    <path
+        android:fillColor="#26FFFFFF"
+        android:pathData="M33,35 C33,33.34 34.34,32 36,32 L72,32 C73.66,32 75,33.34 75,35 L75,45 L33,51 Z" />
+
+    <!-- Bold geometric comic "M" monogram -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M37.5,69 L37.5,39 L45.2,39 L54,55.2 L62.8,39 L70.5,39 L70.5,69 L63.5,69 L63.5,51.6 L56.4,64.4 L51.6,64.4 L44.5,51.6 L44.5,69 Z" />
+
+    <!-- Front-crossing golden multiverse timeline arc & nexus nodes -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="-26">
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M21,54 A33,13.5 0 0,0 87,54"
+            android:strokeWidth="2.5"
+            android:strokeColor="#FFFBBF24" />
+    </group>
+
+    <!-- Glowing 4-point Multiverse Incursion Star at top-right badge corner -->
+    <path
+        android:fillColor="#FFFEF08A"
+        android:pathData="M75,25 L76.6,29.4 L81,31 L76.6,32.6 L75,37 L73.4,32.6 L69,31 L73.4,29.4 Z" />
+
+    <!-- Timeline branch node dots (Earth-616 cyan & TVA gold) -->
+    <path
+        android:fillColor="#FF38BDF8"
+        android:pathData="M25,67 A2.6,2.6 0 1,1 24.99,67 Z" />
+    <path
+        android:fillColor="#FFFBBF24"
+        android:pathData="M83,67 A2.4,2.4 0 1,1 82.99,67 Z" />
+</vector>

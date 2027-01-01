@@ -17,6 +17,9 @@ interface EpisodeDetailDao {
     )
     suspend fun getSeasonEpisodes(seriesId: Int, seasonNumber: Int): List<EpisodeDetailEntity>
 
+    @Query("SELECT * FROM episode_details")
+    suspend fun getAllEpisodesSnapshot(): List<EpisodeDetailEntity>
+
     @Upsert
     suspend fun upsertAll(episodes: List<EpisodeDetailEntity>)
 }

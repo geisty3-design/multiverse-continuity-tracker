@@ -492,6 +492,17 @@ class TimelineViewModel(
         }
     }
 
+    fun logScannedPhysicalDiscFormat(entry: TimelineEntryRelation, formatLabel: String) {
+        val cleanFormat = formatLabel.trim().ifBlank { "4K UHD" }
+        viewModelScope.launch {
+            repository.batchApplyMultiSelectPatch(
+                tmdbIds = listOf(entry.catalog.tmdbId),
+                addOwnedFormats = listOf(cleanFormat)
+            )
+            statusBanner.value = "Logged $cleanFormat physical ownership for \"${entry.catalog.title}\"."
+        }
+    }
+
     fun toggleSpottedCreatorCameo(cameoId: String) {
         viewModelScope.launch {
             settingsDataStore.toggleSpottedCreatorCameo(cameoId)

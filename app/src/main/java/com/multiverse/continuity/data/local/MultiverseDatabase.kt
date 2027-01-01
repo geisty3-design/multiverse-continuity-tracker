@@ -10,11 +10,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.multiverse.continuity.data.local.dao.CustomWatchlistDao
 import com.multiverse.continuity.data.local.dao.EpisodeDetailDao
 import com.multiverse.continuity.data.local.dao.MediaCatalogDao
+import com.multiverse.continuity.data.local.dao.MultiverseSearchFtsDao
 import com.multiverse.continuity.data.local.dao.UserWatchStateDao
 import com.multiverse.continuity.data.local.dao.VaultAndLoreDao
 import com.multiverse.continuity.data.local.entity.CustomWatchlistEntity
 import com.multiverse.continuity.data.local.entity.EpisodeDetailEntity
 import com.multiverse.continuity.data.local.entity.MediaCatalogEntity
+import com.multiverse.continuity.data.local.entity.MultiverseSearchFtsEntity
 import com.multiverse.continuity.data.local.entity.SavedWatcherThreadEntity
 import com.multiverse.continuity.data.local.entity.SyncChangelogEntity
 import com.multiverse.continuity.data.local.entity.UserWatchStateEntity
@@ -28,9 +30,10 @@ import com.multiverse.continuity.data.local.entity.ViewerProfileEntity
         EpisodeDetailEntity::class,
         ViewerProfileEntity::class,
         SavedWatcherThreadEntity::class,
-        SyncChangelogEntity::class
+        SyncChangelogEntity::class,
+        MultiverseSearchFtsEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 @TypeConverters(RoomConverters::class)
@@ -41,6 +44,7 @@ abstract class MultiverseDatabase : RoomDatabase() {
     abstract fun customWatchlistDao(): CustomWatchlistDao
     abstract fun episodeDetailDao(): EpisodeDetailDao
     abstract fun vaultAndLoreDao(): VaultAndLoreDao
+    abstract fun searchFtsDao(): MultiverseSearchFtsDao
 
     companion object {
         private const val DATABASE_NAME = "multiverse_continuity.db"
@@ -162,6 +166,19 @@ abstract class MultiverseDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Major Wave 15 (v8.0.0) #7:
+         * Non-destructive Room v7 migration adding the SQLite FTS full-text index table (`multiverse_search_fts`)
+         * while leaving `media_catalog`, `user_watch_state`, `viewer_profiles`, and all personal logs 100% untouched.
+         */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE VIRTUAL TABLE IF NOT EXISTS `multiverse_search_fts` USING FTS4(`docKey` TEXT NOT NULL, `category` TEXT NOT NULL, `targetId` TEXT NOT NULL, `title` TEXT NOT NULL, `subtitle` TEXT NOT NULL, `bodyText` TEXT NOT NULL, `earthName` TEXT NOT NULL)"
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: MultiverseDatabase? = null
 
@@ -177,7 +194,8 @@ abstract class MultiverseDatabase : RoomDatabase() {
                         MIGRATION_2_3,
                         MIGRATION_3_4,
                         MIGRATION_4_5,
-                        MIGRATION_5_6
+                        MIGRATION_5_6,
+                        MIGRATION_6_7
                     )
                     .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = false)
                     .build()

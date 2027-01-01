@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.PlaylistAddCheck
 import androidx.compose.material.icons.filled.PlusOne
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -123,6 +124,7 @@ import com.multiverse.continuity.domain.lore.WatcherContinuityEngine
 import com.multiverse.continuity.domain.lore.WatcherReply
 import com.multiverse.continuity.ui.components.MultiversePosterThumbnail
 import com.multiverse.continuity.ui.components.OmniSearchOverlaySheet
+import com.multiverse.continuity.ui.components.VisionScannerSheet
 import com.multiverse.continuity.ui.graph.MultiverseGraphScreen
 import com.multiverse.continuity.ui.lore.LoreDeepJumpRequest
 import com.multiverse.continuity.ui.lore.LoreHubScreen
@@ -259,6 +261,7 @@ private fun MultiverseAppShell(
     var showSettingsScreen by rememberSaveable { mutableStateOf(false) }
     var showSearchBar by rememberSaveable { mutableStateOf(false) }
     var showOmniSearchOverlay by rememberSaveable { mutableStateOf(false) }
+    var showVisionScannerSheet by rememberSaveable { mutableStateOf(false) }
     var splitPaneEnabled by rememberSaveable { mutableStateOf(true) }
     var showOtaUpdateDialog by rememberSaveable { mutableStateOf(false) }
     var showQuickProfileDialog by rememberSaveable { mutableStateOf(false) }
@@ -466,6 +469,12 @@ private fun MultiverseAppShell(
                     actions = {
                         IconButton(onClick = { showOmniSearchOverlay = true }) {
                             Icon(Icons.Default.Search, contentDescription = "Universal Omni-Search")
+                        }
+                        IconButton(onClick = { showVisionScannerSheet = true }) {
+                            Icon(
+                                Icons.Default.QrCodeScanner,
+                                contentDescription = "Camera Vision & UPC Barcode Scanner"
+                            )
                         }
                         if (isExpandedWindow) {
                             IconButton(onClick = { splitPaneEnabled = !splitPaneEnabled }) {
@@ -1330,6 +1339,35 @@ private fun MultiverseAppShell(
             loadStreamingProviders = timelineViewModel::loadStreamingProviders,
             loadOfficialVideoLinks = timelineViewModel::loadOfficialVideoLinks,
             loadBlockEpisodes = timelineViewModel::loadBlockEpisodes
+        )
+    }
+
+    if (showVisionScannerSheet) {
+        VisionScannerSheet(
+            activeEntries = state.activeEntries,
+            activeProfileId = state.activeProfileId,
+            geminiApiKey = settingsState.savedSettings.geminiApiKey,
+            geminiApiService = container.geminiApiService,
+            onDismiss = { showVisionScannerSheet = false },
+            onOpenContinuityCard = { target ->
+                showVisionScannerSheet = false
+                handleEntryTapWithEpisode(target, null)
+            },
+            onLogPhysicalDiscFormat = { entry, formatLabel ->
+                timelineViewModel.logScannedPhysicalDiscFormat(entry, formatLabel)
+            },
+            onSaveScannedTicketStub = { stub ->
+                timelineViewModel.saveTicketStubMemory(stub)
+            },
+            onPlaySixtySecondPrimer = { entry, onReadyToSpeak ->
+                coroutineScope.launch {
+                    val reply = container.watcherEngine.generateBeforeYouPressPlayPrimer(
+                        targetEntry = entry,
+                        activeEntries = state.activeEntries
+                    )
+                    onReadyToSpeak(reply.title, reply.answerMarkdown)
+                }
+            }
         )
     }
 

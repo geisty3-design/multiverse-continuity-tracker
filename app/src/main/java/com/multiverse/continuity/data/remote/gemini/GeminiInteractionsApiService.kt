@@ -2,6 +2,7 @@ package com.multiverse.continuity.data.remote.gemini
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import retrofit2.http.Body
 import retrofit2.http.Header
@@ -23,6 +24,20 @@ data class CreateInteractionRequestDto(
         const val DEFAULT_GEMINI_MODEL = "gemini-helium"
     }
 }
+
+/**
+ * Major Wave 15 (`v8.0.0`) #2:
+ * Multimodal Interactions API request supporting `[ImageContent, TextContent]` input blocks
+ * (`{"type": "image", "mime_type": "image/jpeg", "data": "<base64>"}`) with structured JSON output.
+ */
+@Serializable
+data class CreateMultimodalInteractionRequestDto(
+    val model: String = CreateInteractionRequestDto.DEFAULT_GEMINI_MODEL,
+    val input: JsonArray,
+    val store: Boolean = false,
+    @SerialName("response_format")
+    val responseFormat: TextJsonSchemaResponseFormatDto
+)
 
 @Serializable
 data class TextJsonSchemaResponseFormatDto(
@@ -83,6 +98,15 @@ interface GeminiInteractionsApiService {
         @Header("Api-Revision") apiRevision: String = "2026-05-20",
         @Body body: CreateInteractionRequestDto
     ): InteractionResponseDto
+
+    @POST("v1/interactions")
+    suspend fun createMultimodalInteraction(
+        @Header("x-goog-api-key") apiKey: String,
+        @Header("Api-Revision") apiRevision: String = "2026-05-20",
+        @Body body: CreateMultimodalInteractionRequestDto
+    ): InteractionResponseDto {
+        throw UnsupportedOperationException("Multimodal interaction not mocked")
+    }
 
     companion object {
         const val BASE_URL = "https://generativelanguage.googleapis.com/"

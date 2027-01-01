@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LockOpen
@@ -80,6 +81,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
@@ -102,6 +104,7 @@ import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
 import com.multiverse.continuity.domain.continuity.CausalEdgeType
 import com.multiverse.continuity.domain.continuity.ContinuityGraphAnalyzer
 import com.multiverse.continuity.domain.continuity.GraphEdge
+import com.multiverse.continuity.domain.continuity.NexusSkipRiskSeverity
 import com.multiverse.continuity.ui.theme.SacredAmber
 import com.multiverse.continuity.ui.theme.YggdrasilEmerald
 import com.multiverse.continuity.ui.theme.badgeColor
@@ -199,6 +202,8 @@ fun MultiverseGraphScreen(
     var searchQuery by remember { mutableStateOf("") }
     var showReadyNextStrip by remember { mutableStateOf(false) }
     var showPathfinderBar by remember { mutableStateOf(false) }
+    var showSkipSimulator by remember { mutableStateOf(false) }
+    var simulatedSkippedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var pathStartId by remember { mutableStateOf<String?>("movie:1726") } // Iron Man
     var pathTargetId by remember { mutableStateOf<String?>("movie:1003596") } // Avengers: Doomsday
     var endpointPickerRole by remember { mutableStateOf<EndpointPickerRole?>(null) }
@@ -222,6 +227,17 @@ fun MultiverseGraphScreen(
     }
     val readyNextAll = remember(activeEntries) {
         ContinuityGraphAnalyzer.computeUnlockedReadyNextEntries(activeEntries)
+    }
+
+    val skipSimulationReport = remember(showSkipSimulator, simulatedSkippedIds, activeEntries) {
+        if (!showSkipSimulator || simulatedSkippedIds.isEmpty()) {
+            null
+        } else {
+            ContinuityGraphAnalyzer.simulateSkipNexusImpact(
+                skippedTmdbIds = simulatedSkippedIds,
+                entries = activeEntries
+            )
+        }
     }
 
     // Wave 3 #1: Shortest Directed Causal Chain + Multiverse Convergence Nexus Bridge
@@ -452,6 +468,23 @@ fun MultiverseGraphScreen(
                         Icons.Default.Route,
                         contentDescription = "Toggle A-to-B Pathfinder",
                         tint = if (showPathfinderBar) SacredAmber else MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        showSkipSimulator = !showSkipSimulator
+                        if (showSkipSimulator && simulatedSkippedIds.isEmpty() && selectedNodeId != null) {
+                            val candidate = byIdAll[selectedNodeId]
+                            if (candidate != null && candidate.catalog.tmdbId !in setOf("movie:1003596", "movie:1003598")) {
+                                simulatedSkippedIds = setOf(candidate.catalog.tmdbId)
+                            }
+                        }
+                    }
+                ) {
+                    Icon(
+                        Icons.Default.ContentCut,
+                        contentDescription = "Toggle What If I Skip This? Nexus Simulator",
+                        tint = if (showSkipSimulator) Color(0xFFF43F5E) else MaterialTheme.colorScheme.onSurface
                     )
                 }
                 IconButton(
@@ -773,6 +806,142 @@ fun MultiverseGraphScreen(
             }
         }
 
+        // Major Wave 15 (v8.0.0) #3: Interactive "Nexus Branch / What If I Skip This?" Incursion Simulator
+        if (showSkipSimulator) {
+            val presetSkipCandidates = listOf(
+                "tv:84958:s2" to "Loki S2",
+                "movie:533535" to "Deadpool & Wolverine",
+                "movie:986056" to "Thunderbolts*",
+                "movie:617126" to "Fantastic Four: First Steps",
+                "tv:138501:s1" to "Agatha All Along",
+                "tv:92749:s1" to "Moon Knight"
+            )
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, Color(0xFFF43F5E).copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "✂ Nexus \"What If I Skip This?\" Incursion Simulator",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFFB7185)
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (simulatedSkippedIds.isNotEmpty()) {
+                                TextButton(onClick = { simulatedSkippedIds = emptySet() }) {
+                                    Text("Reset", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                            IconButton(
+                                onClick = { showSkipSimulator = false },
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "Close Skip Simulator", modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        presetSkipCandidates.forEach { (tid, label) ->
+                            if (tid in byIdAll) {
+                                val active = tid in simulatedSkippedIds
+                                FilterChip(
+                                    selected = active,
+                                    onClick = {
+                                        simulatedSkippedIds = if (active) {
+                                            simulatedSkippedIds - tid
+                                        } else {
+                                            simulatedSkippedIds + tid
+                                        }
+                                        focusAndPanToEntryId(tid)
+                                    },
+                                    label = { Text("Skip $label?", style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+                    }
+
+                    val report = skipSimulationReport
+                    if (report == null) {
+                        Text(
+                            text = "Tap a preset above or select any graph node below and tap \"✂ Simulate Skip\" to preview exact broken downstream setups before Avengers: Doomsday & Secret Wars.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        val savedH = report.runtimeSavedMinutes / 60
+                        val savedM = report.runtimeSavedMinutes % 60
+                        val sevColor = when (report.severity) {
+                            NexusSkipRiskSeverity.SAFE_SIDE_QUEST -> YggdrasilEmerald
+                            NexusSkipRiskSeverity.MODERATE_LORE_GAP -> StingerCyan
+                            NexusSkipRiskSeverity.MAJOR_SAGA_BLIND_SPOT -> SacredAmber
+                            NexusSkipRiskSeverity.CRITICAL_INCURSION_ANCHOR -> Color(0xFFFB7185)
+                        }
+                        Text(
+                            text = "${report.severity.badgeLabel} • Saves ${savedH}h ${savedM}m • ${report.directBrokenSetups.size} direct broken setup${if (report.directBrokenSetups.size == 1) "" else "s"} (${report.transitiveImpactedIds.size} downstream nodes)",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = sevColor
+                        )
+                        Text(
+                            text = buildString {
+                                append(report.severity.summaryHeadline)
+                                if (report.doomsdayImpacted) append(" • ⚠ Impacts Avengers: Doomsday")
+                                if (report.secretWarsImpacted) append(" • ⚠ Impacts Avengers: Secret Wars")
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        val tentpoleNotes = (report.doomsdayMissingReasons + report.secretWarsMissingReasons).distinct().take(2)
+                        tentpoleNotes.forEach { reason ->
+                            Text(
+                                text = "• $reason",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = SacredAmber
+                            )
+                        }
+                        if (report.directBrokenSetups.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                report.directBrokenSetups.take(8).forEach { broken ->
+                                    AssistChip(
+                                        onClick = { focusAndPanToEntryId(broken.downstreamEntry.catalog.tmdbId) },
+                                        label = {
+                                            Text(
+                                                text = "⚠ ${broken.downstreamEntry.catalog.title} (${broken.edgeType.shortTag})",
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Clean Focus Cluster Row (+ optional expandable Arc Type filter)
         var showArcTypeFilters by remember { mutableStateOf(false) }
         Row(
@@ -939,6 +1108,8 @@ fun MultiverseGraphScreen(
 
                     if (maxOf(p0.x, p1.x) < -100f || minOf(p0.x, p1.x) > size.width + 100f) continue
 
+                    val isFracturedSkipEdge = showSkipSimulator &&
+                        skipSimulationReport?.fracturedEdgePairs?.contains(edge.fromTmdbId to edge.toTmdbId) == true
                     val isPathEdge = (edge.fromTmdbId to edge.toTmdbId) in shortestPathUndirectedPairs
                     val isPickedEdge = selectedEdge?.fromTmdbId == edge.fromTmdbId &&
                         selectedEdge?.toTmdbId == edge.toTmdbId
@@ -947,6 +1118,7 @@ fun MultiverseGraphScreen(
 
                     val baseTypeColor = edge.edgeType.arcTint()
                     val arcColor = when {
+                        isFracturedSkipEdge -> Color(0xFFF43F5E)
                         isPickedEdge || isPathEdge -> SacredAmber
                         isRelatedToSelected -> baseTypeColor
                         edgeTypeFilter != null -> baseTypeColor.copy(alpha = 0.8f)
@@ -957,6 +1129,7 @@ fun MultiverseGraphScreen(
                     }
 
                     val strokeW = when {
+                        isFracturedSkipEdge -> 4.6f
                         isPickedEdge || isPathEdge -> 5.4f
                         isRelatedToSelected || edgeTypeFilter != null -> 3.8f
                         edge.isCrossEarthIncursion -> 2.4f
@@ -975,15 +1148,26 @@ fun MultiverseGraphScreen(
                     drawPath(
                         path = path,
                         color = arcColor,
-                        style = Stroke(width = strokeW)
+                        style = Stroke(
+                            width = strokeW,
+                            pathEffect = if (isFracturedSkipEdge) {
+                                PathEffect.dashPathEffect(floatArrayOf(14f, 8f), 0f)
+                            } else {
+                                null
+                            }
+                        )
                     )
 
                     // Midpoint tappable causal type dot & directional arrowhead on active/zoomed edges
-                    if (isPickedEdge || isPathEdge || isRelatedToSelected || scale >= 0.72f) {
+                    if (isFracturedSkipEdge || isPickedEdge || isPathEdge || isRelatedToSelected || scale >= 0.72f) {
                         val midPt = evaluateCubicBezier(p0, c1, c2, p1, 0.5f)
                         drawCircle(
-                            color = if (isPickedEdge) SacredAmber else baseTypeColor.copy(alpha = 0.88f),
-                            radius = if (isPickedEdge || isPathEdge) 5.2f else 3.4f,
+                            color = when {
+                                isFracturedSkipEdge -> Color(0xFFFB7185)
+                                isPickedEdge -> SacredAmber
+                                else -> baseTypeColor.copy(alpha = 0.88f)
+                            },
+                            radius = if (isFracturedSkipEdge || isPickedEdge || isPathEdge) 5.2f else 3.4f,
                             center = midPt
                         )
                         val nearEnd = evaluateCubicBezier(p0, c1, c2, p1, 0.82f)
@@ -1003,9 +1187,10 @@ fun MultiverseGraphScreen(
                     }
                 }
 
-                // 3. Draw Timeline Nodes (with Wave 3 #3 Pulsing Ready-Next Ring & Blocker Badges)
+                // 3. Draw Timeline Nodes (with Wave 3 #3 Pulsing Ready-Next Ring, Blocker Badges & Wave 15 Skip Halos)
                 val pathIdSet = shortestPathIds.toSet()
                 val convergenceNexusId = pathResult?.convergenceNexusId
+                val impactedBySkipSet = skipSimulationReport?.transitiveImpactedIds.orEmpty()
                 for (node in positionedNodes) {
                     val center = toScreen(node.worldPos)
                     if (center.x !in -120f..(size.width + 120f) ||
@@ -1016,9 +1201,17 @@ fun MultiverseGraphScreen(
                     val isSelected = node.entry.catalog.tmdbId == selectedNodeId
                     val isOnShortestPath = node.entry.catalog.tmdbId in pathIdSet
                     val isConvergenceNexus = node.entry.catalog.tmdbId == convergenceNexusId
-                    val radius = (if (isSelected || isOnShortestPath) 21f else 16f) * scale.coerceIn(0.6f, 1.35f)
+                    val isSimulatedSkipped = showSkipSimulator && node.entry.catalog.tmdbId in simulatedSkippedIds
+                    val isDownstreamFractured = showSkipSimulator && node.entry.catalog.tmdbId in impactedBySkipSet
+                    val radius = (if (isSelected || isOnShortestPath || isSimulatedSkipped) 21f else 16f) * scale.coerceIn(0.6f, 1.35f)
 
-                    if (node.isUnlockedReady) {
+                    if (isSimulatedSkipped) {
+                        drawCircle(
+                            color = Color(0xFFF43F5E).copy(alpha = 0.36f),
+                            radius = radius * pulseMultiplier,
+                            center = center
+                        )
+                    } else if (node.isUnlockedReady) {
                         drawCircle(
                             color = YggdrasilEmerald.copy(alpha = 0.28f),
                             radius = radius * pulseMultiplier,
@@ -1026,9 +1219,13 @@ fun MultiverseGraphScreen(
                         )
                     }
 
-                    if (isSelected || isOnShortestPath) {
+                    if (isSelected || isOnShortestPath || isDownstreamFractured) {
                         drawCircle(
-                            color = (if (isConvergenceNexus) RelicViolet else SacredAmber).copy(alpha = 0.34f),
+                            color = when {
+                                isDownstreamFractured -> Color(0xFFF43F5E)
+                                isConvergenceNexus -> RelicViolet
+                                else -> SacredAmber
+                            }.copy(alpha = 0.32f),
                             radius = radius * 1.65f,
                             center = center
                         )
@@ -1036,6 +1233,7 @@ fun MultiverseGraphScreen(
 
                     drawCircle(
                         color = when {
+                            isSimulatedSkipped -> Color(0xFF4C0519)
                             node.entry.isWatched -> earthColor
                             node.isUnlockedReady -> Color(0xFF0F2D2A)
                             else -> Color(0xFF161D2E)
@@ -1045,6 +1243,8 @@ fun MultiverseGraphScreen(
                     )
                     drawCircle(
                         color = when {
+                            isSimulatedSkipped -> Color(0xFFFB7185)
+                            isDownstreamFractured -> SacredAmber
                             isConvergenceNexus -> RelicViolet
                             isSelected || isOnShortestPath -> SacredAmber
                             node.isUnlockedReady -> YggdrasilEmerald
@@ -1052,7 +1252,10 @@ fun MultiverseGraphScreen(
                         },
                         radius = radius,
                         center = center,
-                        style = Stroke(width = if (isSelected || isOnShortestPath || node.isUnlockedReady) 3.6f else 2.2f)
+                        style = Stroke(
+                            width = if (isSimulatedSkipped || isSelected || isOnShortestPath || node.isUnlockedReady) 3.6f else 2.2f,
+                            pathEffect = if (isSimulatedSkipped) PathEffect.dashPathEffect(floatArrayOf(8f, 5f), 0f) else null
+                        )
                     )
 
                     // Wave 3 #3: Unmet prerequisite blocker count pill on zoomed-in locked nodes
@@ -1452,24 +1655,36 @@ fun MultiverseGraphScreen(
                         }
                     }
 
+                    val isEntrySkipped = entry.catalog.tmdbId in simulatedSkippedIds
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
                             onClick = { onOpenWatchLog(entry) },
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Watch Log & Unlocks")
+                            Text("Watch Log")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                showSkipSimulator = true
+                                simulatedSkippedIds = if (isEntrySkipped) {
+                                    simulatedSkippedIds - entry.catalog.tmdbId
+                                } else {
+                                    simulatedSkippedIds + entry.catalog.tmdbId
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (isEntrySkipped) "✓ Restore" else "✂ What If Skip?")
                         }
                         if (incomingPrereqs.isNotEmpty()) {
                             Button(
                                 onClick = { onOpenInPrepPlanner(entry.catalog.tmdbId) },
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Icon(Icons.Default.PlaylistAddCheck, contentDescription = null)
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Prep Watchlist")
+                                Text("Prep Plan")
                             }
                         }
                     }

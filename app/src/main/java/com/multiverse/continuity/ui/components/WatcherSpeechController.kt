@@ -24,6 +24,8 @@ class WatcherSpeechNarrator internal constructor(
         private set
 
     private var tts: TextToSpeech? = null
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var pendingDoneCallbacks = java.util.concurrent.ConcurrentHashMap<String, () -> Unit>()
 
     init {
         runCatching {
@@ -44,6 +46,10 @@ class WatcherSpeechNarrator internal constructor(
                         if (activeUtteranceKey == utteranceId) {
                             activeUtteranceKey = null
                         }
+                        val cb = utteranceId?.let { pendingDoneCallbacks.remove(it) }
+                        if (cb != null) {
+                            mainHandler.post { cb.invoke() }
+                        }
                     }
 
                     @Deprecated("Deprecated in Android SDK")
@@ -51,12 +57,14 @@ class WatcherSpeechNarrator internal constructor(
                         if (activeUtteranceKey == utteranceId) {
                             activeUtteranceKey = null
                         }
+                        utteranceId?.let { pendingDoneCallbacks.remove(it) }
                     }
 
                     override fun onStop(utteranceId: String?, interrupted: Boolean) {
                         if (activeUtteranceKey == utteranceId) {
                             activeUtteranceKey = null
                         }
+                        utteranceId?.let { pendingDoneCallbacks.remove(it) }
                     }
                 })
             }
@@ -67,21 +75,40 @@ class WatcherSpeechNarrator internal constructor(
     fun isSpeaking(key: String): Boolean = activeUtteranceKey == key
 
     fun toggleSpeak(key: String, title: String, markdownBody: String) {
-        val engine = tts ?: return
         if (activeUtteranceKey == key) {
             stop()
             return
         }
+        speakWithCompletion(key = key, title = title, markdownBody = markdownBody, onCompleted = null)
+    }
+
+    fun speakWithCompletion(
+        key: String,
+        title: String,
+        markdownBody: String,
+        onCompleted: (() -> Unit)? = null
+    ) {
+        val engine = tts
         val cleanSpeech = sanitizeMarkdownForSpeech(title, markdownBody)
-        if (cleanSpeech.isBlank()) return
+        if (engine == null || cleanSpeech.isBlank()) {
+            onCompleted?.invoke()
+            return
+        }
+        pendingDoneCallbacks.clear()
+        if (onCompleted != null) {
+            pendingDoneCallbacks[key] = onCompleted
+        }
         activeUtteranceKey = key
         val result = engine.speak(cleanSpeech, TextToSpeech.QUEUE_FLUSH, null, key)
         if (result == TextToSpeech.ERROR) {
             activeUtteranceKey = null
+            pendingDoneCallbacks.remove(key)
+            onCompleted?.invoke()
         }
     }
 
     fun stop() {
+        pendingDoneCallbacks.clear()
         runCatching { tts?.stop() }
         activeUtteranceKey = null
     }

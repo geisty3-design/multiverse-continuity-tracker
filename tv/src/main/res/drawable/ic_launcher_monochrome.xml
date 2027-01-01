@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Orbital Multiverse timeline rings -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="-26">
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M22,54 A32,13 0 1,1 86,54 A32,13 0 1,1 22,54 Z"
+            android:strokeWidth="2.4"
+            android:strokeColor="#FFFFFFFF" />
+    </group>
+
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="26">
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M22,54 A32,13 0 1,1 86,54 A32,13 0 1,1 22,54 Z"
+            android:strokeWidth="2.0"
+            android:strokeColor="#FFFFFFFF" />
+    </group>
+
+    <!-- Plaque frame -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M31,35 C31,32.24 33.24,30 36,30 L72,30 C74.76,30 77,32.24 77,35 L77,73 C77,75.76 74.76,78 72,78 L36,78 C33.24,78 31,75.76 31,73 Z"
+        android:strokeWidth="2.8"
+        android:strokeColor="#FFFFFFFF" />
+
+    <!-- Bold comic "M" -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M37.5,69 L37.5,39 L45.2,39 L54,55.2 L62.8,39 L70.5,39 L70.5,69 L63.5,69 L63.5,51.6 L56.4,64.4 L51.6,64.4 L44.5,51.6 L44.5,69 Z" />
+
+    <!-- Multiverse nexus star -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M75,25 L76.6,29.4 L81,31 L76.6,32.6 L75,37 L73.4,32.6 L69,31 L73.4,29.4 Z" />
+</vector>

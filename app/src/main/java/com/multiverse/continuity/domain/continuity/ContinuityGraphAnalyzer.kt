@@ -493,4 +493,175 @@ object ContinuityGraphAnalyzer {
         }
         return edges
     }
+
+    /**
+     * Major Wave 15 (`v8.0.0`) #3:
+     * Interactive "Nexus Branch / What If I Skip This?" Incursion Simulator.
+     * Simulates pruning/skipping [skippedTmdbIds] and computes exact direct broken hand-offs,
+     * transitive downstream fractures, runtime saved, and missing setups before *Avengers: Doomsday*
+     * (`movie:1003596`) & *Avengers: Secret Wars* (`movie:1003598`).
+     */
+    fun simulateSkipNexusImpact(
+        skippedTmdbIds: Set<String>,
+        entries: List<TimelineEntryRelation>
+    ): NexusSkipSimulationReport {
+        val byId = entries.associateBy { it.catalog.tmdbId }
+        val skippedEntries = skippedTmdbIds.mapNotNull { byId[it] }
+            .sortedBy { it.effectiveNarrativeSortKey }
+
+        if (skippedEntries.isEmpty()) {
+            return NexusSkipSimulationReport(
+                skippedEntries = emptyList(),
+                runtimeSavedMinutes = 0,
+                severity = NexusSkipRiskSeverity.SAFE_SIDE_QUEST,
+                directBrokenSetups = emptyList(),
+                transitiveImpactedIds = emptySet(),
+                fracturedEdgePairs = emptySet(),
+                doomsdayImpacted = false,
+                secretWarsImpacted = false,
+                doomsdayMissingReasons = emptyList(),
+                secretWarsMissingReasons = emptyList()
+            )
+        }
+
+        val forwardAdj = mutableMapOf<String, MutableList<String>>()
+        for (item in entries) {
+            for (pid in item.catalog.prerequisiteTmdbIds) {
+                if (pid in byId) {
+                    forwardAdj.getOrPut(pid) { mutableListOf() }.add(item.catalog.tmdbId)
+                }
+            }
+        }
+
+        val directSetups = mutableListOf<MissingDownstreamSetup>()
+        val fracturedEdges = linkedSetOf<Pair<String, String>>()
+        val transitiveImpacted = linkedSetOf<String>()
+        // Maps each impacted node -> first skipped root ancestor that fractured into it
+        val rootCauseByNode = mutableMapOf<String, TimelineEntryRelation>()
+
+        val queue = ArrayDeque<String>()
+        for (skipEntry in skippedEntries) {
+            val sid = skipEntry.catalog.tmdbId
+            rootCauseByNode[sid] = skipEntry
+            queue.add(sid)
+
+            for (childId in forwardAdj[sid].orEmpty()) {
+                val child = byId[childId] ?: continue
+                val (edgeType, reason) = classifyEdgeReason(skipEntry, child)
+                directSetups += MissingDownstreamSetup(
+                    downstreamEntry = child,
+                    viaSkippedEntry = skipEntry,
+                    edgeType = edgeType,
+                    missingContextReason = reason,
+                    isDirectEdge = true
+                )
+            }
+        }
+
+        while (queue.isNotEmpty()) {
+            val curr = queue.removeFirst()
+            val rootSkipped = rootCauseByNode[curr] ?: skippedEntries.first()
+            for (next in forwardAdj[curr].orEmpty()) {
+                fracturedEdges += (curr to next)
+                if (next !in skippedTmdbIds && transitiveImpacted.add(next)) {
+                    rootCauseByNode[next] = rootSkipped
+                    queue.add(next)
+                }
+            }
+        }
+
+        val doomsdayId = "movie:1003596"
+        val secretWarsId = "movie:1003598"
+        val doomsdayHit = doomsdayId in transitiveImpacted
+        val secretWarsHit = secretWarsId in transitiveImpacted
+
+        fun collectTentpoleReasons(tentpoleId: String): List<String> {
+            val tentpole = byId[tentpoleId] ?: return emptyList()
+            val reasons = mutableListOf<String>()
+            // Direct skipped prerequisites of the tentpole
+            for (pid in tentpole.catalog.prerequisiteTmdbIds) {
+                if (pid in skippedTmdbIds) {
+                    val parent = byId[pid] ?: continue
+                    reasons += classifyEdgeReason(parent, tentpole).second
+                } else if (pid in transitiveImpacted) {
+                    val intermediate = byId[pid] ?: continue
+                    val rootSkip = rootCauseByNode[pid]
+                    if (rootSkip != null) {
+                        reasons += "Skipping ${rootSkip.catalog.title} leaves ${intermediate.catalog.title} ungrounded before ${tentpole.catalog.title}"
+                    }
+                }
+            }
+            return reasons.distinct().take(4)
+        }
+
+        val doomsdayReasons = if (doomsdayHit) collectTentpoleReasons(doomsdayId) else emptyList()
+        val secretWarsReasons = if (secretWarsHit) collectTentpoleReasons(secretWarsId) else emptyList()
+
+        val hasCrossEarthBreak = directSetups.any { it.edgeType == CausalEdgeType.CROSS_EARTH_INCURSION }
+        val severity = when {
+            doomsdayHit || secretWarsHit -> NexusSkipRiskSeverity.CRITICAL_INCURSION_ANCHOR
+            directSetups.size >= 2 || hasCrossEarthBreak || transitiveImpacted.size >= 3 ->
+                NexusSkipRiskSeverity.MAJOR_SAGA_BLIND_SPOT
+            directSetups.isNotEmpty() -> NexusSkipRiskSeverity.MODERATE_LORE_GAP
+            else -> NexusSkipRiskSeverity.SAFE_SIDE_QUEST
+        }
+
+        val runtimeSaved = skippedEntries.sumOf { entry ->
+            entry.remainingRuntimeMinutes.takeIf { it > 0 } ?: entry.catalog.runtimeMinutes.coerceAtLeast(30)
+        }
+
+        return NexusSkipSimulationReport(
+            skippedEntries = skippedEntries,
+            runtimeSavedMinutes = runtimeSaved,
+            severity = severity,
+            directBrokenSetups = directSetups.sortedBy { it.downstreamEntry.effectiveNarrativeSortKey },
+            transitiveImpactedIds = transitiveImpacted,
+            fracturedEdgePairs = fracturedEdges,
+            doomsdayImpacted = doomsdayHit,
+            secretWarsImpacted = secretWarsHit,
+            doomsdayMissingReasons = doomsdayReasons,
+            secretWarsMissingReasons = secretWarsReasons
+        )
+    }
 }
+
+enum class NexusSkipRiskSeverity(val badgeLabel: String, val summaryHeadline: String) {
+    SAFE_SIDE_QUEST(
+        badgeLabel = "Safe Side-Quest",
+        summaryHeadline = "Self-contained branch — zero missing setups for Doomsday or Secret Wars."
+    ),
+    MODERATE_LORE_GAP(
+        badgeLabel = "Minor Lore Gap",
+        summaryHeadline = "Skips character or relic callbacks in 1–2 follow-ups without breaking tentpoles."
+    ),
+    MAJOR_SAGA_BLIND_SPOT(
+        badgeLabel = "Major Saga Blind Spot",
+        summaryHeadline = "Breaks cross-Earth or multi-project continuity threads downstream."
+    ),
+    CRITICAL_INCURSION_ANCHOR(
+        badgeLabel = "Critical Incursion Anchor",
+        summaryHeadline = "Feeds Avengers: Doomsday / Secret Wars — skipping leaves major plot blind spots!"
+    )
+}
+
+data class MissingDownstreamSetup(
+    val downstreamEntry: TimelineEntryRelation,
+    val viaSkippedEntry: TimelineEntryRelation,
+    val edgeType: CausalEdgeType,
+    val missingContextReason: String,
+    val isDirectEdge: Boolean
+)
+
+data class NexusSkipSimulationReport(
+    val skippedEntries: List<TimelineEntryRelation>,
+    val runtimeSavedMinutes: Int,
+    val severity: NexusSkipRiskSeverity,
+    val directBrokenSetups: List<MissingDownstreamSetup>,
+    val transitiveImpactedIds: Set<String>,
+    val fracturedEdgePairs: Set<Pair<String, String>>,
+    val doomsdayImpacted: Boolean,
+    val secretWarsImpacted: Boolean,
+    val doomsdayMissingReasons: List<String>,
+    val secretWarsMissingReasons: List<String>
+)
+

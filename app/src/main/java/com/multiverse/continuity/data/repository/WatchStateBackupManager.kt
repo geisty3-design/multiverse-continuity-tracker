@@ -486,8 +486,9 @@ class WatchStateBackupManager(
         }
 
     /**
-     * Wave 4 #5: Two-Device Private GitHub Gist Push (creates a new Secret Gist if [existingGistId]
-     * is blank, or updates `multiverse_continuity_vault.json` in place when [existingGistId] is set).
+     * Wave 4 #5 & Major Wave 15 (`v8.0.0`) #5:
+     * Multi-Device Private GitHub Gist Push — automatically encrypts with AES-256-GCM when
+     * `encryptedVaultSyncEnabled` + passphrase are active so GitHub never sees plaintext watch logs.
      */
     suspend fun pushVaultToPrivateGist(
         githubToken: String,
@@ -497,10 +498,46 @@ class WatchStateBackupManager(
             val cleanToken = githubToken.trim()
             require(cleanToken.isNotEmpty()) { "Enter a GitHub Personal Access Token (with `gist` scope) first." }
             val cleanGistId = existingGistId.trim()
-            val (vaultPayload, count) = buildCurrentEnvelopeJson()
+            val settings = settingsDataStore?.getSnapshot()
+            val useEncryption = settings?.encryptedVaultSyncEnabled == true &&
+                settings.vaultEncryptionPassphrase.trim().length >= 4
+
+            val (vaultPayload, count) = if (useEncryption && settings != null) {
+                val allStates = userWatchStateDao.getAllWatchStatesSnapshot()
+                val allLists = customWatchlistDao.getAllSnapshot()
+                val delta = EncryptedDeltaVaultSyncEngine.buildDeltaPayload(
+                    allLocalWatchStates = allStates,
+                    customWatchlists = allLists,
+                    sourceDeviceLabel = "Android Phone",
+                    profileId = settings.activeViewerProfileId,
+                    profileName = settings.activeViewerProfileName,
+                    profileBadge = settings.activeViewerProfileBadge,
+                    baseSyncEpochMs = settings.lastDeltaSyncEpochMs,
+                    includeFullCheckpoint = true,
+                    eloRankingsJson = settings.eloRankingsJson,
+                    tierOverridesJson = settings.tierOverridesJson,
+                    fourPillarRatingsJson = settings.fourPillarRatingsJson,
+                    ticketStubMemoriesJson = settings.ticketStubMemoriesJson
+                )
+                val encryptedJson = EncryptedDeltaVaultSyncEngine.encryptDeltaPayload(
+                    payload = delta,
+                    passphrase = settings.vaultEncryptionPassphrase,
+                    asCompactSingleLine = false
+                )
+                encryptedJson to delta.deltaWatchStates.size
+            } else {
+                buildCurrentEnvelopeJson()
+            }
 
             val bodyJson = buildJsonObject {
-                put("description", "Multiverse Continuity Tracker Private Two-Device Sync Vault")
+                put(
+                    "description",
+                    if (useEncryption) {
+                        "Multiverse Continuity Tracker AES-256-GCM Encrypted Multi-Device Delta Vault"
+                    } else {
+                        "Multiverse Continuity Tracker Private Two-Device Sync Vault"
+                    }
+                )
                 if (cleanGistId.isEmpty()) {
                     put("public", false)
                 }
@@ -544,12 +581,101 @@ class WatchStateBackupManager(
                     ?: cleanGistId.ifBlank { error("GitHub Gist response missing gist ID.") }
             }
 
+            val now = System.currentTimeMillis()
             settingsDataStore?.updatePrivateGistConfig(cleanToken, returnedGistId)
+            if (useEncryption) {
+                settingsDataStore?.recordDeltaSyncEpoch(now)
+            }
             settingsDataStore?.recordAutoBackupOutcome(
-                System.currentTimeMillis(),
-                "Synced $count entries to Private GitHub Gist ($returnedGistId)."
+                now,
+                if (useEncryption) {
+                    "Encrypted $count delta entries (AES-256-GCM) to Secret Gist ($returnedGistId)."
+                } else {
+                    "Synced $count entries to Private GitHub Gist ($returnedGistId)."
+                }
             )
             returnedGistId
+        }
+    }
+
+    /**
+     * Major Wave 15 (`v8.0.0`) #5:
+     * Generates a compact single-line `MCTENC1:<base64>` AES-256-GCM encrypted delta sync packet
+     * for instant Phone ↔ Tablet ↔ Android TV (`:tv`) transfer.
+     */
+    suspend fun buildEncryptedDeltaToken(passphraseOverride: String? = null): Result<String> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val settings = settingsDataStore?.getSnapshot()
+                val pass = passphraseOverride?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: settings?.vaultEncryptionPassphrase?.trim().orEmpty()
+                require(pass.length >= 4) { "Set a Vault Encryption Passphrase (4+ chars) first." }
+
+                val allStates = userWatchStateDao.getAllWatchStatesSnapshot()
+                val allLists = customWatchlistDao.getAllSnapshot()
+                val delta = EncryptedDeltaVaultSyncEngine.buildDeltaPayload(
+                    allLocalWatchStates = allStates,
+                    customWatchlists = allLists,
+                    sourceDeviceLabel = "Android Phone",
+                    profileId = settings?.activeViewerProfileId ?: "default",
+                    profileName = settings?.activeViewerProfileName ?: "Primary Canon",
+                    profileBadge = settings?.activeViewerProfileBadge ?: "616",
+                    baseSyncEpochMs = settings?.lastDeltaSyncEpochMs ?: 0L,
+                    includeFullCheckpoint = true,
+                    eloRankingsJson = settings?.eloRankingsJson.orEmpty(),
+                    tierOverridesJson = settings?.tierOverridesJson.orEmpty(),
+                    fourPillarRatingsJson = settings?.fourPillarRatingsJson.orEmpty(),
+                    ticketStubMemoriesJson = settings?.ticketStubMemoriesJson.orEmpty()
+                )
+                val token = EncryptedDeltaVaultSyncEngine.encryptDeltaPayload(
+                    payload = delta,
+                    passphrase = pass,
+                    asCompactSingleLine = true
+                )
+                settingsDataStore?.recordDeltaSyncEpoch(System.currentTimeMillis())
+                token
+            }
+        }
+
+    /**
+     * Major Wave 15 (`v8.0.0`) #5:
+     * Decrypts an incoming `MCTENC1:` packet or encrypted JSON envelope and merges deltas conflict-free.
+     */
+    suspend fun importEncryptedDeltaToken(
+        rawEncryptedPacket: String,
+        passphraseOverride: String? = null
+    ): Result<DeltaMergeSummary> = withContext(Dispatchers.IO) {
+        runCatching {
+            val settings = settingsDataStore?.getSnapshot()
+            val pass = passphraseOverride?.trim()?.takeIf { it.isNotEmpty() }
+                ?: settings?.vaultEncryptionPassphrase?.trim().orEmpty()
+            require(pass.isNotEmpty()) { "Enter your Vault Encryption Passphrase to decrypt." }
+
+            val delta = EncryptedDeltaVaultSyncEngine.decryptDeltaPayload(rawEncryptedPacket, pass)
+            val existingStates = userWatchStateDao.getAllWatchStatesSnapshot()
+            val existingLists = customWatchlistDao.getAllSnapshot()
+            val (mergedStates, mergedLists, summary) = EncryptedDeltaVaultSyncEngine.mergeIncomingDelta(
+                existingStates = existingStates,
+                existingWatchlists = existingLists,
+                deltaPayload = delta
+            )
+            userWatchStateDao.upsertAllWatchStates(mergedStates)
+            if (mergedLists.isNotEmpty()) {
+                customWatchlistDao.upsertAll(mergedLists)
+            }
+            if (delta.eloRankingsJson.isNotBlank() && settings?.eloRankingsJson.isNullOrBlank()) {
+                settingsDataStore?.setEloRankingsJson(delta.eloRankingsJson)
+            }
+            if (delta.tierOverridesJson.isNotBlank() && settings?.tierOverridesJson.isNullOrBlank()) {
+                settingsDataStore?.setTierOverridesJson(delta.tierOverridesJson)
+            }
+            if (delta.fourPillarRatingsJson.isNotBlank() && settings?.fourPillarRatingsJson.isNullOrBlank()) {
+                settingsDataStore?.setFourPillarRatingsJson(delta.fourPillarRatingsJson)
+            }
+            settingsDataStore?.recordDeltaSyncEpoch(summary.syncedAtEpochMs)
+            MultiverseUpNextWidgetProvider.refreshAllWidgets(context)
+            WearSyncBridge.pushSnapshotToWatch(context)
+            summary
         }
     }
 
@@ -1639,11 +1765,17 @@ class WatchStateBackupManager(
         }
     }
 
-    private fun decodeStatesFromRawJson(raw: String): Pair<List<UserWatchStateEntity>, List<CustomWatchlistEntity>> {
-        return if (raw.trimStart().startsWith("[")) {
-            prettyJson.decodeFromString<List<UserWatchStateEntity>>(raw) to emptyList()
+    private suspend fun decodeStatesFromRawJson(raw: String): Pair<List<UserWatchStateEntity>, List<CustomWatchlistEntity>> {
+        val trimmed = raw.trim()
+        if (EncryptedDeltaVaultSyncEngine.isEncryptedPayload(trimmed)) {
+            val pass = settingsDataStore?.getSnapshot()?.vaultEncryptionPassphrase.orEmpty()
+            val delta = EncryptedDeltaVaultSyncEngine.decryptDeltaPayload(trimmed, pass)
+            return delta.deltaWatchStates to delta.customWatchlists
+        }
+        return if (trimmed.startsWith("[")) {
+            prettyJson.decodeFromString<List<UserWatchStateEntity>>(trimmed) to emptyList()
         } else {
-            val env = prettyJson.decodeFromString<UserWatchStateBackupEnvelope>(raw)
+            val env = prettyJson.decodeFromString<UserWatchStateBackupEnvelope>(trimmed)
             env.watchStates to env.customWatchlists
         }
     }
