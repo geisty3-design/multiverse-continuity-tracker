@@ -19,8 +19,10 @@ import com.multiverse.continuity.data.preferences.AppSettingsDataStore
 import com.multiverse.continuity.data.preferences.SpoilerShieldLevel
 import com.multiverse.continuity.data.repository.MultiverseRepository
 import com.multiverse.continuity.domain.continuity.EpisodeKeywordMatch
+import com.multiverse.continuity.domain.continuity.ReleaseRadarAndStubEngine
 import com.multiverse.continuity.domain.continuity.SmartQueueAndSearchEngine
 import com.multiverse.continuity.domain.continuity.SnoozedQueueRule
+import com.multiverse.continuity.domain.continuity.TicketStubMemory
 import com.multiverse.continuity.domain.continuity.TimelineQuickViewPreset
 import com.multiverse.continuity.domain.continuity.WholeSeriesProgressSummary
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -79,8 +81,10 @@ data class TimelineUiState(
     val kidSafeFamilyMode: Boolean = false,
     val spoilerShieldLevel: SpoilerShieldLevel = SpoilerShieldLevel.STRICT_FIRST_WATCH,
     val spottedCreatorCameoIds: Set<String> = emptySet(),
+    val ticketStubs: List<TicketStubMemory> = emptyList(),
     val hiddenMatureCount: Int = 0,
     val swipeActionsEnabled: Boolean = true,
+    val activeProfileId: String = "default",
     val activeProfileName: String = "Primary Canon",
     val savedExpandedOrgsCsv: String = "",
     val isRefreshing: Boolean = false,
@@ -326,8 +330,13 @@ class TimelineViewModel(
             kidSafeFamilyMode = settings.kidSafeFamilyMode,
             spoilerShieldLevel = settings.spoilerShieldLevel,
             spottedCreatorCameoIds = settings.spottedCreatorCameoIds,
+            ticketStubs = ReleaseRadarAndStubEngine.ticketStubsForProfile(
+                rawJson = settings.ticketStubMemoriesJson,
+                profileId = settings.activeViewerProfileId
+            ),
             hiddenMatureCount = matureHidden,
             swipeActionsEnabled = settings.swipeActionsEnabled,
+            activeProfileId = settings.activeViewerProfileId,
             activeProfileName = settings.activeViewerProfileName,
             savedExpandedOrgsCsv = settings.expandedOrganizationsCsv,
             isRefreshing = ctrl.refreshing,
@@ -358,6 +367,33 @@ class TimelineViewModel(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = TimelineUiState()
     )
+
+    fun saveTicketStubMemory(stub: TicketStubMemory) {
+        viewModelScope.launch {
+            val snap = settingsDataStore.getSnapshot()
+            val updatedJson = ReleaseRadarAndStubEngine.upsertTicketStub(
+                rawJson = snap.ticketStubMemoriesJson,
+                updated = stub.copy(
+                    profileId = snap.activeViewerProfileId,
+                    updatedAtEpochMs = System.currentTimeMillis()
+                )
+            )
+            settingsDataStore.setTicketStubMemoriesJson(updatedJson)
+            statusBanner.value = "Saved collectible ticket stub (${stub.resolvedFormat.label}) for \"${stub.titleSnapshot}\"."
+        }
+    }
+
+    fun deleteTicketStubMemory(tmdbId: String) {
+        viewModelScope.launch {
+            val snap = settingsDataStore.getSnapshot()
+            val updatedJson = ReleaseRadarAndStubEngine.deleteTicketStub(
+                rawJson = snap.ticketStubMemoriesJson,
+                profileId = snap.activeViewerProfileId,
+                tmdbId = tmdbId
+            )
+            settingsDataStore.setTicketStubMemoriesJson(updatedJson)
+        }
+    }
 
     fun toggleSpottedCreatorCameo(cameoId: String) {
         viewModelScope.launch {

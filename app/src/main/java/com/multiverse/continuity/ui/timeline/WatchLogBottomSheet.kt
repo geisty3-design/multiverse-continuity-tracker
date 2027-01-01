@@ -8,9 +8,11 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -37,6 +39,7 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CompareArrows
+import androidx.compose.material.icons.filled.ConfirmationNumber
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.EditNote
@@ -53,6 +56,7 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Stop
@@ -97,6 +101,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -116,9 +121,14 @@ import com.multiverse.continuity.data.preferences.SpoilerShieldLevel
 import com.multiverse.continuity.data.repository.EpisodePacingTag
 import com.multiverse.continuity.data.repository.MultiverseRepository
 import com.multiverse.continuity.data.repository.OfflineEpisodeCatalog
+import com.multiverse.continuity.domain.continuity.BingePaceCalculator
 import com.multiverse.continuity.domain.continuity.ContinuityGraphAnalyzer
+import com.multiverse.continuity.domain.continuity.ReleaseRadarAndStubEngine
 import com.multiverse.continuity.domain.continuity.SmartQueueAndSearchEngine
 import com.multiverse.continuity.domain.continuity.SnoozedQueueRule
+import com.multiverse.continuity.domain.continuity.TicketFormatCrest
+import com.multiverse.continuity.domain.continuity.TicketStubMemory
+import com.multiverse.continuity.domain.continuity.TicketVisualTheme
 import com.multiverse.continuity.domain.lore.MicroChronologyCatalog
 import com.multiverse.continuity.domain.lore.WatcherContinuityEngine
 import com.multiverse.continuity.domain.lore.WorldBuildingAndCameoCatalog
@@ -182,6 +192,10 @@ fun WatchLogBottomSheet(
     spoilerShieldLevel: SpoilerShieldLevel = SpoilerShieldLevel.STRICT_FIRST_WATCH,
     spottedCreatorCameoIds: Set<String> = emptySet(),
     onToggleSpottedCreatorCameo: ((String) -> Unit)? = null,
+    activeProfileId: String = "default",
+    existingTicketStub: TicketStubMemory? = null,
+    onSaveTicketStub: ((TicketStubMemory) -> Unit)? = null,
+    onDeleteTicketStub: ((String) -> Unit)? = null,
     onDismiss: () -> Unit,
     onSave: (UserWatchStateEntity) -> Unit,
     onResetPin: (String) -> Unit,
@@ -377,6 +391,77 @@ fun WatchLogBottomSheet(
     var expandExtraLogDetails by remember(entry.catalog.tmdbId) {
         mutableStateOf(hasExtraDiaryData)
     }
+
+    val weeklyDropSchedule = remember(entry.catalog.tmdbId, entry.isWatched, entry.effectiveWatchedEpisodes, entry.watchState?.checkedEpisodeNumbers) {
+        ReleaseRadarAndStubEngine.computeWeeklyEpisodeDrops(entry)
+    }
+    val startTodayPace = remember(entry.catalog.tmdbId, entry.isWatched, entry.catalog.releaseDate, activeEntries) {
+        if (entry.isWatched || entry.catalog.prerequisiteTmdbIds.isEmpty() || activeEntries.isEmpty()) {
+            null
+        } else {
+            val prep = ContinuityGraphAnalyzer.computePrepPlan(
+                targetTmdbId = entry.catalog.tmdbId,
+                allActiveEntries = activeEntries,
+                includeTransitiveChain = true,
+                unwatchedOnly = false,
+                dailyHoursBudget = 2.0f
+            )
+            val unwatchedPrereqs = prep?.orderedPrerequisites?.filter { !it.isWatched }.orEmpty()
+            BingePaceCalculator.computeStartTodayPace(
+                unwatchedPrerequisites = unwatchedPrereqs,
+                targetReleaseDateIso = entry.catalog.releaseDate
+            )
+        }
+    }
+
+    var expandTicketStubEditor by remember(entry.catalog.tmdbId, existingTicketStub != null) {
+        mutableStateOf(existingTicketStub != null)
+    }
+    var stubFormat by remember(entry.catalog.tmdbId, existingTicketStub) {
+        mutableStateOf(existingTicketStub?.resolvedFormat ?: TicketFormatCrest.IMAX_LASER)
+    }
+    var stubTheme by remember(entry.catalog.tmdbId, existingTicketStub) {
+        mutableStateOf(existingTicketStub?.resolvedTheme ?: TicketVisualTheme.COSMIC_GOLD)
+    }
+    var stubVenue by remember(entry.catalog.tmdbId, existingTicketStub) {
+        mutableStateOf(existingTicketStub?.venueOrTheater.orEmpty())
+    }
+    var stubSeat by remember(entry.catalog.tmdbId, existingTicketStub) {
+        mutableStateOf(existingTicketStub?.auditoriumOrSeat.orEmpty())
+    }
+    var stubDateIso by remember(entry.catalog.tmdbId, existingTicketStub) {
+        mutableStateOf(
+            existingTicketStub?.screeningDateIso?.ifBlank { existing?.watchedDate.orEmpty() }
+                ?: existing?.watchedDate.orEmpty()
+        )
+    }
+    var stubCompanions by remember(entry.catalog.tmdbId, existingTicketStub) {
+        mutableStateOf(existingTicketStub?.companionsLabel.orEmpty())
+    }
+    var stubMemoryNote by remember(entry.catalog.tmdbId, existingTicketStub) {
+        mutableStateOf(existingTicketStub?.memoryQuoteOrNote.orEmpty())
+    }
+    var ticketStubStatusNote by remember(entry.catalog.tmdbId) {
+        mutableStateOf<String?>(null)
+    }
+
+    fun buildCurrentTicketStubDraft(): TicketStubMemory = TicketStubMemory(
+        profileId = activeProfileId,
+        tmdbId = entry.catalog.tmdbId,
+        titleSnapshot = entry.catalog.title,
+        earthCanonicalName = entry.catalog.earthId.canonicalName,
+        formatName = stubFormat.name,
+        themeName = stubTheme.name,
+        venueOrTheater = stubVenue.trim(),
+        auditoriumOrSeat = stubSeat.trim(),
+        screeningDateIso = stubDateIso.trim().ifBlank {
+            watchedDate.trim().ifBlank { LocalDate.now().toString() }
+        },
+        companionsLabel = stubCompanions.trim(),
+        memoryQuoteOrNote = stubMemoryNote.trim(),
+        starRatingSnapshot = if (hasRating) ratingValue else null,
+        updatedAtEpochMs = System.currentTimeMillis()
+    )
 
     fun buildCurrentWatchStateEntity(forceComplete: Boolean = false): UserWatchStateEntity {
         val finalWatched = forceComplete || isWatched || watchedEpisodes >= totalEps
@@ -855,6 +940,30 @@ fun WatchLogBottomSheet(
                                         modifier = Modifier.fillMaxWidth()
                                     )
 
+                                    weeklyDropSchedule?.let { dropSched ->
+                                        Surface(
+                                            color = if (dropSched.isCurrentlyAiringWindow || dropSched.airedEpisodesCount < dropSched.totalEpisodes) {
+                                                MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f)
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceContainer
+                                            },
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = "📺 ${dropSched.statusBadgeLabel}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (dropSched.isCurrentlyAiringWindow || dropSched.airedEpisodesCount < dropSched.totalEpisodes) {
+                                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+
                                     val wholeSeriesSummary = remember(seriesId, activeEntries, watchedEpisodes) {
                                         if (seriesId <= 0 || activeEntries.isEmpty()) null
                                         else SmartQueueAndSearchEngine.computeWholeSeriesProgress(activeEntries)[seriesId]
@@ -1065,6 +1174,7 @@ fun WatchLogBottomSheet(
                                             }
                                         }
 
+                                        val shortDropFormatter = remember { DateTimeFormatter.ofPattern("MMM d") }
                                         visibleEpisodes.forEach { ep ->
                                             val epChecked = ep.episodeNumber in checkedEpisodes
                                             val isStarred = ep.episodeNumber in starredEpisodes
@@ -1074,6 +1184,9 @@ fun WatchLogBottomSheet(
                                                 ?: OfflineEpisodeCatalog.resolveEpisode(seriesId, seasonNum, ep.episodeNumber, null)
                                             val synopsisVisible = spoilerShieldLevel.shouldRevealEpisodeSynopsis(epChecked) ||
                                                 ep.episodeNumber in revealedEpisodeSynopses
+                                            val dropSlot = weeklyDropSchedule?.slots?.firstOrNull {
+                                                it.episodeNumber == ep.episodeNumber
+                                            }
 
                                             val rowModifier = if (isFocusedMatch) {
                                                 Modifier
@@ -1139,6 +1252,26 @@ fun WatchLogBottomSheet(
                                                                 style = MaterialTheme.typography.labelSmall,
                                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                                             )
+                                                            if (dropSlot != null && (!dropSlot.isAired || weeklyDropSchedule.isCurrentlyAiringWindow)) {
+                                                                Surface(
+                                                                    color = if (dropSlot.isAired) {
+                                                                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+                                                                    } else {
+                                                                        MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f)
+                                                                    },
+                                                                    shape = RoundedCornerShape(4.dp)
+                                                                ) {
+                                                                    Text(
+                                                                        text = if (dropSlot.isAired) {
+                                                                            "Aired ${dropSlot.airDate.format(shortDropFormatter)}"
+                                                                        } else {
+                                                                            "Drops ${dropSlot.airDate.format(shortDropFormatter)}"
+                                                                        },
+                                                                        style = MaterialTheme.typography.labelSmall,
+                                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                                    )
+                                                                }
+                                                            }
                                                             if (offlineMeta.pacingTag != EpisodePacingTag.CORE_CANON || totalEps >= 13) {
                                                                 Surface(
                                                                     color = when (offlineMeta.pacingTag) {
@@ -1526,6 +1659,305 @@ fun WatchLogBottomSheet(
                             }
                         }
 
+                        // Series II Wave 3 #4: Collectible Theatrical Ticket Stub & Venue Memory Creator
+                        if (onSaveTicketStub != null) {
+                            val liveDraftStub = buildCurrentTicketStubDraft()
+                            val stubAccentColor = Color(stubTheme.accentHex)
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { expandTicketStubEditor = !expandTicketStubEditor },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.ConfirmationNumber,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.tertiary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Column {
+                                                Text(
+                                                    text = "Collectible Ticket Stub & Venue Memory",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Text(
+                                                    text = if (existingTicketStub != null) {
+                                                        "Saved: ${existingTicketStub.resolvedFormat.label} • " +
+                                                            existingTicketStub.venueOrTheater.ifBlank { existingTicketStub.stubSerialCode }
+                                                    } else {
+                                                        "Log IMAX 70mm / Dolby / venue seat & export 1080p stub"
+                                                    },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (existingTicketStub != null) {
+                                                        MaterialTheme.colorScheme.tertiary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    }
+                                                )
+                                            }
+                                        }
+                                        Icon(
+                                            imageVector = if (expandTicketStubEditor) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                            contentDescription = "Expand Ticket Stub Creator"
+                                        )
+                                    }
+
+                                    if (expandTicketStubEditor) {
+                                        HorizontalDivider()
+
+                                        // Live Perforated Ticket Stub Preview Card
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(
+                                                    brush = Brush.horizontalGradient(
+                                                        colors = listOf(
+                                                            Color(stubTheme.bgStartHex),
+                                                            Color(stubTheme.bgEndHex)
+                                                        )
+                                                    ),
+                                                    shape = RoundedCornerShape(14.dp)
+                                                )
+                                                .border(
+                                                    width = 1.5.dp,
+                                                    color = stubAccentColor.copy(alpha = 0.78f),
+                                                    shape = RoundedCornerShape(14.dp)
+                                                )
+                                                .padding(12.dp)
+                                        ) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        text = "ADMIT ONE • ${stubFormat.shortStamp}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        color = stubAccentColor
+                                                    )
+                                                    Text(
+                                                        text = liveDraftStub.stubSerialCode,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color.White.copy(alpha = 0.75f)
+                                                    )
+                                                }
+                                                Text(
+                                                    text = entry.catalog.title,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = Color.White,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                val venueLine = listOfNotNull(
+                                                    liveDraftStub.venueOrTheater.takeIf { it.isNotBlank() },
+                                                    liveDraftStub.auditoriumOrSeat.takeIf { it.isNotBlank() },
+                                                    liveDraftStub.screeningDateIso.takeIf { it.isNotBlank() }
+                                                ).joinToString(" • ").ifBlank {
+                                                    "${entry.catalog.earthId.canonicalName} • Add venue, seat & date below"
+                                                }
+                                                Text(
+                                                    text = venueLine,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color.White.copy(alpha = 0.88f)
+                                                )
+                                                if (liveDraftStub.companionsLabel.isNotBlank()) {
+                                                    Text(
+                                                        text = "Crew: ${liveDraftStub.companionsLabel}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = stubAccentColor.copy(alpha = 0.9f)
+                                                    )
+                                                }
+                                                if (liveDraftStub.memoryQuoteOrNote.isNotBlank()) {
+                                                    Text(
+                                                        text = "\"${liveDraftStub.memoryQuoteOrNote}\"",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = Color.White.copy(alpha = 0.82f),
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Text(
+                                            text = "Screening Format Crest",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            TicketFormatCrest.entries.forEach { crest ->
+                                                FilterChip(
+                                                    selected = stubFormat == crest,
+                                                    onClick = { stubFormat = crest },
+                                                    label = {
+                                                        Text(crest.label, style = MaterialTheme.typography.labelSmall)
+                                                    }
+                                                )
+                                            }
+                                        }
+
+                                        Text(
+                                            text = "Ticket Foil & Theme",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            TicketVisualTheme.entries.forEach { theme ->
+                                                FilterChip(
+                                                    selected = stubTheme == theme,
+                                                    onClick = { stubTheme = theme },
+                                                    label = {
+                                                        Text(theme.displayName, style = MaterialTheme.typography.labelSmall)
+                                                    }
+                                                )
+                                            }
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            OutlinedTextField(
+                                                value = stubVenue,
+                                                onValueChange = { stubVenue = it },
+                                                label = { Text("Theater / Venue") },
+                                                placeholder = { Text("AMC Lincoln Square 13") },
+                                                singleLine = true,
+                                                modifier = Modifier.weight(1.25f)
+                                            )
+                                            OutlinedTextField(
+                                                value = stubSeat,
+                                                onValueChange = { stubSeat = it },
+                                                label = { Text("Auditorium / Seat") },
+                                                placeholder = { Text("IMAX Row J Seat 14") },
+                                                singleLine = true,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            OutlinedTextField(
+                                                value = stubDateIso,
+                                                onValueChange = { stubDateIso = it },
+                                                label = { Text("Screening Date") },
+                                                placeholder = { Text("2026-12-18") },
+                                                singleLine = true,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            OutlinedTextField(
+                                                value = stubCompanions,
+                                                onValueChange = { stubCompanions = it },
+                                                label = { Text("Crew / Companions") },
+                                                placeholder = { Text("Alex & Sam") },
+                                                singleLine = true,
+                                                modifier = Modifier.weight(1.25f)
+                                            )
+                                        }
+
+                                        OutlinedTextField(
+                                            value = stubMemoryNote,
+                                            onValueChange = { stubMemoryNote = it },
+                                            label = { Text("Opening-Night Memory / Crowd Reaction") },
+                                            placeholder = { Text("Theater erupted at the portal / stinger reveal...") },
+                                            maxLines = 2,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+
+                                        ticketStubStatusNote?.let { msg ->
+                                            Text(
+                                                text = msg,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    val saved = buildCurrentTicketStubDraft()
+                                                    onSaveTicketStub(saved)
+                                                    if (watchedDate.isBlank()) {
+                                                        watchedDate = saved.screeningDateIso
+                                                    }
+                                                    ticketStubStatusNote = "Saved Ticket Stub ${saved.stubSerialCode} to Vault ✓"
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Icon(Icons.Default.ConfirmationNumber, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text("Save Stub")
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    val saved = buildCurrentTicketStubDraft()
+                                                    onSaveTicketStub(saved)
+                                                    ticketStubStatusNote = "Exported 1080p Stub ${saved.stubSerialCode} ✓"
+                                                    scope.launch {
+                                                        ReleaseRadarAndStubEngine.renderAndShareTicketStubPng(
+                                                            context = context,
+                                                            stub = saved
+                                                        )
+                                                    }
+                                                },
+                                                modifier = Modifier.weight(1.1f)
+                                            ) {
+                                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text("Share 1080p PNG")
+                                            }
+                                            if (existingTicketStub != null && onDeleteTicketStub != null) {
+                                                IconButton(
+                                                    onClick = {
+                                                        onDeleteTicketStub(entry.catalog.tmdbId)
+                                                        ticketStubStatusNote = "Removed ticket stub from vault."
+                                                    }
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Delete,
+                                                        contentDescription = "Delete Ticket Stub",
+                                                        tint = MaterialTheme.colorScheme.error
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         if (onMarkEverythingPriorWatched != null && !isWatched) {
                             OutlinedButton(
                                 onClick = { showConfirmPriorCatchUp = true },
@@ -1727,7 +2159,31 @@ fun WatchLogBottomSheet(
                             }
                         }
 
-                        // Prerequisites & Downstream Payoffs
+                        // Prerequisites, Live Start Today Pace & Downstream Payoffs
+                        startTodayPace?.let { pace ->
+                            Surface(
+                                color = if (pace.isPremiereReady) {
+                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+                                } else {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "🚀 ${pace.badgeHeadline}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (pace.isPremiereReady) {
+                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    },
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                                )
+                            }
+                        }
+
                         if (entry.catalog.prerequisiteTmdbIds.isNotEmpty() && onJumpToPrepPlanner != null) {
                             OutlinedButton(
                                 onClick = {

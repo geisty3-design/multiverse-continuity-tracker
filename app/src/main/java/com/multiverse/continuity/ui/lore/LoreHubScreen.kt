@@ -4327,31 +4327,42 @@ private fun CreateCustomWatchlistDialog(
 @Composable
 fun PremieresCountdownSection(
     activeEntries: List<TimelineEntryRelation>,
+    ticketStubs: List<com.multiverse.continuity.domain.continuity.TicketStubMemory> = emptyList(),
+    onDeleteTicketStub: (String) -> Unit = {},
     onOpenWatchLog: (TimelineEntryRelation) -> Unit,
     onJumpToPrepPlanner: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val today = remember { LocalDate.now() }
     val byId = remember(activeEntries) { activeEntries.associateBy { it.catalog.tmdbId } }
 
-    val premiereItems = remember(activeEntries, today) {
-        activeEntries.mapNotNull { entry ->
-            val raw = entry.catalog.releaseDate
-            if (raw.isNullOrBlank() || raw.length < 10) {
-                entry to (null as LocalDate?)
-            } else {
-                val parsed = runCatching { LocalDate.parse(raw.take(10)) }.getOrNull()
-                if (parsed != null && ChronoUnit.DAYS.between(today, parsed) >= -45L) {
-                    entry to parsed
-                } else {
-                    null
-                }
-            }
-        }.sortedWith(
-            compareBy<Pair<TimelineEntryRelation, LocalDate?>> { it.second == null }
-                .thenBy { it.second ?: LocalDate.of(2099, 12, 31) }
+    var showTicketStubVault by rememberSaveable { mutableStateOf(false) }
+    var radarFilter by rememberSaveable { mutableStateOf("ALL") }
+    var expandedWeeklyDropIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    val allRadarItems = remember(activeEntries, today) {
+        com.multiverse.continuity.domain.continuity.ReleaseRadarAndStubEngine.buildReleaseRadar(
+            activeEntries = activeEntries,
+            recentWindowDays = 90L,
+            today = today
         )
     }
+
+    val filteredRadarItems = remember(allRadarItems, radarFilter) {
+        allRadarItems.filter { item ->
+            when (radarFilter) {
+                "MOVIES" -> item.entry.catalog.mediaType == com.multiverse.continuity.core.model.MediaType.MOVIE
+                "SERIES" -> item.entry.catalog.mediaType == com.multiverse.continuity.core.model.MediaType.TV
+                "NEEDS_PREP" -> item.readinessPercent < 100
+                "AIRING_WEEKLY" -> item.weeklyDropSchedule?.isCurrentlyAiringWindow == true ||
+                    (item.weeklyDropSchedule != null && (item.daysUntilRelease ?: 999L) <= 45L)
+                else -> true
+            }
+        }
+    }
+
+    val shortDateFmt = remember { java.time.format.DateTimeFormatter.ofPattern("EEE MMM d") }
 
     LazyColumn(
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
@@ -4359,140 +4370,445 @@ fun PremieresCountdownSection(
         modifier = Modifier.fillMaxSize()
     ) {
         item {
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "Upcoming Marvel Premieres & Calendar Sync",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Daily WorkManager alerts notify you 7 days before and on Premiere Day if you still have unwatched prerequisites. Export all upcoming premieres to Google Calendar or .ics anytime.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedButton(
-                        onClick = { shareUpcomingPremieresIcs(context, premiereItems) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.IosShare, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Export Upcoming Premieres (.ics Calendar)")
-                    }
-                }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = !showTicketStubVault,
+                    onClick = { showTicketStubVault = false },
+                    label = { Text("Release Radar (${allRadarItems.size})", style = MaterialTheme.typography.labelSmall) }
+                )
+                FilterChip(
+                    selected = showTicketStubVault,
+                    onClick = { showTicketStubVault = true },
+                    label = { Text("🎟 Ticket Stub Vault (${ticketStubs.size})", style = MaterialTheme.typography.labelSmall) }
+                )
             }
         }
 
-        items(
-            items = premiereItems,
-            key = { (entry, _) -> "premiere_${entry.catalog.tmdbId}" }
-        ) { (entry, releaseDate) ->
-            val daysDelta = releaseDate?.let { ChronoUnit.DAYS.between(today, it) }
-            val unwatchedPrereqs = entry.catalog.prerequisiteTmdbIds
-                .mapNotNull { byId[it] }
-                .count { !it.isWatched }
-
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onOpenWatchLog(entry) }
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+        if (!showTicketStubVault) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    ),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Release Radar & Phase 6 Premiere Hub",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Live production-stage badges, full prerequisite chain readiness %, weekly Disney+ episode drop cadences, and Start Today Pace trackers.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(
+                                "ALL" to "All Radar",
+                                "MOVIES" to "Movies",
+                                "SERIES" to "Disney+ Series",
+                                "NEEDS_PREP" to "Needs Prep",
+                                "AIRING_WEEKLY" to "Weekly Drops"
+                            ).forEach { (key, label) ->
+                                FilterChip(
+                                    selected = radarFilter == key,
+                                    onClick = { radarFilter = key },
+                                    label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                shareUpcomingPremieresIcs(
+                                    context = context,
+                                    premieres = filteredRadarItems.map { it.entry to it.releaseDate }
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.IosShare, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Export Release Radar Premieres (.ics)")
+                        }
+                    }
+                }
+            }
+
+            items(
+                items = filteredRadarItems,
+                key = { "premiere_${it.entry.catalog.tmdbId}" }
+            ) { radarItem ->
+                val entry = radarItem.entry
+                val releaseDate = radarItem.releaseDate
+                val daysDelta = radarItem.daysUntilRelease
+                val stage = radarItem.productionStage
+                val dropSchedule = radarItem.weeklyDropSchedule
+                val dropsExpanded = entry.catalog.tmdbId in expandedWeeklyDropIds
+
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenWatchLog(entry) }
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = (if (entry.isWatched) "✓ " else "") + entry.catalog.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "${entry.catalog.earthId.canonicalName} • ${entry.catalog.releaseDate ?: "TBA"} • ${stage.badgeLabel}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = entry.catalog.earthId.badgeColor(),
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                val badgeText = when {
+                                    daysDelta == null -> "TBA"
+                                    daysDelta == 0L -> "TODAY!"
+                                    daysDelta > 0L -> "In $daysDelta d"
+                                    else -> "Out (${-daysDelta}d)"
+                                }
+                                Text(
+                                    text = badgeText,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        // Full Prerequisite Readiness % Bar
+                        if (radarItem.totalPrereqCount > 0) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Chain Readiness: ${radarItem.completedPrereqCount}/${radarItem.totalPrereqCount} Prereqs",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "${radarItem.readinessPercent}%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { (radarItem.readinessPercent / 100f).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        // Live "Start Today Pace" Commitment Badge (Wave 3 #5)
+                        if (!entry.isWatched) {
+                            Surface(
+                                color = if (radarItem.startTodayPace.isPremiereReady) {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainer
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = radarItem.startTodayPace.badgeHeadline,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (radarItem.startTodayPace.isPremiereReady) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.tertiary
+                                    },
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+
+                        // Weekly Episode Drop Tracker for Disney+ / TV Series (Wave 3 #3)
+                        if (dropSchedule != null) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        expandedWeeklyDropIds = if (dropsExpanded) {
+                                            expandedWeeklyDropIds - entry.catalog.tmdbId
+                                        } else {
+                                            expandedWeeklyDropIds + entry.catalog.tmdbId
+                                        }
+                                    }
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "📺 ${dropSchedule.statusBadgeLabel}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.secondary,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Icon(
+                                            imageVector = if (dropsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                            contentDescription = "Expand Episode Drop Dates",
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    if (dropsExpanded) {
+                                        HorizontalDivider()
+                                        dropSchedule.slots.forEach { slot ->
+                                            val slotStatus = when {
+                                                slot.isWatched -> "✓ Watched"
+                                                slot.isAired -> "Aired & Ready"
+                                                else -> "Airs ${slot.airDate.format(shortDateFmt)}"
+                                            }
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(
+                                                    text = "Episode ${slot.episodeNumber} • ${slot.airDate.format(shortDateFmt)}",
+                                                    style = MaterialTheme.typography.labelSmall
+                                                )
+                                                Text(
+                                                    text = slotStatus,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = when {
+                                                        slot.isWatched -> MaterialTheme.colorScheme.primary
+                                                        slot.isAired -> MaterialTheme.colorScheme.tertiary
+                                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                                    }
+                                                )
+                                            }
+                                        }
+                                        TextButton(
+                                            onClick = { shareSeriesEpisodeDropsIcs(context, dropSchedule) },
+                                            contentPadding = PaddingValues(0.dp)
+                                        ) {
+                                            Icon(Icons.Default.IosShare, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Export Episode Drops (.ics)", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (releaseDate != null) {
+                                OutlinedButton(
+                                    onClick = { launchGoogleCalendarEvent(context, entry, releaseDate) },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Default.CalendarMonth, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Add Calendar")
+                                }
+                            }
+                            if (entry.catalog.prerequisiteTmdbIds.isNotEmpty()) {
+                                Button(
+                                    onClick = { onJumpToPrepPlanner(entry.catalog.tmdbId) },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Default.PlaylistAddCheck, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Prep Plan")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            // Collectible Theatrical Ticket Stub & Venue Memory Vault (Wave 3 #4)
+            if (ticketStubs.isEmpty()) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             Text(
-                                text = entry.catalog.title,
-                                style = MaterialTheme.typography.titleMedium,
+                                text = "🎟 Your Theatrical Ticket Stub Vault is Empty",
+                                style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "${entry.catalog.earthId.canonicalName} • ${entry.catalog.releaseDate ?: "TBA"}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = entry.catalog.earthId.badgeColor()
-                            )
-                        }
-                        Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            val badgeText = when {
-                                daysDelta == null -> "TBA"
-                                daysDelta == 0L -> "TODAY!"
-                                daysDelta > 0L -> "In $daysDelta days"
-                                else -> "Out Now (${-daysDelta}d ago)"
-                            }
-                            Text(
-                                text = badgeText,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                text = "Open any movie or event in your Timeline and tap 'Collectible Ticket Stub & Venue Memory' to stamp your IMAX 70mm, Dolby Cinema, Opening Night, or Home 4K OLED ticket stub and share it as a 1080p card!",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
-
-                    Text(
-                        text = if (unwatchedPrereqs == 0) {
-                            "Readiness: 100% caught up on all direct prerequisites!"
-                        } else {
-                            "Readiness: $unwatchedPrereqs direct prerequisite(s) still unwatched."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (unwatchedPrereqs == 0) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.tertiary
-                        }
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                }
+            } else {
+                items(
+                    items = ticketStubs,
+                    key = { "stub_${it.profileId}_${it.tmdbId}" }
+                ) { stub ->
+                    val linkedEntry = byId[stub.tmdbId]
+                    val accentColor = Color(stub.resolvedTheme.accentHex)
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = Color(stub.resolvedTheme.bgStartHex)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = linkedEntry != null) { linkedEntry?.let(onOpenWatchLog) }
                     ) {
-                        if (releaseDate != null) {
-                            OutlinedButton(
-                                onClick = { launchGoogleCalendarEvent(context, entry, releaseDate) },
-                                modifier = Modifier.weight(1f)
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Default.CalendarMonth, contentDescription = null)
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Add Calendar")
+                                Text(
+                                    text = "🎟 ADMIT ONE • ${stub.resolvedFormat.shortStamp} • ${stub.stubSerialCode}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = accentColor,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                stub.starRatingSnapshot?.let { stars ->
+                                    Text(
+                                        text = "★ ${"%.1f".format(stars)}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = accentColor,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
-                        }
-                        if (entry.catalog.prerequisiteTmdbIds.isNotEmpty()) {
-                            Button(
-                                onClick = { onJumpToPrepPlanner(entry.catalog.tmdbId) },
-                                modifier = Modifier.weight(1f)
+                            Text(
+                                text = stub.titleSnapshot,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Text(
+                                text = buildString {
+                                    append(stub.screeningDateIso.ifBlank { "Screening Logged" })
+                                    if (stub.venueOrTheater.isNotBlank()) append(" • ${stub.venueOrTheater}")
+                                    if (stub.auditoriumOrSeat.isNotBlank()) append(" • ${stub.auditoriumOrSeat}")
+                                    if (stub.companionsLabel.isNotBlank()) append(" • w/ ${stub.companionsLabel}")
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFE2E8F0)
+                            )
+                            if (stub.memoryQuoteOrNote.isNotBlank()) {
+                                Text(
+                                    text = "“${stub.memoryQuoteOrNote}”",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = accentColor
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Default.PlaylistAddCheck, contentDescription = null)
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Prep List")
+                                Button(
+                                    onClick = {
+                                        scope.launch {
+                                            com.multiverse.continuity.domain.continuity.ReleaseRadarAndStubEngine
+                                                .renderAndShareTicketStubPng(context, stub)
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Default.IosShare, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Share 1080p Stub")
+                                }
+                                IconButton(onClick = { onDeleteTicketStub(stub.tmdbId) }) {
+                                    Icon(
+                                        Icons.Default.Delete,
+                                        contentDescription = "Delete Ticket Stub",
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+private fun shareSeriesEpisodeDropsIcs(
+    context: Context,
+    schedule: com.multiverse.continuity.domain.continuity.WeeklySeriesDropSchedule
+) {
+    runCatching {
+        val icsContent = com.multiverse.continuity.domain.continuity.ReleaseRadarAndStubEngine
+            .buildSeriesEpisodeDropsIcs(schedule)
+        val cacheDir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val icsFile = File(cacheDir, "marvel_drops_${schedule.tmdbId.replace(":", "_")}.ics")
+        icsFile.writeText(icsContent, Charsets.UTF_8)
+
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            icsFile
+        )
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/calendar"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "${schedule.seriesTitle} — Weekly Episode Drop Schedule (.ics)")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(
+            Intent.createChooser(shareIntent, "Export Weekly Episode Drops (.ics)")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
     }
 }
 

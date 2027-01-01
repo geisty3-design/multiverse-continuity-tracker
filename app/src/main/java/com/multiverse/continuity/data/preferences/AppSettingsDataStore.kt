@@ -62,6 +62,14 @@ data class AppSettingsSnapshot(
     val githubUpdateRepo: String = DEFAULT_GITHUB_REPO,
     val includeExpandedLegacyLayer: Boolean = true,
     val premiereAlertsEnabled: Boolean = true,
+    val tmdbDateShiftAlertsEnabled: Boolean = true,
+    val weeklyMarathonRemindersEnabled: Boolean = false,
+    val preferredMarathonDayName: String = "FRIDAY",
+    val watchTheaterHapticsEnabled: Boolean = true,
+    val quietHoursEnabled: Boolean = true,
+    val quietHoursStartHour: Int = 22,
+    val quietHoursEndHour: Int = 8,
+    val ticketStubMemoriesJson: String = "",
     val lastSyncEpochMs: Long? = null,
     val lastSyncSummary: String = "Bundled seed catalog ready",
     val appliedSeedVersion: Int = 0,
@@ -99,6 +107,21 @@ data class AppSettingsSnapshot(
     val onDeckTmdbIds: List<String>
         get() = onDeckTmdbIdsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(5)
 
+    fun isWithinQuietHours(hourOfDay24: Int): Boolean {
+        if (!quietHoursEnabled) return false
+        val h = ((hourOfDay24 % 24) + 24) % 24
+        val start = quietHoursStartHour.coerceIn(0, 23)
+        val end = quietHoursEndHour.coerceIn(0, 23)
+        return if (start == end) {
+            false
+        } else if (start < end) {
+            h in start until end
+        } else {
+            // Overnight window (e.g. 22:00 -> 08:00)
+            h >= start || h < end
+        }
+    }
+
     companion object {
         const val DEFAULT_GITHUB_REPO = "geisty3-design/multiverse-continuity-tracker"
     }
@@ -123,6 +146,14 @@ class AppSettingsDataStore(private val context: Context) {
                 ?: AppSettingsSnapshot.DEFAULT_GITHUB_REPO,
             includeExpandedLegacyLayer = prefs[KEY_INCLUDE_EXPANDED_LEGACY] ?: true,
             premiereAlertsEnabled = prefs[KEY_PREMIERE_ALERTS_ENABLED] ?: true,
+            tmdbDateShiftAlertsEnabled = prefs[KEY_TMDB_DATE_SHIFT_ALERTS_ENABLED] ?: true,
+            weeklyMarathonRemindersEnabled = prefs[KEY_WEEKLY_MARATHON_REMINDERS_ENABLED] ?: false,
+            preferredMarathonDayName = prefs[KEY_PREFERRED_MARATHON_DAY]?.takeIf { it.isNotBlank() } ?: "FRIDAY",
+            watchTheaterHapticsEnabled = prefs[KEY_WATCH_THEATER_HAPTICS_ENABLED] ?: true,
+            quietHoursEnabled = prefs[KEY_QUIET_HOURS_ENABLED] ?: true,
+            quietHoursStartHour = prefs[KEY_QUIET_HOURS_START_HOUR] ?: 22,
+            quietHoursEndHour = prefs[KEY_QUIET_HOURS_END_HOUR] ?: 8,
+            ticketStubMemoriesJson = prefs[KEY_TICKET_STUB_MEMORIES_JSON].orEmpty(),
             lastSyncEpochMs = prefs[KEY_LAST_SYNC_EPOCH_MS],
             lastSyncSummary = prefs[KEY_LAST_SYNC_SUMMARY] ?: "Bundled seed catalog ready",
             appliedSeedVersion = prefs[KEY_APPLIED_SEED_VERSION] ?: 0,
@@ -204,6 +235,45 @@ class AppSettingsDataStore(private val context: Context) {
     suspend fun setPremiereAlertsEnabled(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[KEY_PREMIERE_ALERTS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setTmdbDateShiftAlertsEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_TMDB_DATE_SHIFT_ALERTS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setWeeklyMarathonReminders(enabled: Boolean, preferredDayName: String? = null) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_WEEKLY_MARATHON_REMINDERS_ENABLED] = enabled
+            if (!preferredDayName.isNullOrBlank()) {
+                prefs[KEY_PREFERRED_MARATHON_DAY] = preferredDayName.trim().uppercase()
+            }
+        }
+    }
+
+    suspend fun setWatchTheaterHapticsEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_WATCH_THEATER_HAPTICS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setQuietHoursPreferences(
+        enabled: Boolean,
+        startHour: Int = 22,
+        endHour: Int = 8
+    ) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_QUIET_HOURS_ENABLED] = enabled
+            prefs[KEY_QUIET_HOURS_START_HOUR] = startHour.coerceIn(0, 23)
+            prefs[KEY_QUIET_HOURS_END_HOUR] = endHour.coerceIn(0, 23)
+        }
+    }
+
+    suspend fun setTicketStubMemoriesJson(json: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_TICKET_STUB_MEMORIES_JSON] = json
         }
     }
 
@@ -345,6 +415,14 @@ class AppSettingsDataStore(private val context: Context) {
         private val KEY_GITHUB_UPDATE_REPO = stringPreferencesKey("github_update_repo")
         private val KEY_INCLUDE_EXPANDED_LEGACY = booleanPreferencesKey("include_expanded_legacy_layer")
         private val KEY_PREMIERE_ALERTS_ENABLED = booleanPreferencesKey("premiere_alerts_enabled")
+        private val KEY_TMDB_DATE_SHIFT_ALERTS_ENABLED = booleanPreferencesKey("tmdb_date_shift_alerts_enabled")
+        private val KEY_WEEKLY_MARATHON_REMINDERS_ENABLED = booleanPreferencesKey("weekly_marathon_reminders_enabled")
+        private val KEY_PREFERRED_MARATHON_DAY = stringPreferencesKey("preferred_marathon_day")
+        private val KEY_WATCH_THEATER_HAPTICS_ENABLED = booleanPreferencesKey("watch_theater_haptics_enabled")
+        private val KEY_QUIET_HOURS_ENABLED = booleanPreferencesKey("quiet_hours_enabled")
+        private val KEY_QUIET_HOURS_START_HOUR = intPreferencesKey("quiet_hours_start_hour")
+        private val KEY_QUIET_HOURS_END_HOUR = intPreferencesKey("quiet_hours_end_hour")
+        private val KEY_TICKET_STUB_MEMORIES_JSON = stringPreferencesKey("ticket_stub_memories_json")
         private val KEY_LAST_SYNC_EPOCH_MS = longPreferencesKey("last_sync_epoch_ms")
         private val KEY_LAST_SYNC_SUMMARY = stringPreferencesKey("last_sync_summary")
         private val KEY_APPLIED_SEED_VERSION = intPreferencesKey("applied_seed_version")

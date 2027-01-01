@@ -445,6 +445,7 @@ object WearSyncBridge {
                 put("streakDays", streakDays)
                 put("profileBadge", settings.activeViewerProfileBadge)
                 put("profileName", settings.activeViewerProfileName)
+                put("theaterHapticsEnabled", settings.watchTheaterHapticsEnabled)
                 put("updatedAt", System.currentTimeMillis())
                 if (upNext != null) {
                     put("upNextId", upNext.catalog.tmdbId)

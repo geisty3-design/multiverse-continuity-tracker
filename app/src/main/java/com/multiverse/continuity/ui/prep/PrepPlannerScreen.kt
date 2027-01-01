@@ -101,6 +101,8 @@ import com.multiverse.continuity.data.repository.WatchPartyTimeBudget
 import com.multiverse.continuity.data.repository.WatchStateBackupManager
 import com.multiverse.continuity.domain.continuity.BingePaceCalculator
 import com.multiverse.continuity.domain.continuity.ContinuityGraphAnalyzer
+import com.multiverse.continuity.domain.continuity.ScheduledMarvelNight
+import com.multiverse.continuity.domain.continuity.TicketStubMemory
 import com.multiverse.continuity.domain.lore.WatcherMoodVibe
 import com.multiverse.continuity.ui.components.StreamerDeepLinker
 import com.multiverse.continuity.ui.lore.PremieresCountdownSection
@@ -111,22 +113,37 @@ import java.io.File
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import kotlin.math.roundToInt
 
 enum class PlanHubSection(val label: String) {
     EVENT_PREP("Event Prep"),
     PLAYLISTS("Playlists"),
-    PREMIERES("Premieres"),
+    PREMIERES("Release Radar"),
     WATCH_PARTY("Watch Party")
 }
 
 private val MARVEL_NIGHT_DAYS = listOf(
+    DayOfWeek.MONDAY to "Mon",
+    DayOfWeek.TUESDAY to "Tue",
+    DayOfWeek.WEDNESDAY to "Wed",
+    DayOfWeek.THURSDAY to "Thu",
     DayOfWeek.FRIDAY to "Fri",
     DayOfWeek.SATURDAY to "Sat",
-    DayOfWeek.SUNDAY to "Sun",
-    DayOfWeek.WEDNESDAY to "Wed",
-    DayOfWeek.THURSDAY to "Thu"
+    DayOfWeek.SUNDAY to "Sun"
+)
+
+private val MARATHON_START_HOURS = listOf(
+    19 to "7:00 PM",
+    20 to "8:00 PM",
+    21 to "9:00 PM"
+)
+
+private val MARATHON_SESSION_CAP_MINS = listOf(
+    90 to "90m (2 Eps)",
+    150 to "2.5h (1 Film)",
+    210 to "3.5h (Binge)"
 )
 
 private val FALLBACK_HORIZONS = listOf(
@@ -138,9 +155,9 @@ private val FALLBACK_HORIZONS = listOf(
 
 /**
  * Unified "Plan" Destination consolidating everything related to deciding what to watch next:
- * 1. Event Prep (Prerequisite Checklist & Weekly Marvel Night Calendar Scheduler)
- * 2. Playlists (Curated Thematic Tracks, Custom Watchlists & MWL1 Share Codes)
- * 3. Premieres (Upcoming Marvel Theatrical & Disney+ Premiere Countdown Radar)
+ * 1. Event Prep (Prerequisite Checklist, Live "Start Today Pace" & Multi-Day Episode-Aware Marathon Calendar Sync)
+ * 2. Playlists (Curated Thematic Tracks, Custom Watchlists & MWL1/MWL2 Share Codes)
+ * 3. Release Radar (Phase 6 Premiere Hub, Production-Stage Badges, Weekly Episode Drop Tracker & Ticket Stub Vault)
  * 4. Watch Party (Tonight's Solo/Group Time-Budget Picker & Living-Room Co-Watch Pairing Matcher)
  */
 @Composable
@@ -151,6 +168,8 @@ fun PrepPlannerScreen(
     onConsumeRequestedSection: () -> Unit = {},
     kidSafeFamilyMode: Boolean = false,
     activeProfileName: String = "Primary Canon",
+    ticketStubs: List<TicketStubMemory> = emptyList(),
+    onDeleteTicketStub: (String) -> Unit = {},
     customWatchlists: List<CustomWatchlistEntity> = emptyList(),
     onSaveCustomWatchlist: (CustomWatchlistEntity) -> Unit = {},
     onDeleteCustomWatchlist: (String) -> Unit = {},
@@ -229,6 +248,8 @@ fun PrepPlannerScreen(
 
             PlanHubSection.PREMIERES -> PremieresCountdownSection(
                 activeEntries = activeEntries,
+                ticketStubs = ticketStubs,
+                onDeleteTicketStub = onDeleteTicketStub,
                 onOpenWatchLog = onSelectEntryForSheet,
                 onJumpToPrepPlanner = { targetId ->
                     selectedTargetId = targetId
@@ -283,11 +304,16 @@ private fun EventPrepChecklistSubScreen(
     var targetDropdownExpanded by remember { mutableStateOf(false) }
     // Default collapsed so the actual Prerequisite Watchlist is immediately visible without clutter!
     var expandSchedulerCard by rememberSaveable { mutableStateOf(false) }
-    var selectedNightDayName by rememberSaveable { mutableStateOf(DayOfWeek.FRIDAY.name) }
+    var selectedDaysCsv by rememberSaveable { mutableStateOf("FRIDAY") }
+    var selectedStartHour by rememberSaveable { mutableIntStateOf(20) }
+    var selectedSessionCapMins by rememberSaveable { mutableIntStateOf(150) }
     var fallbackHorizonDays by rememberSaveable { mutableLongStateOf(60L) }
 
-    val preferredDay = remember(selectedNightDayName) {
-        runCatching { DayOfWeek.valueOf(selectedNightDayName) }.getOrDefault(DayOfWeek.FRIDAY)
+    val selectedDaysSet = remember(selectedDaysCsv) {
+        selectedDaysCsv.split(",")
+            .mapNotNull { raw -> runCatching { DayOfWeek.valueOf(raw.trim()) }.getOrNull() }
+            .toSet()
+            .ifEmpty { setOf(DayOfWeek.FRIDAY) }
     }
 
     val prepPlan = remember(
@@ -305,6 +331,8 @@ private fun EventPrepChecklistSubScreen(
             dailyHoursBudget = hoursPerDay
         )
     }
+
+    val shortNightFmt = remember { DateTimeFormatter.ofPattern("EEE MMM d") }
 
     LazyColumn(
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
@@ -423,8 +451,22 @@ private fun EventPrepChecklistSubScreen(
                 remainingMinutes = plan.remainingRuntimeMinutes,
                 unwatchedChecklist = unwatchedItems,
                 targetReleaseDateIso = plan.targetEntry.catalog.releaseDate,
+                fallbackHorizonDays = fallbackHorizonDays,
+                sessionMinutes = selectedSessionCapMins
+            )
+            val startTodayPace = BingePaceCalculator.computeStartTodayPace(
+                unwatchedPrerequisites = unwatchedItems,
+                targetReleaseDateIso = plan.targetEntry.catalog.releaseDate,
                 fallbackHorizonDays = fallbackHorizonDays
             )
+            val plannedSessions = remember(unwatchedItems, selectedDaysSet, selectedSessionCapMins) {
+                BingePaceCalculator.planMultiDayMarathonSchedule(
+                    unwatchedChecklist = unwatchedItems,
+                    preferredDaysOfWeek = selectedDaysSet,
+                    sessionMinutes = selectedSessionCapMins,
+                    maxSessions = 40
+                )
+            }
 
             item {
                 Card(
@@ -467,6 +509,29 @@ private fun EventPrepChecklistSubScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
 
+                        // Series II Wave 3 #5: Live "Start Today Pace" Tentpole Commitment Banner
+                        Surface(
+                            color = if (startTodayPace.isPremiereReady) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainer
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = startTodayPace.badgeHeadline,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (startTodayPace.isPremiereReady) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.tertiary
+                                },
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                            )
+                        }
+
                         val remHours = plan.remainingRuntimeMinutes / 60
                         val remMins = plan.remainingRuntimeMinutes % 60
 
@@ -482,14 +547,14 @@ private fun EventPrepChecklistSubScreen(
                                 text = if (plan.remainingRuntimeMinutes == 0) {
                                     "You are 100% caught up for ${plan.targetEntry.catalog.title}!"
                                 } else {
-                                    "Remaining: ${remHours}h ${remMins}m • ~${plan.estimatedDaysToFinish} days at ${"%.1f".format(hoursPerDay)}h/day"
+                                    "Remaining: ${remHours}h ${remMins}m • ${plannedSessions.size} scheduled sessions"
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
 
-                        // Collapsible Pace Slider & Weekly Calendar Scheduler inside one tidy expandable row
+                        // Multi-Day Episode-Aware Marathon Calendar Sync (Wave 3 #1)
                         if (unwatchedItems.isNotEmpty()) {
                             HorizontalDivider()
                             Row(
@@ -508,7 +573,7 @@ private fun EventPrepChecklistSubScreen(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "Pace Slider & Weekly Calendar Scheduler",
+                                        text = "Marathon Calendar Scheduler & .ics Export (${plannedSessions.size} Nights)",
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -520,31 +585,55 @@ private fun EventPrepChecklistSubScreen(
                             }
 
                             if (expandSchedulerCard) {
+                                Text(
+                                    text = "Choose Viewing Days (Multi-Select):",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Text(
-                                        text = "Daily Pace: ${"%.1f".format(hoursPerDay)} hrs/day",
-                                        style = MaterialTheme.typography.labelMedium
-                                    )
-                                    if (deadlinePace.requiredMinutesPerDay > 0) {
-                                        AssistChip(
+                                    MARVEL_NIGHT_DAYS.forEach { (dow, shortLabel) ->
+                                        val isSelected = dow in selectedDaysSet
+                                        FilterChip(
+                                            selected = isSelected,
                                             onClick = {
-                                                val exactHrs = (deadlinePace.requiredMinutesPerDay / 60f).coerceIn(0.5f, 8.0f)
-                                                hoursPerDay = ((exactHrs * 2f).roundToInt() / 2f).coerceIn(0.5f, 8.0f)
+                                                val next = if (isSelected && selectedDaysSet.size > 1) {
+                                                    selectedDaysSet - dow
+                                                } else {
+                                                    selectedDaysSet + dow
+                                                }
+                                                selectedDaysCsv = next.joinToString(",") { it.name }
                                             },
-                                            label = { Text("Match Deadline", style = MaterialTheme.typography.labelSmall) }
+                                            label = { Text(shortLabel, style = MaterialTheme.typography.labelSmall) }
                                         )
                                     }
                                 }
-                                Slider(
-                                    value = hoursPerDay,
-                                    onValueChange = { raw -> hoursPerDay = (raw * 2f).roundToInt() / 2f },
-                                    valueRange = 0.5f..8.0f,
-                                    steps = 14
-                                )
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    MARATHON_SESSION_CAP_MINS.forEach { (mins, label) ->
+                                        FilterChip(
+                                            selected = selectedSessionCapMins == mins,
+                                            onClick = { selectedSessionCapMins = mins },
+                                            label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                                        )
+                                    }
+                                    MARATHON_START_HOURS.forEach { (hr, label) ->
+                                        FilterChip(
+                                            selected = selectedStartHour == hr,
+                                            onClick = { selectedStartHour = hr },
+                                            label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                                        )
+                                    }
+                                }
 
                                 if (!deadlinePace.usingPremiereReleaseDate) {
                                     Row(
@@ -563,17 +652,53 @@ private fun EventPrepChecklistSubScreen(
                                     }
                                 }
 
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    MARVEL_NIGHT_DAYS.forEach { (dow, shortLabel) ->
-                                        FilterChip(
-                                            selected = preferredDay == dow,
-                                            onClick = { selectedNightDayName = dow.name },
-                                            label = { Text(shortLabel) }
+                                // Preview upcoming scheduled sessions with 1-tap single-event Google Calendar insert!
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    plannedSessions.take(5).forEach { night ->
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surfaceContainer,
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = "Night #${night.nightNumber} • ${night.date.format(shortNightFmt)} (${night.totalMinutes}m)",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                    Text(
+                                                        text = night.titlesSummary,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                TextButton(
+                                                    onClick = {
+                                                        launchSingleScheduledNightCalendar(
+                                                            context = context,
+                                                            targetTitle = plan.targetEntry.catalog.title,
+                                                            night = night,
+                                                            startHour24 = selectedStartHour
+                                                        )
+                                                    }
+                                                ) {
+                                                    Text("+ Cal", style = MaterialTheme.typography.labelSmall)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (plannedSessions.size > 5) {
+                                        Text(
+                                            text = "+ ${plannedSessions.size - 5} additional scheduled sessions included in .ics / recurring export (finishes ${plannedSessions.last().date.format(shortNightFmt)}).",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
@@ -584,12 +709,13 @@ private fun EventPrepChecklistSubScreen(
                                 ) {
                                     Button(
                                         onClick = {
-                                            launchWeeklyMarvelNightGoogleCalendar(
+                                            launchMultiDayMarathonGoogleCalendar(
                                                 context = context,
                                                 targetTitle = plan.targetEntry.catalog.title,
-                                                unwatchedChecklist = unwatchedItems,
-                                                preferredDay = preferredDay,
-                                                nightsCount = deadlinePace.weeklyMarvelNightsNeeded.coerceIn(1, 26)
+                                                plannedSessions = plannedSessions,
+                                                preferredDays = selectedDaysSet,
+                                                startHour24 = selectedStartHour,
+                                                sessionMinutes = selectedSessionCapMins
                                             )
                                         },
                                         modifier = Modifier.weight(1f)
@@ -600,18 +726,20 @@ private fun EventPrepChecklistSubScreen(
                                     }
                                     OutlinedButton(
                                         onClick = {
-                                            shareWeeklyMarvelNightIcs(
+                                            shareMultiDayMarathonIcs(
                                                 context = context,
                                                 targetTitle = plan.targetEntry.catalog.title,
                                                 unwatchedChecklist = unwatchedItems,
-                                                preferredDay = preferredDay
+                                                preferredDays = selectedDaysSet,
+                                                startHour24 = selectedStartHour,
+                                                sessionMinutes = selectedSessionCapMins
                                             )
                                         },
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Icon(Icons.Default.IosShare, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Export .ics", maxLines = 1)
+                                        Text("Export All (.ics)", maxLines = 1)
                                     }
                                 }
                             }
@@ -1402,54 +1530,99 @@ private fun PrepChecklistItemCard(
     }
 }
 
-private fun launchWeeklyMarvelNightGoogleCalendar(
+private fun launchSingleScheduledNightCalendar(
     context: Context,
     targetTitle: String,
-    unwatchedChecklist: List<TimelineEntryRelation>,
-    preferredDay: DayOfWeek,
-    nightsCount: Int
+    night: ScheduledMarvelNight,
+    startHour24: Int
 ) {
     runCatching {
-        val nextNightDate = LocalDate.now().with(TemporalAdjusters.nextOrSame(preferredDay))
         val zone = ZoneId.systemDefault()
-        val startMillis = nextNightDate.atTime(19, 30).atZone(zone).toInstant().toEpochMilli()
-        val endMillis = nextNightDate.atTime(22, 0).atZone(zone).toInstant().toEpochMilli()
+        val startZdt = night.date.atTime(startHour24.coerceIn(0, 23), 0).atZone(zone)
+        val startMillis = startZdt.toInstant().toEpochMilli()
+        val endMillis = startZdt.plusMinutes(night.totalMinutes.toLong()).toInstant().toEpochMilli()
 
-        val upNextPreview = unwatchedChecklist.take(8).joinToString("\n") { item ->
-            val ep = item.catalog.episodeRangeLabel.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
-            "• ${item.catalog.title}$ep (${item.catalog.earthId.canonicalName})"
-        }
-        val byDayCode = preferredDay.name.take(2)
         val intent = Intent(Intent.ACTION_INSERT).apply {
             data = CalendarContract.Events.CONTENT_URI
-            putExtra(CalendarContract.Events.TITLE, "Marvel Continuity Night — Road to $targetTitle")
+            putExtra(
+                CalendarContract.Events.TITLE,
+                "Marvel Continuity Night #${night.nightNumber}: ${night.titlesSummary}"
+            )
             putExtra(
                 CalendarContract.Events.DESCRIPTION,
-                "Weekly Marvel Continuity Rewatch Queue:\n$upNextPreview"
+                "Road to $targetTitle — Watch: ${night.titlesSummary} (~${night.totalMinutes}m)."
             )
             putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, startMillis)
             putExtra(CalendarContract.EXTRA_EVENT_END_TIME, endMillis)
-            putExtra(CalendarContract.Events.RRULE, "FREQ=WEEKLY;BYDAY=$byDayCode;COUNT=$nightsCount")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
     }
 }
 
-private fun shareWeeklyMarvelNightIcs(
+private fun launchMultiDayMarathonGoogleCalendar(
+    context: Context,
+    targetTitle: String,
+    plannedSessions: List<ScheduledMarvelNight>,
+    preferredDays: Set<DayOfWeek>,
+    startHour24: Int,
+    sessionMinutes: Int
+) {
+    runCatching {
+        val firstSession = plannedSessions.firstOrNull()
+        val firstDate = firstSession?.date ?: LocalDate.now()
+        val zone = ZoneId.systemDefault()
+        val startZdt = firstDate.atTime(startHour24.coerceIn(0, 23), 0).atZone(zone)
+        val startMillis = startZdt.toInstant().toEpochMilli()
+        val endMillis = startZdt.plusMinutes(
+            (firstSession?.totalMinutes ?: sessionMinutes).toLong()
+        ).toInstant().toEpochMilli()
+
+        val previewLines = plannedSessions.take(10).joinToString("\n") { s ->
+            "• Night #${s.nightNumber} (${s.date}): ${s.titlesSummary} (~${s.totalMinutes}m)"
+        }
+        val byDayCsv = MARVEL_NIGHT_DAYS
+            .map { it.first }
+            .filter { it in preferredDays }
+            .ifEmpty { listOf(DayOfWeek.FRIDAY) }
+            .joinToString(",") { it.name.take(2) }
+        val count = plannedSessions.size.coerceIn(1, 52)
+
+        val intent = Intent(Intent.ACTION_INSERT).apply {
+            data = CalendarContract.Events.CONTENT_URI
+            putExtra(CalendarContract.Events.TITLE, "Marvel Continuity Marathon — Road to $targetTitle")
+            putExtra(
+                CalendarContract.Events.DESCRIPTION,
+                "Episode-Aware Multiverse Continuity Schedule:\n$previewLines"
+            )
+            putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, startMillis)
+            putExtra(CalendarContract.EXTRA_EVENT_END_TIME, endMillis)
+            putExtra(CalendarContract.Events.RRULE, "FREQ=WEEKLY;BYDAY=$byDayCsv;COUNT=$count")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }
+}
+
+private fun shareMultiDayMarathonIcs(
     context: Context,
     targetTitle: String,
     unwatchedChecklist: List<TimelineEntryRelation>,
-    preferredDay: DayOfWeek
+    preferredDays: Set<DayOfWeek>,
+    startHour24: Int,
+    sessionMinutes: Int
 ) {
     runCatching {
-        val icsBody = BingePaceCalculator.buildWeeklyMarvelNightIcs(
+        val icsBody = BingePaceCalculator.buildMultiDayMarathonIcs(
             targetTitle = targetTitle,
             unwatchedChecklist = unwatchedChecklist,
-            preferredDayOfWeek = preferredDay
+            preferredDaysOfWeek = preferredDays,
+            startHour24 = startHour24,
+            startMinute = 0,
+            sessionMinutes = sessionMinutes
         )
         val dir = File(context.cacheDir, "cloud_vault").apply { mkdirs() }
-        val file = File(dir, "marvel_continuity_nights.ics")
+        val file = File(dir, "marvel_continuity_marathon_schedule.ics")
         file.writeText(icsBody, Charsets.UTF_8)
 
         val uri = FileProvider.getUriForFile(
@@ -1460,12 +1633,13 @@ private fun shareWeeklyMarvelNightIcs(
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/calendar"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "Marvel Continuity Weekly Schedule ($targetTitle)")
+            putExtra(Intent.EXTRA_SUBJECT, "Marvel Continuity Marathon Schedule ($targetTitle)")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(
-            Intent.createChooser(shareIntent, "Export Weekly Marvel Night Schedule (.ics)")
+            Intent.createChooser(shareIntent, "Export Marathon Schedule (.ics)")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
     }
 }
+

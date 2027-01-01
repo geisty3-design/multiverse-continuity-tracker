@@ -2048,6 +2048,183 @@ class LoreAndPosterTest {
         val cavillRewatcher = engine.executeOmniSearch("Cavillrine", unwatchedCatalog, spoilerShieldLevel = rewatcherOpen)
         assertTrue(cavillRewatcher.any { it.badge == "Variant Radar" && it.targetTmdbId == "movie:533535" })
     }
+
+    @Test
+    fun `Wave 13 Multi-Day Marathon Calendar, Start Today Pace, Release Radar, Weekly Drops, Ticket Stubs, and Quiet Hours work accurately`() {
+        val today = java.time.LocalDate.of(2026, 6, 1)
+
+        val daredevilS1 = TimelineEntryRelation(
+            catalog = MediaCatalogEntity(
+                tmdbId = "tv:202555:s1",
+                mediaType = MediaType.TV,
+                title = "Daredevil: Born Again (Season 1)",
+                posterUrl = null,
+                releaseDate = "2026-05-19",
+                productionStudio = "Marvel Television",
+                earthId = EarthId.EARTH_616,
+                inUniverseYearStart = 2027,
+                chronologicalSortKey = 92.0,
+                narrativeMultiverseSortKey = 92.0,
+                placementSource = PlacementSource.CURATED,
+                placementReasoning = "Street-level NYC",
+                runtimeMinutes = 450,
+                totalEpisodes = 9
+            ),
+            watchState = UserWatchStateEntity(
+                tmdbId = "tv:202555:s1",
+                isWatched = false,
+                watchedEpisodesCount = 2,
+                checkedEpisodeNumbers = listOf(1, 2)
+            )
+        )
+
+        val brandNewDay = TimelineEntryRelation(
+            catalog = MediaCatalogEntity(
+                tmdbId = "movie:969681",
+                mediaType = MediaType.MOVIE,
+                title = "Spider-Man: Brand New Day",
+                posterUrl = null,
+                releaseDate = "2026-07-31",
+                productionStudio = "Marvel Studios",
+                earthId = EarthId.EARTH_616,
+                inUniverseYearStart = 2027,
+                chronologicalSortKey = 94.0,
+                narrativeMultiverseSortKey = 94.0,
+                placementSource = PlacementSource.CURATED,
+                placementReasoning = "NYC crossover",
+                runtimeMinutes = 135,
+                prerequisiteTmdbIdsJson = "[\"tv:202555:s1\"]"
+            ),
+            watchState = null
+        )
+
+        val doomsday = TimelineEntryRelation(
+            catalog = MediaCatalogEntity(
+                tmdbId = "movie:1003596",
+                mediaType = MediaType.MOVIE,
+                title = "Avengers: Doomsday",
+                posterUrl = null,
+                releaseDate = "2026-12-18",
+                productionStudio = "Marvel Studios",
+                earthId = EarthId.EARTH_616,
+                inUniverseYearStart = 2028,
+                chronologicalSortKey = 98.0,
+                narrativeMultiverseSortKey = 98.0,
+                placementSource = PlacementSource.CURATED,
+                placementReasoning = "Multiverse incursion",
+                runtimeMinutes = 165,
+                prerequisiteTmdbIdsJson = "[\"movie:969681\"]"
+            ),
+            watchState = null
+        )
+
+        // 1. Multi-Day Episode-Aware Marathon Schedule + RFC 5545 .ics export
+        val cadenceDays = setOf(java.time.DayOfWeek.TUESDAY, java.time.DayOfWeek.FRIDAY)
+        val marathonNights = com.multiverse.continuity.domain.continuity.BingePaceCalculator
+            .planMultiDayMarathonSchedule(
+                unwatchedChecklist = listOf(daredevilS1, brandNewDay),
+                preferredDaysOfWeek = cadenceDays,
+                sessionMinutes = 150,
+                today = today
+            )
+        assertTrue("Expected multi-session episode splitting across >=3 nights", marathonNights.size >= 3)
+        assertTrue(marathonNights.all { it.date.dayOfWeek in cadenceDays })
+        assertTrue(marathonNights.first().titlesSummary.contains("Ep 3"))
+
+        val marathonIcs = com.multiverse.continuity.domain.continuity.BingePaceCalculator
+            .buildMultiDayMarathonIcs(
+                targetTitle = "Avengers: Doomsday",
+                unwatchedChecklist = listOf(daredevilS1, brandNewDay),
+                preferredDaysOfWeek = cadenceDays,
+                startHour24 = 20,
+                sessionMinutes = 150,
+                today = today
+            )
+        assertTrue(marathonIcs.contains("BEGIN:VCALENDAR"))
+        assertTrue(marathonIcs.contains("T203000"))
+        assertTrue(marathonIcs.contains("Road to Avengers: Doomsday"))
+
+        // 2. Live Start Today Pace
+        val readyPace = com.multiverse.continuity.domain.continuity.BingePaceCalculator
+            .computeStartTodayPace(emptyList(), "2026-12-18", today = today)
+        assertTrue(readyPace.isPremiereReady)
+        assertTrue(readyPace.badgeHeadline.contains("100% Premiere-Ready"))
+
+        val activePace = com.multiverse.continuity.domain.continuity.BingePaceCalculator
+            .computeStartTodayPace(listOf(daredevilS1, brandNewDay), "2026-12-18", today = today)
+        assertFalse(activePace.isPremiereReady)
+        assertEquals(1, activePace.remainingFilmCount)
+        assertEquals(7, activePace.remainingTvEpisodeCount)
+        assertTrue(activePace.badgeHeadline.contains("Start Today Pace:"))
+
+        // 3. Weekly Episode Drop Tracker (2-ep premiere on May 19 -> Ep 1&2 May 19, Ep 3 May 26, Ep 4 Jun 2)
+        val radarEngine = com.multiverse.continuity.domain.continuity.ReleaseRadarAndStubEngine
+        val drops = radarEngine.computeWeeklyEpisodeDrops(daredevilS1, today = today)!!
+        assertFalse(drops.isBingeDropRelease)
+        assertTrue(drops.isCurrentlyAiringWindow)
+        assertEquals(3, drops.airedEpisodesCount) // Ep 1 (May 19), Ep 2 (May 19), Ep 3 (May 26)
+        assertEquals(1, drops.unseenAiredEpisodesCount) // Ep 3 aired & unwatched
+        assertEquals(4, drops.nextDropEpisodeNumber)
+        assertEquals(java.time.LocalDate.of(2026, 6, 2), drops.nextDropDate)
+
+        val dropIcs = radarEngine.buildSeriesEpisodeDropsIcs(drops)
+        assertTrue(dropIcs.contains("BEGIN:VCALENDAR"))
+        assertTrue(dropIcs.contains("Episode 4 Premiere"))
+
+        // 4. Release Radar & Production Stages
+        val radar = radarEngine.buildReleaseRadar(
+            activeEntries = listOf(daredevilS1, brandNewDay, doomsday),
+            today = today
+        )
+        assertEquals(3, radar.size)
+        val bndRadar = radar.first { it.entry.catalog.tmdbId == "movie:969681" }
+        assertEquals(
+            com.multiverse.continuity.domain.continuity.ProductionStage.POST_PRODUCTION,
+            bndRadar.productionStage
+        )
+        val doomRadar = radar.first { it.entry.catalog.tmdbId == "movie:1003596" }
+        assertEquals(
+            com.multiverse.continuity.domain.continuity.ProductionStage.FILMING,
+            doomRadar.productionStage
+        )
+        assertEquals(0, doomRadar.readinessPercent)
+
+        // 5. Collectible Ticket Stub Vault profile isolation & serial stamp
+        val stub616 = com.multiverse.continuity.domain.continuity.TicketStubMemory(
+            profileId = "default",
+            tmdbId = "movie:1003596",
+            titleSnapshot = "Avengers: Doomsday",
+            earthCanonicalName = "Earth-616",
+            formatName = com.multiverse.continuity.domain.continuity.TicketFormatCrest.IMAX_70MM.name,
+            themeName = com.multiverse.continuity.domain.continuity.TicketVisualTheme.COSMIC_GOLD.name,
+            venueOrTheater = "AMC Lincoln Square 13",
+            auditoriumOrSeat = "Row J Seat 14",
+            screeningDateIso = "2026-12-18"
+        )
+        val stubPartner = stub616.copy(profileId = "profile_partner", venueOrTheater = "Dolby Cinema SF")
+        var rawVault = radarEngine.upsertTicketStub("", stub616)
+        rawVault = radarEngine.upsertTicketStub(rawVault, stubPartner)
+
+        assertEquals(1, radarEngine.ticketStubsForProfile(rawVault, "default").size)
+        assertEquals(1, radarEngine.ticketStubsForProfile(rawVault, "profile_partner").size)
+        assertTrue(stub616.stubSerialCode.startsWith("#616-"))
+
+        rawVault = radarEngine.deleteTicketStub(rawVault, "default", "movie:1003596")
+        assertTrue(radarEngine.ticketStubsForProfile(rawVault, "default").isEmpty())
+        assertEquals(1, radarEngine.ticketStubsForProfile(rawVault, "profile_partner").size)
+
+        // 6. Overnight Quiet Hours wraparound math (22:00 -> 08:00)
+        val overnightSettings = com.multiverse.continuity.data.preferences.AppSettingsSnapshot(
+            quietHoursEnabled = true,
+            quietHoursStartHour = 22,
+            quietHoursEndHour = 8
+        )
+        assertTrue(overnightSettings.isWithinQuietHours(23))
+        assertTrue(overnightSettings.isWithinQuietHours(3))
+        assertFalse(overnightSettings.isWithinQuietHours(8))
+        assertFalse(overnightSettings.isWithinQuietHours(19))
+        assertFalse(overnightSettings.copy(quietHoursEnabled = false).isWithinQuietHours(2))
+    }
 }
 
 

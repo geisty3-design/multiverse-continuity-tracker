@@ -539,6 +539,35 @@ class SettingsViewModel(
         }
     }
 
+    fun setTmdbDateShiftAlertsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setTmdbDateShiftAlertsEnabled(enabled)
+        }
+    }
+
+    fun setWeeklyMarathonReminders(enabled: Boolean, preferredDayName: String? = null) {
+        viewModelScope.launch {
+            settingsDataStore.setWeeklyMarathonReminders(enabled, preferredDayName)
+        }
+    }
+
+    fun setWatchTheaterHapticsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setWatchTheaterHapticsEnabled(enabled)
+            com.multiverse.continuity.wear.WearSyncBridge.pushSnapshotToWatch(appContext)
+        }
+    }
+
+    fun setQuietHoursPreferences(
+        enabled: Boolean,
+        startHour: Int = 22,
+        endHour: Int = 8
+    ) {
+        viewModelScope.launch {
+            settingsDataStore.setQuietHoursPreferences(enabled, startHour, endHour)
+        }
+    }
+
     fun triggerSyncNow(
         tmdbTokenDraft: String,
         geminiKeyDraft: String,

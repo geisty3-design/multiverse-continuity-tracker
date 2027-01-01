@@ -170,6 +170,18 @@ object WatchStateStore {
     fun applyIncomingJson(context: Context, rawJson: String) {
         ensureLoaded(context)
         val parsed = parseSnapshotJson(rawJson) ?: return
+        runCatching {
+            val obj = JSONObject(rawJson)
+            if (obj.has("theaterHapticsEnabled")) {
+                val remoteHapticPref = obj.optBoolean("theaterHapticsEnabled", true)
+                _hapticEnabled.value = remoteHapticPref
+                context.applicationContext
+                    .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putBoolean(KEY_HAPTIC_ENABLED, remoteHapticPref)
+                    .apply()
+            }
+        }
         context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()

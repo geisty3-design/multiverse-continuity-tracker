@@ -879,6 +879,8 @@ private fun MultiverseAppShell(
                                         onComparePartnerCode = settingsViewModel::comparePartnerPairingCode,
                                         onComparePartnerJsonUri = settingsViewModel::comparePartnerWatchLog,
                                         onClearCoWatchReport = settingsViewModel::clearCoWatchReport,
+                                        ticketStubs = state.ticketStubs,
+                                        onDeleteTicketStub = timelineViewModel::deleteTicketStubMemory,
                                         onSelectEntryForSheet = handleEntryTap,
                                         onToggleWatched = timelineViewModel::toggleWatched,
                                         onIncrementEpisode = timelineViewModel::incrementEpisode
@@ -1260,6 +1262,10 @@ private fun MultiverseAppShell(
             SmartQueueAndSearchEngine.isEntrySnoozed(liveEntry, listOf(rule))
         }
 
+        val existingStubForEntry = state.ticketStubs.firstOrNull {
+            it.tmdbId == liveEntry.catalog.tmdbId
+        }
+
         WatchLogBottomSheet(
             entry = liveEntry,
             activeEntries = state.activeEntries,
@@ -1270,6 +1276,10 @@ private fun MultiverseAppShell(
             spoilerShieldLevel = state.spoilerShieldLevel,
             spottedCreatorCameoIds = state.spottedCreatorCameoIds,
             onToggleSpottedCreatorCameo = timelineViewModel::toggleSpottedCreatorCameo,
+            activeProfileId = state.activeProfileId,
+            existingTicketStub = existingStubForEntry,
+            onSaveTicketStub = timelineViewModel::saveTicketStubMemory,
+            onDeleteTicketStub = timelineViewModel::deleteTicketStubMemory,
             onDismiss = {
                 activeWatchLogFocusEpisode = null
                 activeWatchLogEntry = null

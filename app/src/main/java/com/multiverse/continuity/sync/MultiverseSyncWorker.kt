@@ -25,7 +25,13 @@ class MultiverseSyncWorker(
         val app = applicationContext as MultiverseApplication
         val outcome = app.container.repository.runFullSync()
         return outcome.fold(
-            onSuccess = { Result.success() },
+            onSuccess = { report ->
+                PremiereAlertWorker.postDateShiftOrDiscoveryBulletinIfEnabled(
+                    context = applicationContext,
+                    report = report
+                )
+                Result.success()
+            },
             onFailure = {
                 if (runAttemptCount < 3) Result.retry() else Result.failure()
             }

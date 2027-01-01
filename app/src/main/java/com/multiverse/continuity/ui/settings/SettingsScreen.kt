@@ -649,6 +649,171 @@ fun SettingsScreen(
                                 }
                             }
                         }
+
+                        // 3. Series II Wave 3 #6: Granular Notification Channels & Quiet-Hours Digest
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Text(
+                                    text = "Notifications, Alerts & Quiet Hours",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Premiere & Weekly Drop Alerts", fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            "Notifies 14d, 7d, 3d & Premiere Day with readiness %, plus weekly Disney+ episode drops.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Switch(
+                                        checked = state.savedSettings.premiereAlertsEnabled,
+                                        onCheckedChange = { viewModel.setPremiereAlertsEnabled(it) }
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("TMDB Date-Shift & Discovery Bulletins", fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            "Alerts when background TMDB sync detects a Marvel premiere date shift or newly announced project.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Switch(
+                                        checked = state.savedSettings.tmdbDateShiftAlertsEnabled,
+                                        onCheckedChange = { viewModel.setTmdbDateShiftAlertsEnabled(it) }
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Weekly Marathon Night Reminders", fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            "Posts your active Up Next Marvel screening reminder on your preferred movie night.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Switch(
+                                        checked = state.savedSettings.weeklyMarathonRemindersEnabled,
+                                        onCheckedChange = {
+                                            viewModel.setWeeklyMarathonReminders(
+                                                enabled = it,
+                                                preferredDayName = state.savedSettings.preferredMarathonDayName
+                                            )
+                                        }
+                                    )
+                                }
+
+                                if (state.savedSettings.weeklyMarathonRemindersEnabled) {
+                                    val dayChoices = listOf(
+                                        "MONDAY" to "Mon",
+                                        "TUESDAY" to "Tue",
+                                        "WEDNESDAY" to "Wed",
+                                        "THURSDAY" to "Thu",
+                                        "FRIDAY" to "Fri",
+                                        "SATURDAY" to "Sat",
+                                        "SUNDAY" to "Sun"
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        dayChoices.forEach { (fullDay, shortLabel) ->
+                                            FilterChip(
+                                                selected = state.savedSettings.preferredMarathonDayName.equals(fullDay, ignoreCase = true),
+                                                onClick = {
+                                                    viewModel.setWeeklyMarathonReminders(
+                                                        enabled = true,
+                                                        preferredDayName = fullDay
+                                                    )
+                                                },
+                                                label = { Text(shortLabel, style = MaterialTheme.typography.labelSmall) }
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Pixel Watch 4 Theater Stinger Haptics", fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            "Silent wrist pulse count 2 minutes before credits roll during an active Theater Timer.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Switch(
+                                        checked = state.savedSettings.watchTheaterHapticsEnabled,
+                                        onCheckedChange = { viewModel.setWatchTheaterHapticsEnabled(it) }
+                                    )
+                                }
+
+                                HorizontalDivider()
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Overnight Quiet Hours (${"%02d:00".format(state.savedSettings.quietHoursStartHour)} – ${"%02d:00".format(state.savedSettings.quietHoursEndHour)})",
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            "Delivers overnight sync bulletins and alerts silently without buzzing or waking your phone.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Switch(
+                                        checked = state.savedSettings.quietHoursEnabled,
+                                        onCheckedChange = {
+                                            viewModel.setQuietHoursPreferences(
+                                                enabled = it,
+                                                startHour = state.savedSettings.quietHoursStartHour,
+                                                endHour = state.savedSettings.quietHoursEndHour
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     SettingsCategoryTab.BACKUPS_SYNC -> {
