@@ -394,7 +394,7 @@ object AlternateCutAndBranchEngine {
         if (org in setOf(
                 MarvelOrganization.ABC_MARVEL_TV,
                 MarvelOrganization.NETFLIX_DEFENDERS,
-                MarvelOrganization.YOUNG_ADULT_HULU
+                MarvelOrganization.HULU_FREEFORM_TV
             )
         ) {
             return MultiverseBranchLayer.MARVEL_TV_LIVE
@@ -402,9 +402,9 @@ object AlternateCutAndBranchEngine {
 
         // 5. Legacy 2000s Cinema & Fox Mutant Vault
         if (org in setOf(
-                MarvelOrganization.FOX_XMEN,
+                MarvelOrganization.FOX_MUTANTS_FF,
                 MarvelOrganization.SONY_SPIDER_VERSE,
-                MarvelOrganization.LEGACY_MARVEL
+                MarvelOrganization.LEGACY_PARTNERS
             ) || catalog.earthId in setOf(EarthId.EARTH_10005, EarthId.EARTH_96283, EarthId.EARTH_120703)
         ) {
             return MultiverseBranchLayer.LEGACY_2000S_CINEMA

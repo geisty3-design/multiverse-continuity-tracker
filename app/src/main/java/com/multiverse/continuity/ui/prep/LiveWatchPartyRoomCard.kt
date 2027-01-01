@@ -729,12 +729,11 @@ fun LiveWatchPartyRoomCard(
                                                 // Sync countdown bell to Pixel Watch 4 via WearSyncBridge!
                                                 WearSyncBridge.startTheaterSession(
                                                     context = context,
-                                                    scope = scope,
                                                     tmdbId = room.secondFeatureTmdbId ?: room.featuredTmdbId,
                                                     title = "Intermission → ${room.secondFeatureTitle ?: room.featuredTitle}",
                                                     runtimeMinutes = mins,
                                                     postCreditsCount = 1,
-                                                    postCreditsHint = "Intermission ending — return to living room for Feature #2!"
+                                                    scope = scope
                                                 )
                                                 statusBanner = "⏱️ Started ${mins}m intermission countdown + Pixel Watch 4 wrist bell!"
                                             },

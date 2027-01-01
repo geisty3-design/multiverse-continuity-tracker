@@ -369,7 +369,7 @@ object WatchPartyAndBingoEngine {
         val org = MarvelOrganization.fromCatalog(catalog)
         val hay = "${catalog.title} ${catalog.overview} ${catalog.sagaName}".lowercase()
         return when {
-            org == MarvelOrganization.FOX_XMEN ||
+            org == MarvelOrganization.FOX_MUTANTS_FF ||
                 catalog.earthId in setOf(EarthId.EARTH_10005, EarthId.EARTH_92131) ||
                 hay.contains("x-men") || hay.contains("wolverine") || hay.contains("deadpool") || hay.contains("mutant") ->
                 BingoToneArchetype.MUTANT_LEGACY

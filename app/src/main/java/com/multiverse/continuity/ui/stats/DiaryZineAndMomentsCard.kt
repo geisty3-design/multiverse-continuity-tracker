@@ -120,7 +120,7 @@ fun DiaryZineAndMomentsCard(
         ).size
     }
     val profileTicketStubs = remember(liveSettings.ticketStubMemoriesJson, activeProfileId) {
-        ReleaseRadarAndStubEngine.stubsForProfile(
+        ReleaseRadarAndStubEngine.ticketStubsForProfile(
             liveSettings.ticketStubMemoriesJson,
             activeProfileId
         )
