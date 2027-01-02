@@ -300,9 +300,9 @@ class WatchStateBackupManager(
             }
 
             settingsDataStore?.setActiveViewerProfile(
-                profileId = payload.activeProfileId.ifBlank { "default" },
-                displayName = payload.activeProfileName.ifBlank { "Primary Canon" },
-                avatarBadge = payload.activeProfileBadge.ifBlank { "616" }
+                payload.activeProfileId.ifBlank { "default" },
+                payload.activeProfileName.ifBlank { "Primary Canon" },
+                payload.activeProfileBadge.ifBlank { "616" }
             )
             settingsDataStore?.restoreMasterVaultMetadata(
                 ticketStubMemoriesJson = payload.ticketStubMemoriesJson,
