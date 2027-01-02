@@ -934,6 +934,50 @@ class TimelineViewModel(
         }
     }
 
+    fun toggleSpecificEpisode(tmdbId: String, episodeNumber: Int) {
+        val currentEntry = uiState.value.activeEntries.firstOrNull { it.catalog.tmdbId == tmdbId } ?: return
+        val bounds = currentEntry.episodeBounds
+        if (episodeNumber !in bounds) return
+        val priorState = currentEntry.watchState
+        val priorMap = mapOf(tmdbId to priorState)
+
+        val currentChecked = currentEntry.effectiveCheckedEpisodeSet.toMutableSet()
+        val nowChecked = if (episodeNumber in currentChecked) {
+            currentChecked.remove(episodeNumber)
+            false
+        } else {
+            currentChecked.add(episodeNumber)
+            true
+        }
+        val sortedChecked = currentChecked.sorted()
+        val allBlockEpsDone = bounds.all { it in currentChecked }
+        val handoff = if (!currentEntry.isWatched && allBlockEpsDone) resolveHandoffTarget(currentEntry) else null
+
+        val updated = (priorState ?: UserWatchStateEntity(tmdbId = tmdbId)).copy(
+            isWatched = allBlockEpsDone,
+            watchedDate = if (allBlockEpsDone) {
+                priorState?.watchedDate ?: java.time.LocalDate.now().toString()
+            } else {
+                priorState?.watchedDate
+            },
+            watchedEpisodesCount = sortedChecked.size,
+            checkedEpisodeNumbers = sortedChecked
+        )
+
+        viewModelScope.launch {
+            repository.saveUserWatchState(updated)
+            val actionVerb = if (nowChecked) "Checked" else "Unchecked"
+            val handoffMsg = handoff?.let { " • Next: ${it.catalog.title}" }.orEmpty()
+            latestUndoMutation.value = UndoWatchMutation(
+                actionId = System.currentTimeMillis(),
+                message = "$actionVerb E$episodeNumber of \"${currentEntry.catalog.title}\"$handoffMsg",
+                priorStates = priorMap,
+                handoffTargetTmdbId = handoff?.catalog?.tmdbId,
+                handoffTargetTitle = handoff?.catalog?.title
+            )
+        }
+    }
+
     fun batchMarkEntriesWatched(tmdbIds: List<String>, label: String) {
         if (tmdbIds.isEmpty()) return
         viewModelScope.launch {

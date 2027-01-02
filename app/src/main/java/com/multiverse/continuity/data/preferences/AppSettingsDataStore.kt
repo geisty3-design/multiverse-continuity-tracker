@@ -22,6 +22,7 @@ enum class MultiverseThemePalette(
     val previewPrimaryHex: Int,
     val previewSecondaryHex: Int
 ) {
+    DISNEY_PLUS_NAVY("Disney+ Midnight Navy", 0xFF22D3EE.toInt(), 0xFFF9F9F9.toInt()),
     DYNAMIC("Dynamic Material You", 0xFF34D399.toInt(), 0xFFA78BFA.toInt()),
     EARTH_616_CRIMSON("Earth-616 Crimson & Gold", 0xFFF87171.toInt(), 0xFFFBBF24.toInt()),
     TVA_AMBER("TVA Sacred Amber", 0xFFFB923C.toInt(), 0xFF5EEAD4.toInt()),
@@ -82,7 +83,7 @@ data class AppSettingsSnapshot(
     val activeViewerProfileId: String = "default",
     val activeViewerProfileName: String = "Primary Canon",
     val activeViewerProfileBadge: String = "616",
-    val themePalette: MultiverseThemePalette = MultiverseThemePalette.DYNAMIC,
+    val themePalette: MultiverseThemePalette = MultiverseThemePalette.DISNEY_PLUS_NAVY,
     val pureAmoledBlack: Boolean = false,
     val highContrastAccessibility: Boolean = false,
     val completedQuizIdsCsv: String = "",
@@ -150,9 +151,9 @@ data class AppSettingsSnapshot(
 class AppSettingsDataStore(private val context: Context) {
 
     val settingsFlow: Flow<AppSettingsSnapshot> = context.dataStore.data.map { prefs ->
-        val rawPalette = prefs[KEY_THEME_PALETTE] ?: MultiverseThemePalette.DYNAMIC.name
+        val rawPalette = prefs[KEY_THEME_PALETTE] ?: MultiverseThemePalette.DISNEY_PLUS_NAVY.name
         val palette = runCatching { MultiverseThemePalette.valueOf(rawPalette) }
-            .getOrDefault(MultiverseThemePalette.DYNAMIC)
+            .getOrDefault(MultiverseThemePalette.DISNEY_PLUS_NAVY)
         val rawShield = prefs[KEY_SPOILER_SHIELD_LEVEL] ?: SpoilerShieldLevel.STRICT_FIRST_WATCH.name
         val shieldLevel = runCatching { SpoilerShieldLevel.valueOf(rawShield) }
             .getOrDefault(SpoilerShieldLevel.STRICT_FIRST_WATCH)

@@ -11,28 +11,93 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import com.multiverse.continuity.data.preferences.MultiverseThemePalette
 
-private val FallbackMultiverseDarkScheme = darkColorScheme(
-    primary = YggdrasilEmerald,
-    onPrimary = YggdrasilOnPrimary,
-    primaryContainer = YggdrasilPrimaryContainer,
-    onPrimaryContainer = Color(0xFF99F6E4),
-    secondary = QuantumViolet,
-    onSecondary = Color(0xFF211847),
-    secondaryContainer = QuantumSecondaryContainer,
-    onSecondaryContainer = Color(0xFFEDE9FE),
-    tertiary = SacredAmber,
-    onTertiary = Color(0xFF3E2C00),
-    tertiaryContainer = SacredTertiaryContainer,
-    onTertiaryContainer = Color(0xFFFEF3C7),
-    background = CosmicBackground,
-    onBackground = Color(0xFFE5E7EB),
-    surface = CosmicSurface,
-    onSurface = Color(0xFFF3F4F6),
-    surfaceVariant = CosmicSurfaceContainer,
-    onSurfaceVariant = Color(0xFFCBD5E1),
-    surfaceContainer = CosmicSurfaceContainer,
-    surfaceContainerHigh = CosmicSurfaceBright
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+
+private val DisneyPlusMidnightNavyScheme = darkColorScheme(
+    primary = DisneyPlusCyan,
+    onPrimary = Color(0xFF042530),
+    primaryContainer = Color(0xFF133648),
+    onPrimaryContainer = Color(0xFFBAE6FD),
+    secondary = DisneyPlusIceWhite,
+    onSecondary = Color(0xFF0E111D),
+    secondaryContainer = Color(0xFF23283B),
+    onSecondaryContainer = DisneyPlusIceWhite,
+    tertiary = Color(0xFF7DD3FC),
+    onTertiary = Color(0xFF062538),
+    tertiaryContainer = Color(0xFF16324A),
+    onTertiaryContainer = Color(0xFFE0F2FE),
+    background = DisneyPlusBgDeep,
+    onBackground = DisneyPlusIceWhite,
+    surface = Color(0xFF131724),
+    onSurface = DisneyPlusIceWhite,
+    surfaceVariant = Color(0xFF1D2233),
+    onSurfaceVariant = DisneyPlusSlate,
+    surfaceContainerLowest = Color(0xFF090B13),
+    surfaceContainerLow = Color(0xFF121522),
+    surfaceContainer = DisneyPlusCardBg,
+    surfaceContainerHigh = DisneyPlusCardHover,
+    surfaceContainerHighest = Color(0xFF282E42),
+    outline = Color(0xFF343C54),
+    outlineVariant = Color(0xFF23293B)
 )
+
+private val DisneyPlusStreamingTypography = Typography(
+    headlineMedium = TextStyle(
+        fontSize = 24.sp,
+        lineHeight = 30.sp,
+        fontWeight = FontWeight.ExtraBold,
+        letterSpacing = (-0.4).sp
+    ),
+    titleLarge = TextStyle(
+        fontSize = 20.sp,
+        lineHeight = 26.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.2).sp
+    ),
+    titleMedium = TextStyle(
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.1).sp
+    ),
+    titleSmall = TextStyle(
+        fontSize = 14.sp,
+        lineHeight = 19.sp,
+        fontWeight = FontWeight.SemiBold
+    ),
+    bodyMedium = TextStyle(
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        fontWeight = FontWeight.Normal
+    ),
+    bodySmall = TextStyle(
+        fontSize = 12.5.sp,
+        lineHeight = 17.sp,
+        fontWeight = FontWeight.Normal
+    ),
+    labelLarge = TextStyle(
+        fontSize = 13.5.sp,
+        lineHeight = 18.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.1.sp
+    ),
+    labelMedium = TextStyle(
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.2.sp
+    ),
+    labelSmall = TextStyle(
+        fontSize = 11.sp,
+        lineHeight = 15.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.4.sp
+    )
+)
+
+private val FallbackMultiverseDarkScheme = DisneyPlusMidnightNavyScheme
 
 private val Earth616CrimsonScheme = darkColorScheme(
     primary = Color(0xFFF87171),
@@ -197,19 +262,20 @@ private fun ColorScheme.withHighContrastAccessibility(pureAmoled: Boolean): Colo
 
 @Composable
 fun MultiverseContinuityTheme(
-    dynamicColor: Boolean = true,
-    palette: MultiverseThemePalette = MultiverseThemePalette.DYNAMIC,
+    dynamicColor: Boolean = false,
+    palette: MultiverseThemePalette = MultiverseThemePalette.DISNEY_PLUS_NAVY,
     pureAmoledBlack: Boolean = false,
     highContrastAccessibility: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
     val baseScheme = when (palette) {
+        MultiverseThemePalette.DISNEY_PLUS_NAVY -> DisneyPlusMidnightNavyScheme
         MultiverseThemePalette.DYNAMIC -> {
             if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 dynamicDarkColorScheme(context)
             } else {
-                FallbackMultiverseDarkScheme
+                DisneyPlusMidnightNavyScheme
             }
         }
         MultiverseThemePalette.EARTH_616_CRIMSON -> Earth616CrimsonScheme
@@ -229,7 +295,7 @@ fun MultiverseContinuityTheme(
 
     MaterialTheme(
         colorScheme = finalScheme,
-        typography = Typography(),
+        typography = DisneyPlusStreamingTypography,
         content = content
     )
 }

@@ -1754,12 +1754,17 @@ class LoreAndPosterTest {
             collector.watchedMoviesMissingPhysicalDisc.map { it.catalog.tmdbId }
         )
 
-        // 4. Verify 7 Multiverse Earth/Faction Theme Palettes + High-Contrast Accessibility default
+        // 4. Verify 8 Multiverse Theme Palettes (defaulting to DISNEY_PLUS_NAVY) + High-Contrast Accessibility default
         val palettes = com.multiverse.continuity.data.preferences.MultiverseThemePalette.entries
-        assertEquals(7, palettes.size)
+        assertEquals(8, palettes.size)
+        assertTrue(palettes.any { it.name == "DISNEY_PLUS_NAVY" })
         assertTrue(palettes.any { it.name == "WAKANDA_VIBRANIUM" })
         assertTrue(palettes.any { it.name == "DOOM_LATVERIA" })
         val defaultSettings = com.multiverse.continuity.data.preferences.AppSettingsSnapshot()
+        assertEquals(
+            com.multiverse.continuity.data.preferences.MultiverseThemePalette.DISNEY_PLUS_NAVY,
+            defaultSettings.themePalette
+        )
         assertFalse(defaultSettings.highContrastAccessibility)
 
         // 5. Verify Custom Webisode Fractional Slotting strictly precedes target anchor (WHIH S1 before Ant-Man)
@@ -3109,6 +3114,52 @@ class LoreAndPosterTest {
             masterVault.decodeMasterVaultArchive(encryptedArchive, passphrase = "WrongPassword")
         }.isFailure
         assertTrue("Wrong passphrase must fail GCM authentication", wrongPassFailed)
+    }
+
+    @Test
+    fun `v10_0_0 Disney+ Midnight Navy Redesign default theme, 4 Profile Extras destinations, 8 Organization Brand Hubs, and interleaved episode sub-spine resolve accurately`() {
+        // 1. Default theme must be DISNEY_PLUS_NAVY out of the box (not Material You wallpaper dynamic)
+        val defaultSnapshot = com.multiverse.continuity.data.preferences.AppSettingsSnapshot()
+        assertEquals(
+            com.multiverse.continuity.data.preferences.MultiverseThemePalette.DISNEY_PLUS_NAVY,
+            defaultSnapshot.themePalette
+        )
+
+        // 2. Profile Extras menu exposes all 4 tucked-away power destinations cleanly
+        val extras = com.multiverse.continuity.ui.profile.ProfileExtraDestination.entries
+        assertEquals(4, extras.size)
+        assertEquals(
+            listOf("PREP", "GRAPH", "LORE", "STATS"),
+            extras.map { it.name }
+        )
+
+        // 3. All 199 curated seed entries map cleanly into the 8 Disney+ Home Hub Organization Brand tiles
+        val seedFile = listOf(
+            File("src/main/assets/multiverse_seed.json"),
+            File("app/src/main/assets/multiverse_seed.json")
+        ).first { it.exists() }
+        val jsonCodec = Json { ignoreUnknownKeys = true }
+        val items = Json.parseToJsonElement(seedFile.readText()).jsonObject
+            .getValue("items").jsonArray
+            .map { jsonCodec.decodeFromJsonElement(MediaCatalogEntity.serializer(), it) }
+
+        assertEquals(8, MarvelOrganization.entries.size)
+        val groupedByOrg = items.groupBy { MarvelOrganization.fromCatalog(it) }
+        assertEquals(
+            "Every Organization Brand Hub tile on Disney+ Home Hub must have curated entries",
+            8,
+            groupedByOrg.keys.size
+        )
+
+        // 4. Interleaved Agents of S.H.I.E.L.D. crossover block (S1 E17-22 after Winter Soldier)
+        // resolves exact episode bounds 17..22 and next unwatched episode S1 • E17 "Turn, Turn, Turn"
+        val aosPostWinterSoldier = items.first { it.tmdbId == "tv:1403:s1:e17-22" }
+        val relation = TimelineEntryRelation(catalog = aosPostWinterSoldier, watchState = null)
+        assertEquals(17..22, relation.episodeBounds)
+        val nextEp = relation.nextUnwatchedEpisodeMeta
+        assertNotNull(nextEp)
+        assertEquals(17, nextEp!!.first)
+        assertTrue(nextEp.second.title.contains("Turn, Turn, Turn"))
     }
 }
 

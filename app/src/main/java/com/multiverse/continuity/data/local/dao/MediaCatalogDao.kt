@@ -142,6 +142,15 @@ interface MediaCatalogDao {
     @Query("DELETE FROM media_catalog WHERE tmdbId = :tmdbId AND isCustomUserEntry = 1")
     suspend fun deleteCustomUserEntry(tmdbId: String): Int
 
+    @Query(
+        """
+        UPDATE media_catalog
+        SET posterUrl = :posterUrl
+        WHERE tmdbId = :tmdbId AND (posterUrl IS NULL OR posterUrl = '')
+        """
+    )
+    suspend fun updatePosterUrlIfMissing(tmdbId: String, posterUrl: String)
+
     /**
      * Safely merges seed, manifest, or TMDB-discovered items without ever issuing a SQLite DELETE
      * (protecting [com.multiverse.continuity.data.local.entity.UserWatchStateEntity]) and without

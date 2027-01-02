@@ -38,7 +38,7 @@ class AppContainer(
         explicitNulls = false
     }
 
-    private val okHttpClient: OkHttpClient = OkHttpClient.Builder()
+    val okHttpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
@@ -137,6 +137,10 @@ class MultiverseApplication : Application() {
         appScope.launch {
             container.repository.ensureSeedCatalogLoaded()
             WearSyncBridge.pushSnapshotToWatch(this@MultiverseApplication)
+            com.multiverse.continuity.data.remote.ZeroKeyPosterHydrator.hydrateMissingPostersInBackground(
+                mediaCatalogDao = container.database.mediaCatalogDao(),
+                okHttpClient = container.okHttpClient
+            )
         }
         SyncScheduler.schedulePeriodicBackgroundSync(this)
         PremiereAlertWorker.scheduleDailyPremiereAlerts(this)

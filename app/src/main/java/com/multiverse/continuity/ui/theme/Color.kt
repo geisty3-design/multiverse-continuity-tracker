@@ -4,20 +4,33 @@ import androidx.compose.ui.graphics.Color
 import com.multiverse.continuity.core.model.EarthId
 import com.multiverse.continuity.core.model.MarvelOrganization
 
-val CosmicBackground = Color(0xFF0B0E17)
-val CosmicSurface = Color(0xFF131826)
-val CosmicSurfaceContainer = Color(0xFF1B2235)
-val CosmicSurfaceBright = Color(0xFF252E47)
+val CosmicBackground = Color(0xFF0E111D)
+val CosmicSurface = Color(0xFF141826)
+val CosmicSurfaceContainer = Color(0xFF1A1E2E)
+val CosmicSurfaceBright = Color(0xFF23283D)
 
-val YggdrasilEmerald = Color(0xFF5EEAD4)
-val YggdrasilOnPrimary = Color(0xFF003731)
-val YggdrasilPrimaryContainer = Color(0xFF005048)
+// Disney+ Streaming Design System Tokens
+val DisneyPlusBgTop = Color(0xFF1A1D29)
+val DisneyPlusBgDeep = Color(0xFF0E111D)
+val DisneyPlusNavBar = Color(0xFF090B13)
+val DisneyPlusCardBg = Color(0xFF171B27)
+val DisneyPlusCardHover = Color(0xFF202536)
+val DisneyPlusActiveSpineCard = Color(0xFF162436)
+val DisneyPlusCyan = Color(0xFF22D3EE)
+val DisneyPlusIceWhite = Color(0xFFF9F9F9)
+val DisneyPlusSubhead = Color(0xFFD5DCEB)
+val DisneyPlusSlate = Color(0xFF94A0B8)
+val DisneyPlusGlassBorder = Color(0x1FFFFFFF)
+
+val YggdrasilEmerald = Color(0xFF22D3EE)
+val YggdrasilOnPrimary = Color(0xFF042530)
+val YggdrasilPrimaryContainer = Color(0xFF103B4D)
 
 val QuantumViolet = Color(0xFFC4B5FD)
-val QuantumSecondaryContainer = Color(0xFF362C5E)
+val QuantumSecondaryContainer = Color(0xFF242A3E)
 
 val SacredAmber = Color(0xFFFBBF24)
-val SacredTertiaryContainer = Color(0xFF543C00)
+val SacredTertiaryContainer = Color(0xFF3E3010)
 
 fun EarthId.badgeColor(): Color = when (this) {
     EarthId.EARTH_616 -> Color(0xFF38BDF8)      // Sacred Timeline Sky Blue
