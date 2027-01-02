@@ -1,0 +1,30 @@
+# Multiverse Continuity Tracker — Jetpack Baseline Profile (<250ms Cold-Start & 120Hz Scroll ART Precompilation Rules)
+# Precompiles Application startup, Room v7 split database + FTS4 search, Compose Timeline & Graph hot paths.
+HSPLcom/multiverse/continuity/MultiverseApplication;->**(**)**
+HSPLcom/multiverse/continuity/AppContainer;->**(**)**
+HSPLcom/multiverse/continuity/MainActivity;->**(**)**
+HSPLcom/multiverse/continuity/MainActivityKt;->**(**)**
+HSPLcom/multiverse/continuity/data/local/MultiverseDatabase;->**(**)**
+HSPLcom/multiverse/continuity/data/local/MultiverseDatabase$Companion;->**(**)**
+HSPLcom/multiverse/continuity/data/local/MultiverseDatabase_Impl;->**(**)**
+HSPLcom/multiverse/continuity/data/local/dao/MediaCatalogDao_Impl;->**(**)**
+HSPLcom/multiverse/continuity/data/local/dao/UserWatchStateDao_Impl;->**(**)**
+HSPLcom/multiverse/continuity/data/local/dao/SearchFtsDao_Impl;->**(**)**
+HSPLcom/multiverse/continuity/data/local/entity/TimelineEntryRelation;->**(**)**
+HSPLcom/multiverse/continuity/data/local/entity/MediaCatalogEntity;->**(**)**
+HSPLcom/multiverse/continuity/data/local/entity/UserWatchStateEntity;->**(**)**
+HSPLcom/multiverse/continuity/data/preferences/AppSettingsDataStore;->**(**)**
+HSPLcom/multiverse/continuity/data/preferences/AppSettingsSnapshot;->**(**)**
+HSPLcom/multiverse/continuity/data/repository/MultiverseRepository;->**(**)**
+HSPLcom/multiverse/continuity/data/repository/SeedCatalogLoader;->**(**)**
+HSPLcom/multiverse/continuity/domain/continuity/ChronologyCutWorkshopEngine;->**(**)**
+HSPLcom/multiverse/continuity/domain/continuity/SmartQueueAndSearchEngine;->**(**)**
+HSPLcom/multiverse/continuity/domain/continuity/ContinuityGraphAnalyzer;->**(**)**
+HSPLcom/multiverse/continuity/domain/continuity/AlternateCutAndBranchEngine;->**(**)**
+HSPLcom/multiverse/continuity/domain/continuity/UniversalMarvelLinkResolver;->**(**)**
+HSPLcom/multiverse/continuity/domain/lore/OnDeviceGeminiNanoBridge;->**(**)**
+HSPLcom/multiverse/continuity/ui/timeline/TimelineViewModel;->**(**)**
+HSPLcom/multiverse/continuity/ui/timeline/TimelineScreenKt;->**(**)**
+HSPLcom/multiverse/continuity/ui/graph/MultiverseGraphScreenKt;->**(**)**
+HSPLcom/multiverse/continuity/ui/theme/MultiverseContinuityThemeKt;->**(**)**
+HSPLcom/multiverse/continuity/ui/theme/AgslCosmicShaderModifierKt;->**(**)**

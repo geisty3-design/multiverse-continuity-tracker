@@ -1,5 +1,6 @@
 package com.multiverse.continuity.domain.lore
 
+import android.content.Context
 import com.multiverse.continuity.core.model.EarthId
 import com.multiverse.continuity.data.local.entity.CustomWatchlistEntity
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
@@ -113,7 +114,9 @@ private data class GeminiWatchlistJsonDto(
 class WatcherContinuityEngine(
     private val geminiApi: GeminiInteractionsApiService,
     private val apiKeyProvider: suspend () -> String?,
-    private val json: Json = Json { ignoreUnknownKeys = true }
+    private val json: Json = Json { ignoreUnknownKeys = true },
+    private val onDeviceNanoEnabledProvider: suspend () -> Boolean = { false },
+    private val appContext: Context? = null
 ) {
     companion object {
         /**
@@ -592,6 +595,14 @@ class WatcherContinuityEngine(
             if (geminiPrimer != null) return geminiPrimer
         }
 
+        if (onDeviceNanoEnabledProvider()) {
+            return OnDeviceGeminiNanoBridge.synthesizeZeroKeyPrimer(
+                context = appContext,
+                targetEntry = targetEntry,
+                activeEntries = activeEntries
+            )
+        }
+
         val citedIds = buildList {
             watchedDirectPrereqs.forEach { add(it.catalog.tmdbId) }
             unwatchedDirectPrereqs.forEach { add(it.catalog.tmdbId) }
@@ -847,13 +858,34 @@ class WatcherContinuityEngine(
             if (geminiReply != null) return geminiReply
         }
 
-        return buildOfflineWatcherReply(
+        val nanoEnabled = onDeviceNanoEnabledProvider()
+        if (nanoEnabled) {
+            val hardwareReply = OnDeviceGeminiNanoBridge.tryHardwareNanoWatcherReply(
+                context = appContext,
+                question = userQuestion,
+                watched = watched,
+                unwatched = unwatched,
+                enforceSpoilerShield = enforceSpoilerShield
+            )
+            if (hardwareReply != null) return hardwareReply
+        }
+
+        val offlineReply = buildOfflineWatcherReply(
             question = userQuestion,
             watched = watched,
             inProgress = inProgress,
             unwatched = unwatched,
             enforceSpoilerShield = enforceSpoilerShield
         )
+        return if (nanoEnabled) {
+            offlineReply.copy(
+                title = "⚡ ${offlineReply.title}",
+                answerMarkdown = "⚡ **On-Device Gemini Nano (Zero-Key Local)**\n\n${offlineReply.answerMarkdown}",
+                isPoweredByGemini = true
+            )
+        } else {
+            offlineReply
+        }
     }
 
     private suspend fun queryGeminiWatcher(

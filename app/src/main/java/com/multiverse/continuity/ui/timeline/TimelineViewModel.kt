@@ -19,6 +19,8 @@ import com.multiverse.continuity.data.preferences.AppSettingsDataStore
 import com.multiverse.continuity.data.preferences.SpoilerShieldLevel
 import com.multiverse.continuity.data.repository.MultiverseRepository
 import com.multiverse.continuity.domain.continuity.AlternateCutAndBranchEngine
+import com.multiverse.continuity.domain.continuity.ChronologyCutPack
+import com.multiverse.continuity.domain.continuity.ChronologyCutWorkshopEngine
 import com.multiverse.continuity.domain.continuity.CriticAndRankingEngine
 import com.multiverse.continuity.domain.continuity.EloMatchOutcome
 import com.multiverse.continuity.domain.continuity.EpisodeKeywordMatch
@@ -86,6 +88,9 @@ data class TimelineUiState(
     val includeExpandedLegacyLayer: Boolean = true,
     val disabledMultiverseBranches: Set<MultiverseBranchLayer> = emptySet(),
     val selectedAlternateCutsJson: String = "",
+    val activeChronologyCutPack: ChronologyCutPack? = null,
+    val agslCosmicShadersEnabled: Boolean = true,
+    val pureAmoledBlack: Boolean = false,
     val kidSafeFamilyMode: Boolean = false,
     val spoilerShieldLevel: SpoilerShieldLevel = SpoilerShieldLevel.STRICT_FIRST_WATCH,
     val spottedCreatorCameoIds: Set<String> = emptySet(),
@@ -208,6 +213,10 @@ class TimelineViewModel(
         val disabledBranches = AlternateCutAndBranchEngine.parseDisabledBranches(
             settings.disabledMultiverseBranchesCsv
         )
+        val activeCutPack = ChronologyCutWorkshopEngine.findPackById(
+            packId = settings.activeChronologyCutPackId,
+            customPacksJson = settings.customChronologyPacksJson
+        )
         val layerEligible = allDbEntries.filter { entry ->
             AlternateCutAndBranchEngine.isEntryEnabledByBranchMatrix(
                 catalog = entry.catalog,
@@ -220,10 +229,16 @@ class TimelineViewModel(
         } else {
             0
         }
-        val layerFiltered = if (settings.kidSafeFamilyMode) {
+        val safetyFiltered = if (settings.kidSafeFamilyMode) {
             layerEligible.filter { !ContentAdvisoryCatalog.isMatureRestricted(it.catalog) }
         } else {
             layerEligible
+        }
+        val layerFiltered = if (activeCutPack != null && activeCutPack.strictSubsetOnly) {
+            val allowed = (activeCutPack.orderedTmdbIds + activeCutPack.sortOverrides.keys).toSet()
+            safetyFiltered.filter { it.catalog.tmdbId in allowed }
+        } else {
+            safetyFiltered
         }
 
         val orgSummaries = MarvelOrganization.entries
@@ -249,7 +264,11 @@ class TimelineViewModel(
                 .mapTo(HashSet()) { it.catalog.tmdbId }
         }
 
-        val narrativeSortedAll = sortEntriesForMode(layerFiltered, TimelineViewMode.NARRATIVE_MULTIVERSE)
+        val narrativeSortedAll = if (activeCutPack != null) {
+            ChronologyCutWorkshopEngine.applyPackOverlay(layerFiltered, activeCutPack)
+        } else {
+            sortEntriesForMode(layerFiltered, TimelineViewMode.NARRATIVE_MULTIVERSE)
+        }
         val upNextItem = SmartQueueAndSearchEngine.resolveEffectiveUpNext(narrativeSortedAll, activeSnoozeRules)
         val upNextOrg = upNextItem
             ?.let { MarvelOrganization.fromCatalog(it.catalog) }
@@ -324,7 +343,11 @@ class TimelineViewModel(
             matchesOrg && matchesEra && matchesEarth && matchesFilter && matchesSearch
         }
 
-        val ordered = sortEntriesForMode(filtered, mode)
+        val ordered = if (activeCutPack != null && mode == TimelineViewMode.NARRATIVE_MULTIVERSE) {
+            ChronologyCutWorkshopEngine.applyPackOverlay(filtered, activeCutPack)
+        } else {
+            sortEntriesForMode(filtered, mode)
+        }
         val groupedByOrg = ordered
             .groupBy { MarvelOrganization.fromCatalog(it.catalog) }
             .toSortedMap(compareBy { it.sortRank })
@@ -357,6 +380,9 @@ class TimelineViewModel(
             includeExpandedLegacyLayer = settings.includeExpandedLegacyLayer,
             disabledMultiverseBranches = disabledBranches,
             selectedAlternateCutsJson = settings.selectedAlternateCutsJson,
+            activeChronologyCutPack = activeCutPack,
+            agslCosmicShadersEnabled = settings.agslCosmicShadersEnabled,
+            pureAmoledBlack = settings.pureAmoledBlack,
             kidSafeFamilyMode = settings.kidSafeFamilyMode,
             spoilerShieldLevel = settings.spoilerShieldLevel,
             spottedCreatorCameoIds = settings.spottedCreatorCameoIds,

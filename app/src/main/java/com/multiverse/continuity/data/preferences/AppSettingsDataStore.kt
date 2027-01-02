@@ -112,7 +112,11 @@ data class AppSettingsSnapshot(
     val readComicIssuesJson: String = "",
     val reviewJournalEntriesJson: String = "",
     val bookmarkedMomentsJson: String = "",
-    val watchedCommentaryIdsCsv: String = ""
+    val watchedCommentaryIdsCsv: String = "",
+    val activeChronologyCutPackId: String = "",
+    val customChronologyPacksJson: String = "",
+    val onDeviceGeminiNanoEnabled: Boolean = true,
+    val agslCosmicShadersEnabled: Boolean = true
 ) {
     val completedQuizIds: Set<String>
         get() = completedQuizIdsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
@@ -213,7 +217,11 @@ class AppSettingsDataStore(private val context: Context) {
             readComicIssuesJson = prefs[KEY_READ_COMIC_ISSUES_JSON].orEmpty(),
             reviewJournalEntriesJson = prefs[KEY_REVIEW_JOURNAL_ENTRIES_JSON].orEmpty(),
             bookmarkedMomentsJson = prefs[KEY_BOOKMARKED_MOMENTS_JSON].orEmpty(),
-            watchedCommentaryIdsCsv = prefs[KEY_WATCHED_COMMENTARY_IDS_CSV].orEmpty()
+            watchedCommentaryIdsCsv = prefs[KEY_WATCHED_COMMENTARY_IDS_CSV].orEmpty(),
+            activeChronologyCutPackId = prefs[KEY_ACTIVE_CHRONOLOGY_CUT_PACK_ID].orEmpty(),
+            customChronologyPacksJson = prefs[KEY_CUSTOM_CHRONOLOGY_PACKS_JSON].orEmpty(),
+            onDeviceGeminiNanoEnabled = prefs[KEY_ON_DEVICE_GEMINI_NANO_ENABLED] ?: true,
+            agslCosmicShadersEnabled = prefs[KEY_AGSL_COSMIC_SHADERS_ENABLED] ?: true
         )
     }
 
@@ -526,6 +534,68 @@ class AppSettingsDataStore(private val context: Context) {
         }
     }
 
+    suspend fun setActiveChronologyCutPackId(packId: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_ACTIVE_CHRONOLOGY_CUT_PACK_ID] = packId.trim()
+        }
+    }
+
+    suspend fun setCustomChronologyPacksJson(rawJson: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_CUSTOM_CHRONOLOGY_PACKS_JSON] = rawJson
+        }
+    }
+
+    suspend fun setOnDeviceGeminiNanoEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_ON_DEVICE_GEMINI_NANO_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setAgslCosmicShadersEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_AGSL_COSMIC_SHADERS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun restoreMasterVaultMetadata(
+        ticketStubMemoriesJson: String,
+        eloRankingsJson: String,
+        tierOverridesJson: String,
+        fourPillarRatingsJson: String,
+        selectedAlternateCutsJson: String,
+        disabledMultiverseBranchesCsv: String,
+        readComicIssuesJson: String,
+        reviewJournalEntriesJson: String,
+        bookmarkedMomentsJson: String,
+        watchedCommentaryIdsCsv: String,
+        customChronologyPacksJson: String,
+        activeChronologyCutPackId: String,
+        spottedCreatorCameoIdsCsv: String,
+        completedQuizIdsCsv: String,
+        bestAllTimeQuizStreak: Int
+    ) {
+        context.dataStore.edit { prefs ->
+            if (ticketStubMemoriesJson.isNotBlank()) prefs[KEY_TICKET_STUB_MEMORIES_JSON] = ticketStubMemoriesJson
+            if (eloRankingsJson.isNotBlank()) prefs[KEY_ELO_RANKINGS_JSON] = eloRankingsJson
+            if (tierOverridesJson.isNotBlank()) prefs[KEY_TIER_OVERRIDES_JSON] = tierOverridesJson
+            if (fourPillarRatingsJson.isNotBlank()) prefs[KEY_FOUR_PILLAR_RATINGS_JSON] = fourPillarRatingsJson
+            if (selectedAlternateCutsJson.isNotBlank()) prefs[KEY_SELECTED_ALTERNATE_CUTS_JSON] = selectedAlternateCutsJson
+            prefs[KEY_DISABLED_MULTIVERSE_BRANCHES_CSV] = disabledMultiverseBranchesCsv.trim()
+            if (readComicIssuesJson.isNotBlank()) prefs[KEY_READ_COMIC_ISSUES_JSON] = readComicIssuesJson
+            if (reviewJournalEntriesJson.isNotBlank()) prefs[KEY_REVIEW_JOURNAL_ENTRIES_JSON] = reviewJournalEntriesJson
+            if (bookmarkedMomentsJson.isNotBlank()) prefs[KEY_BOOKMARKED_MOMENTS_JSON] = bookmarkedMomentsJson
+            if (watchedCommentaryIdsCsv.isNotBlank()) prefs[KEY_WATCHED_COMMENTARY_IDS_CSV] = watchedCommentaryIdsCsv.trim()
+            if (customChronologyPacksJson.isNotBlank()) prefs[KEY_CUSTOM_CHRONOLOGY_PACKS_JSON] = customChronologyPacksJson
+            prefs[KEY_ACTIVE_CHRONOLOGY_CUT_PACK_ID] = activeChronologyCutPackId.trim()
+            if (spottedCreatorCameoIdsCsv.isNotBlank()) prefs[KEY_SPOTTED_CREATOR_CAMEO_IDS_CSV] = spottedCreatorCameoIdsCsv.trim()
+            if (completedQuizIdsCsv.isNotBlank()) prefs[KEY_COMPLETED_QUIZ_IDS_CSV] = completedQuizIdsCsv.trim()
+            if (bestAllTimeQuizStreak > (prefs[KEY_BEST_QUIZ_STREAK] ?: 0)) {
+                prefs[KEY_BEST_QUIZ_STREAK] = bestAllTimeQuizStreak
+            }
+        }
+    }
+
     companion object {
         private val KEY_TMDB_BEARER_TOKEN = stringPreferencesKey("tmdb_bearer_token")
         private val KEY_GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
@@ -584,5 +654,9 @@ class AppSettingsDataStore(private val context: Context) {
         private val KEY_REVIEW_JOURNAL_ENTRIES_JSON = stringPreferencesKey("review_journal_entries_json")
         private val KEY_BOOKMARKED_MOMENTS_JSON = stringPreferencesKey("bookmarked_moments_json")
         private val KEY_WATCHED_COMMENTARY_IDS_CSV = stringPreferencesKey("watched_commentary_ids_csv")
+        private val KEY_ACTIVE_CHRONOLOGY_CUT_PACK_ID = stringPreferencesKey("active_chronology_cut_pack_id")
+        private val KEY_CUSTOM_CHRONOLOGY_PACKS_JSON = stringPreferencesKey("custom_chronology_packs_json")
+        private val KEY_ON_DEVICE_GEMINI_NANO_ENABLED = booleanPreferencesKey("on_device_gemini_nano_enabled")
+        private val KEY_AGSL_COSMIC_SHADERS_ENABLED = booleanPreferencesKey("agsl_cosmic_shaders_enabled")
     }
 }

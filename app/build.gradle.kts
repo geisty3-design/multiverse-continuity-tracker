@@ -14,8 +14,8 @@ android {
         applicationId = "com.multiverse.continuity"
         minSdk = 26
         targetSdk = 35
-        versionCode = 80400
-        versionName = "8.4.0"
+        versionCode = 90000
+        versionName = "9.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -133,8 +133,9 @@ dependencies {
     // Pixel Watch 4 Wearable Data Layer sync
     implementation(libs.play.services.wearable)
 
-    // Poster rendering
+    // Poster rendering & Jetpack Baseline Profile ART installer
     implementation(libs.coil.compose)
+    implementation(libs.androidx.profileinstaller)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

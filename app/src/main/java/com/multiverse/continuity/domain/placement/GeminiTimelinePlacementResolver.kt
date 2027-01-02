@@ -1,11 +1,13 @@
 package com.multiverse.continuity.domain.placement
 
+import android.content.Context
 import com.multiverse.continuity.core.model.EarthId
 import com.multiverse.continuity.core.model.PlacementSource
 import com.multiverse.continuity.data.remote.gemini.CreateInteractionRequestDto
 import com.multiverse.continuity.data.remote.gemini.GeminiInteractionsApiService
 import com.multiverse.continuity.data.remote.gemini.GeminiStructuredPlacementOutputDto
 import com.multiverse.continuity.data.remote.gemini.TextJsonSchemaResponseFormatDto
+import com.multiverse.continuity.domain.lore.OnDeviceGeminiNanoBridge
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -13,19 +15,31 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * Queries Gemini (`gemini-helium`) with structured JSON Schema output to infer Earth designation,
- * in-universe year, fractional chronological sort key, and narrative multiverse sort key.
+ * Queries Gemini (`gemini-helium`) with structured JSON Schema output — or On-Device Gemini Nano (Zero-Key Local AI)
+ * when enabled without a cloud key — to infer Earth designation, in-universe year, and fractional sort keys.
  */
 class GeminiTimelinePlacementResolver(
     private val geminiApi: GeminiInteractionsApiService,
     private val apiKeyProvider: suspend () -> String?,
-    private val json: Json = Json { ignoreUnknownKeys = true }
+    private val json: Json = Json { ignoreUnknownKeys = true },
+    private val onDeviceNanoEnabledProvider: suspend () -> Boolean = { false },
+    private val appContext: Context? = null
 ) {
     suspend fun tryResolveWithGemini(
         candidate: DiscoveredTmdbCandidate,
         anchors: List<TimelineAnchorSummary>
     ): ResolvedTimelinePlacement? {
-        val apiKey = apiKeyProvider()?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val apiKey = apiKeyProvider()?.trim()?.takeIf { it.isNotEmpty() }
+        if (apiKey == null) {
+            if (onDeviceNanoEnabledProvider()) {
+                return OnDeviceGeminiNanoBridge.resolveZeroKeyPlacement(
+                    context = appContext,
+                    candidate = candidate,
+                    anchors = anchors
+                )
+            }
+            return null
+        }
 
         val prompt = buildPlacementPrompt(candidate, anchors)
         val request = CreateInteractionRequestDto(

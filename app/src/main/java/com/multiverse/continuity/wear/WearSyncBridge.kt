@@ -89,6 +89,7 @@ object WearSyncBridge {
     const val PATH_THEATER_CONTROL = "/multiverse/theater_control"
     const val PATH_OPEN_PREP_ON_PHONE = "/multiverse/open_prep_on_phone"
     const val PATH_REQUEST_SYNC = "/multiverse/request_sync"
+    const val PATH_FLUSH_OFFLINE_JOURNAL = "/multiverse/flush_offline_journal"
 
     const val ACTION_THEATER_EXTEND_5M = "com.multiverse.continuity.ACTION_THEATER_EXTEND_5M"
     const val ACTION_THEATER_COMPLETE = "com.multiverse.continuity.ACTION_THEATER_COMPLETE"
@@ -386,7 +387,7 @@ object WearSyncBridge {
             val app = context.applicationContext as MultiverseApplication
             val settings = app.container.settingsDataStore.getSnapshot()
             val all = app.container.database.mediaCatalogDao().getAllTimelineEntriesSnapshot()
-            val active = all
+            val baseActive = all
                 .filter {
                     com.multiverse.continuity.domain.continuity.AlternateCutAndBranchEngine.isEntryEnabledByBranchMatrix(
                         catalog = it.catalog,
@@ -398,6 +399,16 @@ object WearSyncBridge {
                 .sortedWith(
                     compareBy({ it.effectiveNarrativeSortKey }, { it.catalog.releaseDate ?: "9999-12-31" })
                 )
+
+            val activeCutPack = com.multiverse.continuity.domain.continuity.ChronologyCutWorkshopEngine.findPackById(
+                packId = settings.activeChronologyCutPackId,
+                customPacksJson = settings.customChronologyPacksJson
+            )
+            val active = com.multiverse.continuity.domain.continuity.ChronologyCutWorkshopEngine.applyPackOverlay(
+                entries = baseActive,
+                pack = activeCutPack
+            )
+
             val snoozeRules = com.multiverse.continuity.domain.continuity.SmartQueueAndSearchEngine
                 .parseActiveSnoozeRules(settings.snoozedQueueRulesJson)
 
@@ -407,6 +418,35 @@ object WearSyncBridge {
                 .resolveEffectiveUpNext(active, snoozeRules)
             val today = LocalDate.now()
             val streakDays = computeViewingStreakDays(active, today)
+
+            // Major Wave 20 (#2): Pack 15-item standalone offline saga queue (unsnoozed unwatched first)
+            val unsnoozedUnwatched = active.filter { entry ->
+                !entry.isWatched && !com.multiverse.continuity.domain.continuity.SmartQueueAndSearchEngine.isEntrySnoozed(entry, snoozeRules)
+            }
+            val snoozedUnwatched = if (unsnoozedUnwatched.size < 15) {
+                active.filter { entry ->
+                    !entry.isWatched && com.multiverse.continuity.domain.continuity.SmartQueueAndSearchEngine.isEntrySnoozed(entry, snoozeRules)
+                }
+            } else {
+                emptyList()
+            }
+            val offlineQueueJson = JSONArray()
+            (unsnoozedUnwatched + snoozedUnwatched).distinctBy { it.catalog.tmdbId }.take(15).forEach { entry ->
+                offlineQueueJson.put(
+                    JSONObject().apply {
+                        put("tmdbId", entry.catalog.tmdbId)
+                        put("title", entry.catalog.title)
+                        put("earth", entry.catalog.earthId.canonicalName)
+                        entry.catalog.inUniverseYearStart?.let { put("year", it) }
+                        put("isTv", entry.isTvMultiEpisode)
+                        put("watchedEps", entry.effectiveWatchedEpisodes)
+                        put("totalEps", entry.totalEpisodes)
+                        put("epRange", entry.catalog.episodeRangeLabel)
+                        put("runtimeMin", entry.catalog.runtimeMinutes)
+                        put("stingers", entry.catalog.postCreditsCount)
+                    }
+                )
+            }
 
             val premieresJson = JSONArray()
             active.mapNotNull { entry ->
@@ -451,6 +491,7 @@ object WearSyncBridge {
                 put("streakDays", streakDays)
                 put("profileBadge", settings.activeViewerProfileBadge)
                 put("profileName", settings.activeViewerProfileName)
+                put("cutPackTitle", activeCutPack?.title ?: "")
                 put("theaterHapticsEnabled", settings.watchTheaterHapticsEnabled)
                 put("updatedAt", System.currentTimeMillis())
                 if (upNext != null) {
@@ -474,6 +515,7 @@ object WearSyncBridge {
                     put("theaterFinishClock", activeTheater.formattedFinishClock())
                 }
                 put("premieres", premieresJson)
+                put("offlineQueue", offlineQueueJson)
             }.toString()
 
             val req = PutDataMapRequest.create(PATH_WATCH_SNAPSHOT).apply {
@@ -511,7 +553,7 @@ class TheaterNotificationActionReceiver : BroadcastReceiver() {
 
 /**
  * Receives commands from the paired Pixel Watch 4 companion app
- * (`✓ Watched`, `+1 Ep`, `★ Rate`, `↩ Undo`, `🎬 Theater Timer`, `Prep Jump`, or `Sync`).
+ * (`✓ Watched`, `+1 Ep`, `★ Rate`, `↩ Undo`, `🎬 Theater Timer`, `Prep Jump`, `Flush Offline Journal`, or `Sync`).
  */
 class PhoneWearListenerService : WearableListenerService() {
 
@@ -574,6 +616,54 @@ class PhoneWearListenerService : WearableListenerService() {
                     val tmdbId = runCatching { JSONObject(body).optString("tmdbId") }.getOrNull().orEmpty()
                     if (tmdbId.isNotBlank()) {
                         app.container.repository.toggleWatched(tmdbId, watched = false)
+                        MultiverseUpNextWidgetProvider.refreshAllWidgets(applicationContext)
+                        WearSyncBridge.pushSnapshotToWatch(applicationContext)
+                    }
+                }
+            }
+
+            WearSyncBridge.PATH_FLUSH_OFFLINE_JOURNAL -> {
+                val body = String(event.data, Charsets.UTF_8)
+                scope.launch {
+                    val obj = runCatching { JSONObject(body) }.getOrNull()
+                    val actions = obj?.optJSONArray("actions")
+                    if (actions != null && actions.length() > 0) {
+                        app.container.repository.ensureSeedCatalogLoaded()
+                        for (i in 0 until actions.length()) {
+                            val act = actions.optJSONObject(i) ?: continue
+                            val type = act.optString("type")
+                            val tmdbId = act.optString("tmdbId")
+                            if (tmdbId.isBlank()) continue
+                            when (type) {
+                                "advance_episode" -> {
+                                    app.container.repository.incrementWatchedEpisode(tmdbId)
+                                }
+                                "mark_watched" -> {
+                                    app.container.repository.toggleWatched(tmdbId, watched = true)
+                                }
+                                "undo_watch" -> {
+                                    app.container.repository.toggleWatched(tmdbId, watched = false)
+                                }
+                                "rate_title" -> {
+                                    val rating = act.optDouble("rating", 4.5).toFloat().coerceIn(0.5f, 5.0f)
+                                    val stingersVerified = act.optBoolean("stingersVerified", false)
+                                    val existing = app.container.database.userWatchStateDao().getById(tmdbId)
+                                    val catalog = app.container.database.mediaCatalogDao().getById(tmdbId)
+                                    val stingers = catalog?.postCreditsCount ?: 0
+                                    val updated = (existing ?: UserWatchStateEntity(
+                                        tmdbId = tmdbId,
+                                        isWatched = true,
+                                        watchedDate = LocalDate.now().toString()
+                                    )).copy(
+                                        isWatched = true,
+                                        personalRating = rating,
+                                        midCreditsWatched = (stingersVerified && stingers >= 1) || (existing?.midCreditsWatched == true),
+                                        postCreditsWatched = (stingersVerified && stingers >= 2) || (existing?.postCreditsWatched == true)
+                                    )
+                                    app.container.repository.saveUserWatchState(updated)
+                                }
+                            }
+                        }
                         MultiverseUpNextWidgetProvider.refreshAllWidgets(applicationContext)
                         WearSyncBridge.pushSnapshotToWatch(applicationContext)
                     }

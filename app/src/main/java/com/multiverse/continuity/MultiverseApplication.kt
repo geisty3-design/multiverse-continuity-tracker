@@ -75,7 +75,9 @@ class AppContainer(
         geminiResolver = GeminiTimelinePlacementResolver(
             geminiApi = geminiApiService,
             apiKeyProvider = { settingsDataStore.getSnapshot().geminiApiKey },
-            json = networkJson
+            json = networkJson,
+            onDeviceNanoEnabledProvider = { settingsDataStore.getSnapshot().onDeviceGeminiNanoEnabled },
+            appContext = context
         ),
         heuristicResolver = HeuristicTimelinePlacementResolver()
     )
@@ -83,7 +85,9 @@ class AppContainer(
     val watcherEngine: WatcherContinuityEngine = WatcherContinuityEngine(
         geminiApi = geminiApiService,
         apiKeyProvider = { settingsDataStore.getSnapshot().geminiApiKey },
-        json = networkJson
+        json = networkJson,
+        onDeviceNanoEnabledProvider = { settingsDataStore.getSnapshot().onDeviceGeminiNanoEnabled },
+        appContext = context
     )
 
     val backupManager: WatchStateBackupManager = WatchStateBackupManager(

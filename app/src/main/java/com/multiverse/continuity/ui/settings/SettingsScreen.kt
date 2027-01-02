@@ -177,6 +177,18 @@ fun SettingsScreen(
         if (uri != null) viewModel.importExternalWatchCsv(uri)
     }
 
+    val masterVaultExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null) viewModel.exportMasterVaultArchive(uri, vaultPassphrase)
+    }
+
+    val masterVaultImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) viewModel.importMasterVaultArchive(uri, vaultPassphrase)
+    }
+
     LaunchedEffect(state.feedbackMessage) {
         val msg = state.feedbackMessage
         if (!msg.isNullOrBlank()) {
@@ -555,6 +567,27 @@ fun SettingsScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
+                                        Text("120Hz AGSL Cosmic / TVA Loom Shaders", fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            "Subtle GPU RuntimeShader aurora on hero cards (auto-pauses on Battery Saver, Reduced Motion & #000000 AMOLED).",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Switch(
+                                        checked = state.savedSettings.agslCosmicShadersEnabled,
+                                        onCheckedChange = {
+                                            viewModel.setAgslCosmicShadersEnabled(it)
+                                        }
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text("High-Contrast Accessibility (WCAG AAA)", fontWeight = FontWeight.SemiBold)
                                         Text(
                                             "Maximizes text contrast (#FFFFFF) and card borders for low-vision & 200% font scale.",
@@ -883,6 +916,68 @@ fun SettingsScreen(
                                         Icon(Icons.Default.FileDownload, contentDescription = null)
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text("Restore JSON")
+                                    }
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                Icons.Default.Lock,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.tertiary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = "Unified .mctvault Master Archive (v9.0)",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                        Text(
+                                            text = if (vaultPassphrase.trim().length >= 4) {
+                                                "AES-256-GCM Encrypted • Bundles ALL household profiles, watchlists, Watcher threads, .mctpack cuts, journals, Elo, tiers & comic logs."
+                                            } else {
+                                                "Bundles ALL household profiles, watchlists, Watcher threads, .mctpack cuts, journals, Elo, tiers & comic logs (set passphrase below for AES-256-GCM)."
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Button(
+                                                onClick = {
+                                                    masterVaultExportLauncher.launch(
+                                                        "multiverse_master_vault_${LocalDate.now()}.mctvault"
+                                                    )
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text("Export .mctvault", style = MaterialTheme.typography.labelMedium)
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    masterVaultImportLauncher.launch(arrayOf("*/*"))
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text("Restore .mctvault", style = MaterialTheme.typography.labelMedium)
+                                            }
+                                        }
                                     }
                                 }
 
@@ -1362,8 +1457,8 @@ fun SettingsScreen(
                                 OutlinedTextField(
                                     value = geminiKey,
                                     onValueChange = { geminiKey = it },
-                                    label = { Text("Gemini API Key (Optional • Auto-Placement & Watcher AI)") },
-                                    placeholder = { Text("AIzaSy... (offline heuristic used if blank)") },
+                                    label = { Text("Gemini API Key (Optional • Cloud Auto-Placement & Watcher AI)") },
+                                    placeholder = { Text("AIzaSy... (On-Device Gemini Nano runs if blank)") },
                                     singleLine = true,
                                     visualTransformation = if (showGeminiKey) VisualTransformation.None else PasswordVisualTransformation(),
                                     trailingIcon = {
@@ -1376,6 +1471,48 @@ fun SettingsScreen(
                                     },
                                     modifier = Modifier.fillMaxWidth()
                                 )
+
+                                val nanoCapability = remember(context) {
+                                    com.multiverse.continuity.domain.lore.OnDeviceGeminiNanoBridge.probeCapability(context)
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "On-Device Gemini Nano (Zero-Key Local AI)",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Text(
+                                                    text = nanoCapability.statusHeadline,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.tertiary
+                                                )
+                                            }
+                                            Switch(
+                                                checked = state.savedSettings.onDeviceGeminiNanoEnabled,
+                                                onCheckedChange = { viewModel.setOnDeviceGeminiNanoEnabled(it) }
+                                            )
+                                        }
+                                        Text(
+                                            text = nanoCapability.statusDetail,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
 
                                 OutlinedTextField(
                                     value = manifestUrl,

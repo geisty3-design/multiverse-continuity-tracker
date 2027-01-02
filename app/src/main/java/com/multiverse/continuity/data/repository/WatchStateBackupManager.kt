@@ -24,6 +24,7 @@ import com.multiverse.continuity.domain.lore.WatcherMoodVibe
 import com.multiverse.continuity.wear.WearSyncBridge
 import com.multiverse.continuity.widget.MultiverseUpNextWidgetProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -171,6 +172,166 @@ class WatchStateBackupManager(
                 writer.write(payload)
             }
             count
+        }
+    }
+
+    /**
+     * Major Wave 20 (`v9.0.0`) #7:
+     * Exports a unified `.mctvault` Master Archive across ALL household profiles, watchlists,
+     * Watcher threads, `.mctpack` Chronology Cuts, review journals, comic checklists, and ratings.
+     * Uses AES-256-GCM encryption automatically whenever a Vault Encryption Passphrase (4+ chars) is set!
+     */
+    suspend fun exportMasterVaultToUri(
+        destinationUri: Uri,
+        passphraseOverride: String? = null
+    ): Result<Pair<Int, Boolean>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val settings = settingsDataStore?.getSnapshot()
+            val pass = passphraseOverride?.trim()?.takeIf { it.isNotEmpty() }
+                ?: settings?.vaultEncryptionPassphrase?.trim().orEmpty()
+
+            val activeStates = userWatchStateDao.getAllWatchStatesSnapshot()
+            val watchlists = customWatchlistDao.getAllSnapshot()
+            val savedThreads = vaultAndLoreDao?.observeSavedWatcherThreads()?.first().orEmpty()
+            val now = System.currentTimeMillis()
+
+            // Ensure active profile snapshot in viewer_profiles is completely fresh before archiving
+            if (vaultAndLoreDao != null && settings != null) {
+                val existingCurrent = vaultAndLoreDao.getViewerProfileById(settings.activeViewerProfileId)
+                vaultAndLoreDao.upsertViewerProfile(
+                    ViewerProfileEntity(
+                        profileId = settings.activeViewerProfileId,
+                        displayName = settings.activeViewerProfileName,
+                        avatarBadge = existingCurrent?.avatarBadge ?: settings.activeViewerProfileBadge,
+                        watchStatesJson = prettyJson.encodeToString(activeStates),
+                        updatedAtEpochMs = now
+                    )
+                )
+            }
+            val allProfiles = vaultAndLoreDao?.getAllViewerProfilesSnapshot().orEmpty()
+
+            val masterPayload = MasterVaultPayload(
+                exportedAtEpochMs = now,
+                activeProfileId = settings?.activeViewerProfileId ?: "default",
+                activeProfileName = settings?.activeViewerProfileName ?: "Primary Canon",
+                activeProfileBadge = settings?.activeViewerProfileBadge ?: "616",
+                activeWatchStates = activeStates,
+                allViewerProfiles = allProfiles,
+                customWatchlists = watchlists,
+                savedWatcherThreads = savedThreads,
+                ticketStubMemoriesJson = settings?.ticketStubMemoriesJson.orEmpty(),
+                eloRankingsJson = settings?.eloRankingsJson.orEmpty(),
+                tierOverridesJson = settings?.tierOverridesJson.orEmpty(),
+                fourPillarRatingsJson = settings?.fourPillarRatingsJson.orEmpty(),
+                selectedAlternateCutsJson = settings?.selectedAlternateCutsJson.orEmpty(),
+                disabledMultiverseBranchesCsv = settings?.disabledMultiverseBranchesCsv.orEmpty(),
+                readComicIssuesJson = settings?.readComicIssuesJson.orEmpty(),
+                reviewJournalEntriesJson = settings?.reviewJournalEntriesJson.orEmpty(),
+                bookmarkedMomentsJson = settings?.bookmarkedMomentsJson.orEmpty(),
+                watchedCommentaryIdsCsv = settings?.watchedCommentaryIdsCsv.orEmpty(),
+                customChronologyPacksJson = settings?.customChronologyPacksJson.orEmpty(),
+                activeChronologyCutPackId = settings?.activeChronologyCutPackId.orEmpty(),
+                spottedCreatorCameoIdsCsv = settings?.spottedCreatorCameoIds.orEmpty().joinToString(","),
+                completedQuizIdsCsv = settings?.completedQuizIds.orEmpty().joinToString(","),
+                bestAllTimeQuizStreak = settings?.bestAllTimeQuizStreak ?: 0
+            )
+
+            val archiveJson = MasterVaultArchiveEngine.encodeMasterVaultArchive(
+                payload = masterPayload,
+                passphrase = pass
+            )
+            val stream = context.contentResolver.openOutputStream(destinationUri, "wt")
+                ?: error("Unable to open .mctvault destination for writing.")
+            stream.bufferedWriter(Charsets.UTF_8).use { writer ->
+                writer.write(archiveJson)
+            }
+            val isEncrypted = pass.length >= 4
+            settingsDataStore?.recordAutoBackupOutcome(
+                now,
+                if (isEncrypted) {
+                    "Exported AES-256-GCM Encrypted .mctvault Master Archive (${maxOf(1, allProfiles.size)} profiles)."
+                } else {
+                    "Exported .mctvault Master Archive (${maxOf(1, allProfiles.size)} profiles)."
+                }
+            )
+            maxOf(1, allProfiles.size) to isEncrypted
+        }
+    }
+
+    /**
+     * Major Wave 20 (`v9.0.0`) #7:
+     * Restores an encrypted or compressed `.mctvault` Master Archive (auto-saving a local safety snapshot first!).
+     */
+    suspend fun importMasterVaultFromUri(
+        sourceUri: Uri,
+        passphraseOverride: String? = null
+    ): Result<MasterVaultRestoreSummary> = withContext(Dispatchers.IO) {
+        runCatching {
+            val rawText = context.contentResolver.openInputStream(sourceUri)
+                ?.bufferedReader(Charsets.UTF_8)
+                ?.use { it.readText() }
+                ?: error("Unable to read selected .mctvault file.")
+
+            val settings = settingsDataStore?.getSnapshot()
+            val pass = passphraseOverride?.trim()?.takeIf { it.isNotEmpty() }
+                ?: settings?.vaultEncryptionPassphrase?.trim().orEmpty()
+
+            val (payload, wasEncrypted) = MasterVaultArchiveEngine.decodeMasterVaultArchive(
+                rawArchiveText = rawText,
+                passphrase = pass
+            )
+
+            // Save safety backup before overwriting active profile state
+            runCatching { writeRollingBackupSnapshot(prefix = "pre_mctvault_restore") }
+
+            // Filter watch states against current catalog FKs so unknown future IDs never violate FK constraints
+            val validCatalogIds = mediaCatalogDao.getAllCatalogItemsSnapshot().map { it.tmdbId }.toHashSet()
+            val validActiveStates = payload.activeWatchStates.filter { it.tmdbId in validCatalogIds }
+            userWatchStateDao.upsertAllWatchStates(validActiveStates)
+
+            if (payload.customWatchlists.isNotEmpty()) {
+                customWatchlistDao.upsertAll(payload.customWatchlists)
+            }
+            payload.allViewerProfiles.forEach { profile ->
+                vaultAndLoreDao?.upsertViewerProfile(profile)
+            }
+            payload.savedWatcherThreads.forEach { thread ->
+                vaultAndLoreDao?.upsertWatcherThread(thread)
+            }
+
+            settingsDataStore?.setActiveViewerProfile(
+                profileId = payload.activeProfileId.ifBlank { "default" },
+                displayName = payload.activeProfileName.ifBlank { "Primary Canon" },
+                avatarBadge = payload.activeProfileBadge.ifBlank { "616" }
+            )
+            settingsDataStore?.restoreMasterVaultMetadata(
+                ticketStubMemoriesJson = payload.ticketStubMemoriesJson,
+                eloRankingsJson = payload.eloRankingsJson,
+                tierOverridesJson = payload.tierOverridesJson,
+                fourPillarRatingsJson = payload.fourPillarRatingsJson,
+                selectedAlternateCutsJson = payload.selectedAlternateCutsJson,
+                disabledMultiverseBranchesCsv = payload.disabledMultiverseBranchesCsv,
+                readComicIssuesJson = payload.readComicIssuesJson,
+                reviewJournalEntriesJson = payload.reviewJournalEntriesJson,
+                bookmarkedMomentsJson = payload.bookmarkedMomentsJson,
+                watchedCommentaryIdsCsv = payload.watchedCommentaryIdsCsv,
+                customChronologyPacksJson = payload.customChronologyPacksJson,
+                activeChronologyCutPackId = payload.activeChronologyCutPackId,
+                spottedCreatorCameoIdsCsv = payload.spottedCreatorCameoIdsCsv,
+                completedQuizIdsCsv = payload.completedQuizIdsCsv,
+                bestAllTimeQuizStreak = payload.bestAllTimeQuizStreak
+            )
+
+            MultiverseUpNextWidgetProvider.refreshAllWidgets(context)
+            WearSyncBridge.pushSnapshotToWatch(context)
+
+            MasterVaultRestoreSummary(
+                wasEncrypted = wasEncrypted,
+                restoredProfilesCount = maxOf(1, payload.allViewerProfiles.size),
+                activeWatchStatesCount = validActiveStates.size,
+                watchlistsCount = payload.customWatchlists.size,
+                watcherThreadsCount = payload.savedWatcherThreads.size
+            )
         }
     }
 

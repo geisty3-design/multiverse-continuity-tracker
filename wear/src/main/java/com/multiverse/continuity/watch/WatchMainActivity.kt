@@ -116,11 +116,13 @@ private fun WatchCompanionApp(
     val snapshot by WatchStateStore.snapshot.collectAsStateWithLifecycle()
     val hapticEnabled by WatchStateStore.hapticEnabled.collectAsStateWithLifecycle()
     val pendingRateTarget by WatchStateStore.pendingRateTarget.collectAsStateWithLifecycle()
+    val offlineJournal by WatchStateStore.offlineJournal.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
     var statusBanner by remember { mutableStateOf<String?>(null) }
     var isBusy by remember { mutableStateOf(false) }
     var isUpdatingApk by remember { mutableStateOf(false) }
+    var showOfflineQueue by remember { mutableStateOf(false) }
     var availableWatchRelease by remember { mutableStateOf<WatchReleaseCheck?>(null) }
     var stingersVerifiedToggle by remember(pendingRateTarget?.tmdbId) {
         mutableStateOf((pendingRateTarget?.stingerCount ?: 0) > 0)
@@ -144,11 +146,11 @@ private fun WatchCompanionApp(
             when {
                 quickTileAction == "advance" -> {
                     val delivered = WatchStateStore.advanceUpNextAndNotifyPhone(context)
-                    statusBanner = if (delivered) "Tile: Synced to Phone" else "Tile: Saved locally"
+                    statusBanner = if (delivered) "Tile: Synced to Phone" else "Tile: Queued Offline • Next Ready"
                 }
                 quickTileAction == "sync" -> {
                     val ok = WatchStateStore.requestPhoneSync(context)
-                    statusBanner = if (ok) "Tile: Sync requested" else "Phone offline"
+                    statusBanner = if (ok) "Tile: Journal Flushed & Synced" else "Phone offline (${offlineJournal.size} queued)"
                 }
                 quickTileAction == "theater_extend" -> {
                     val ok = WatchStateStore.sendTheaterControlToPhone(context, "extend_5m")
@@ -160,7 +162,7 @@ private fun WatchCompanionApp(
                         action = "complete",
                         tmdbId = snapshot.theaterId
                     )
-                    statusBanner = if (ok) "Logged & Theater Mode Closed" else "Phone offline"
+                    statusBanner = if (ok) "Logged & Theater Mode Closed" else "Logged Offline on Wrist"
                 }
                 quickTileAction.startsWith("open_prep:") -> {
                     val tmdbId = quickTileAction.removePrefix("open_prep:")
@@ -227,6 +229,46 @@ private fun WatchCompanionApp(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
+                if (snapshot.cutPackTitle.isNotBlank()) {
+                    Text(
+                        text = "🎞️ ${snapshot.cutPackTitle}",
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.tertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (offlineJournal.isNotEmpty()) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = Color(0xFF283C36),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                scope.launch {
+                                    val flushed = WatchStateStore.requestPhoneSync(context)
+                                    statusBanner = if (flushed) {
+                                        "Replayed offline logs to Phone!"
+                                    } else {
+                                        "${offlineJournal.size} logs safe in wrist journal"
+                                    }
+                                }
+                            }
+                    ) {
+                        Text(
+                            text = "📝 ${offlineJournal.size} Queued Offline • Tap to Replay",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF5EEAD4),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
             }
 
             // Automatic Gold OTA Update Pill when a newer Watch release is detected on GitHub
@@ -453,7 +495,7 @@ private fun WatchCompanionApp(
                                                     statusBanner = if (ok) {
                                                         "Rated ${"%.1f".format(stars)}★!"
                                                     } else {
-                                                        "Phone offline"
+                                                        "Rated ${"%.1f".format(stars)}★ (Queued Offline)"
                                                     }
                                                 }
                                             },
@@ -482,7 +524,7 @@ private fun WatchCompanionApp(
                                     onClick = {
                                         scope.launch {
                                             val ok = WatchStateStore.sendUndoWatchToPhone(context, target.tmdbId)
-                                            statusBanner = if (ok) "Undid Watch on Phone" else "Phone offline"
+                                            statusBanner = if (ok) "Undid Watch on Phone" else "Undo Queued Offline"
                                         }
                                     },
                                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
@@ -569,7 +611,7 @@ private fun WatchCompanionApp(
                                         statusBanner = if (delivered) {
                                             "Synced to Phone"
                                         } else {
-                                            "Saved locally (phone offline)"
+                                            "Logged Offline • Next Promoted!"
                                         }
                                         isBusy = false
                                     }
@@ -667,7 +709,11 @@ private fun WatchCompanionApp(
                         scope.launch {
                             isBusy = true
                             val ok = WatchStateStore.requestPhoneSync(context)
-                            statusBanner = if (ok) "Sync requested from phone" else "Phone not connected"
+                            statusBanner = if (ok) {
+                                "Offline journal flushed & synced"
+                            } else {
+                                "Phone offline • ${snapshot.offlineQueue.size} items cached"
+                            }
                             isBusy = false
                         }
                     },
@@ -680,7 +726,106 @@ private fun WatchCompanionApp(
                         modifier = Modifier.size(13.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Sync with Phone", fontSize = 11.sp)
+                    Text(
+                        text = if (offlineJournal.isNotEmpty()) {
+                            "Replay ${offlineJournal.size} & Sync"
+                        } else {
+                            "Sync with Phone"
+                        },
+                        fontSize = 11.sp
+                    )
+                }
+            }
+
+            // Major Wave 20 (#2): 15-Item True Standalone Pixel Watch 4 Offline Queue Deck
+            if (snapshot.offlineQueue.isNotEmpty()) {
+                item {
+                    OutlinedButton(
+                        onClick = { showOfflineQueue = !showOfflineQueue },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = if (showOfflineQueue) {
+                                "▾ Hide Standalone Queue (${snapshot.offlineQueue.size})"
+                            } else {
+                                "▸ Standalone Queue (${snapshot.offlineQueue.size} Cached)"
+                            },
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                }
+                if (showOfflineQueue) {
+                    items(snapshot.offlineQueue, key = { "oq_${it.tmdbId}" }) { qItem ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0xFF1A1822),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = qItem.title,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${qItem.earth} • ${qItem.stingerGuidanceCompact}",
+                                        fontSize = 8.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Button(
+                                    onClick = {
+                                        if (isBusy) return@Button
+                                        scope.launch {
+                                            isBusy = true
+                                            val ok = WatchStateStore.advanceQueueItemAndNotifyPhone(
+                                                context = context,
+                                                targetTmdbId = qItem.tmdbId,
+                                                targetTitle = qItem.title,
+                                                targetStingers = qItem.stingers,
+                                                stepEpisode = qItem.canAdvanceEpisode
+                                            )
+                                            statusBanner = if (ok) {
+                                                "Logged ${qItem.title}!"
+                                            } else {
+                                                "Logged ${qItem.title} Offline!"
+                                            }
+                                            isBusy = false
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color(0xFF394A73)
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = if (qItem.canAdvanceEpisode) {
+                                            "+1 (${qItem.watchedEps + 1}/${qItem.totalEps})"
+                                        } else {
+                                            "✓ Log"
+                                        },
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFFFFDEA8)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 

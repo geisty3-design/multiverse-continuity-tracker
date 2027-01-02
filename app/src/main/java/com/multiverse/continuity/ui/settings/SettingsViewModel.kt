@@ -229,6 +229,47 @@ class SettingsViewModel(
         }
     }
 
+    fun exportMasterVaultArchive(destinationUri: Uri, passphraseDraft: String) {
+        viewModelScope.launch {
+            if (passphraseDraft.trim().length >= 4) {
+                settingsDataStore.updateEncryptedVaultSyncConfig(
+                    passphrase = passphraseDraft.trim(),
+                    enabled = settingsDataStore.getSnapshot().encryptedVaultSyncEnabled
+                )
+            }
+            backupManager.exportMasterVaultToUri(destinationUri, passphraseDraft).fold(
+                onSuccess = { (profileCount, isEncrypted) ->
+                    feedbackMessage.value = if (isEncrypted) {
+                        "Exported AES-256-GCM Encrypted .mctvault Master Archive ($profileCount household profile(s) + .mctpack cuts + journals)!"
+                    } else {
+                        "Exported .mctvault Master Archive ($profileCount household profile(s) + .mctpack cuts + journals)!"
+                    }
+                },
+                onFailure = { err ->
+                    feedbackMessage.value = "Master Vault export failed: ${err.localizedMessage}"
+                }
+            )
+        }
+    }
+
+    fun importMasterVaultArchive(sourceUri: Uri, passphraseDraft: String) {
+        viewModelScope.launch {
+            isVaultNetworkBusy.value = true
+            backupManager.importMasterVaultFromUri(sourceUri, passphraseDraft).fold(
+                onSuccess = { summary ->
+                    refreshLocalRollingSnapshots()
+                    val encLabel = if (summary.wasEncrypted) "Decrypted & restored" else "Restored"
+                    feedbackMessage.value =
+                        "$encLabel .mctvault Master Archive (${summary.restoredProfilesCount} profile(s), ${summary.activeWatchStatesCount} active logs, ${summary.watchlistsCount} watchlists)!"
+                },
+                onFailure = { err ->
+                    feedbackMessage.value = "Master Vault restore failed: ${err.localizedMessage}"
+                }
+            )
+            isVaultNetworkBusy.value = false
+        }
+    }
+
     fun setThemePreferences(palette: MultiverseThemePalette, pureAmoledBlack: Boolean) {
         viewModelScope.launch {
             settingsDataStore.setThemePreferences(palette, pureAmoledBlack)
@@ -238,6 +279,23 @@ class SettingsViewModel(
     fun setHighContrastAccessibility(enabled: Boolean) {
         viewModelScope.launch {
             settingsDataStore.setHighContrastAccessibility(enabled)
+        }
+    }
+
+    fun setOnDeviceGeminiNanoEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setOnDeviceGeminiNanoEnabled(enabled)
+            feedbackMessage.value = if (enabled) {
+                "⚡ On-Device Gemini Nano (Zero-Key Local AI) enabled."
+            } else {
+                "On-Device Gemini Nano disabled."
+            }
+        }
+    }
+
+    fun setAgslCosmicShadersEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setAgslCosmicShadersEnabled(enabled)
         }
     }
 

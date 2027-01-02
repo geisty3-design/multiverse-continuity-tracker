@@ -26,12 +26,34 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- Wave 8: Native Camera & Google Lens QR Deep-Link Pairing (multiverse://cowatch & multiverse://watchlist) -->
+            <!-- Wave 8: Native Camera & Google Lens QR Deep-Link Pairing (multiverse://cowatch, watchlist, mctpack) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="multiverse" />
+            </intent-filter>
+
+            <!-- Major Wave 20 (#4): System-Wide Android Share-Sheet Receiver (YouTube trailers, IMDb, TMDB, Disney+, .mctpack) -->
+            <intent-filter android:label="Inspect in Multiverse Continuity">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+
+            <!-- Major Wave 20 (#4): Universal Marvel Link Resolver (TMDB, IMDb, Disney+) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="www.themoviedb.org" android:pathPrefix="/movie/" />
+                <data android:scheme="https" android:host="www.themoviedb.org" android:pathPrefix="/tv/" />
+                <data android:scheme="https" android:host="themoviedb.org" android:pathPrefix="/movie/" />
+                <data android:scheme="https" android:host="themoviedb.org" android:pathPrefix="/tv/" />
+                <data android:scheme="https" android:host="www.imdb.com" android:pathPrefix="/title/tt" />
+                <data android:scheme="https" android:host="m.imdb.com" android:pathPrefix="/title/tt" />
+                <data android:scheme="https" android:host="www.disneyplus.com" android:pathPrefix="/movies/" />
+                <data android:scheme="https" android:host="www.disneyplus.com" android:pathPrefix="/series/" />
             </intent-filter>
 
             <meta-data

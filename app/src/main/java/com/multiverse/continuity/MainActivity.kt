@@ -166,15 +166,42 @@ class MainActivity : ComponentActivity() {
     private var requestedShortcutTab by mutableStateOf<String?>(null)
     private var requestedPrepTargetId by mutableStateOf<String?>(null)
     private var incomingDeepLinkUri by mutableStateOf<String?>(null)
+    private var incomingSharedPayload by mutableStateOf<Pair<String, String>?>(null)
+
+    private fun captureIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        requestedShortcutTab = intent.getStringExtra("shortcut_tab")
+        requestedPrepTargetId = intent.getStringExtra("shortcut_prep_target_id")
+        when (intent.action) {
+            Intent.ACTION_SEND -> {
+                val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty().trim()
+                val sharedSubject = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty().trim()
+                if (sharedText.isNotEmpty() || sharedSubject.isNotEmpty()) {
+                    incomingSharedPayload = sharedText to sharedSubject
+                }
+            }
+            Intent.ACTION_VIEW -> {
+                val dataStr = intent.dataString?.trim().orEmpty()
+                if (dataStr.startsWith("multiverse://", ignoreCase = true) &&
+                    !dataStr.startsWith("multiverse://mctpack", ignoreCase = true)
+                ) {
+                    incomingDeepLinkUri = dataStr
+                } else if (dataStr.isNotEmpty()) {
+                    incomingSharedPayload = dataStr to ""
+                }
+            }
+            else -> {
+                intent.dataString?.takeIf { it.startsWith("multiverse://", ignoreCase = true) }?.let {
+                    incomingDeepLinkUri = it
+                }
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        requestedShortcutTab = intent?.getStringExtra("shortcut_tab")
-        requestedPrepTargetId = intent?.getStringExtra("shortcut_prep_target_id")
-        incomingDeepLinkUri = intent?.dataString?.takeIf {
-            it.startsWith("multiverse://", ignoreCase = true)
-        }
+        captureIncomingIntent(intent)
 
         val appContainer = (application as MultiverseApplication).container
         WearSyncBridge.ensureSessionLoaded(applicationContext)
@@ -195,12 +222,16 @@ class MainActivity : ComponentActivity() {
                     shortcutTab = requestedShortcutTab,
                     shortcutPrepTargetId = requestedPrepTargetId,
                     incomingDeepLinkUri = incomingDeepLinkUri,
+                    incomingSharedPayload = incomingSharedPayload,
                     onConsumeShortcut = {
                         requestedShortcutTab = null
                         requestedPrepTargetId = null
                     },
                     onConsumeDeepLink = {
                         incomingDeepLinkUri = null
+                    },
+                    onConsumeSharedPayload = {
+                        incomingSharedPayload = null
                     }
                 )
             }
@@ -210,11 +241,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        requestedShortcutTab = intent.getStringExtra("shortcut_tab")
-        requestedPrepTargetId = intent.getStringExtra("shortcut_prep_target_id")
-        intent.dataString?.takeIf { it.startsWith("multiverse://", ignoreCase = true) }?.let {
-            incomingDeepLinkUri = it
-        }
+        captureIncomingIntent(intent)
     }
 }
 
@@ -225,8 +252,10 @@ private fun MultiverseAppShell(
     shortcutTab: String?,
     shortcutPrepTargetId: String?,
     incomingDeepLinkUri: String? = null,
+    incomingSharedPayload: Pair<String, String>? = null,
     onConsumeShortcut: () -> Unit,
-    onConsumeDeepLink: () -> Unit = {}
+    onConsumeDeepLink: () -> Unit = {},
+    onConsumeSharedPayload: () -> Unit = {}
 ) {
     val appContext = LocalContext.current.applicationContext
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -408,6 +437,70 @@ private fun MultiverseAppShell(
                         )
                     }
                 )
+            }
+        }
+    }
+
+    // Major Wave 20 (#4): System-Wide Android Share-Sheet Receiver & Universal Link Resolver
+    LaunchedEffect(incomingSharedPayload, state.activeEntries.isNotEmpty()) {
+        val (sharedText, sharedSubject) = incomingSharedPayload ?: return@LaunchedEffect
+        val combinedText = "$sharedSubject $sharedText".trim()
+        val requiresCatalog = !combinedText.contains("MCTPACK1:", ignoreCase = true) &&
+            !combinedText.startsWith("multiverse://", ignoreCase = true) &&
+            !combinedText.startsWith("MCT2:", ignoreCase = true) &&
+            !combinedText.startsWith("MWL1:", ignoreCase = true)
+        if (requiresCatalog && state.activeEntries.isEmpty()) return@LaunchedEffect
+
+        onConsumeSharedPayload()
+        showSettingsScreen = false
+
+        val resolved = com.multiverse.continuity.domain.continuity.UniversalMarvelLinkResolver.resolveIncomingPayload(
+            rawText = sharedText,
+            subjectText = sharedSubject,
+            entries = state.activeEntries
+        )
+        when (resolved) {
+            is com.multiverse.continuity.domain.continuity.ResolvedIncomingShare.CatalogTarget -> {
+                currentTab = MainTab.TIMELINE
+                focusedInspectorTmdbId = resolved.entry.catalog.tmdbId
+                activeWatchLogFocusEpisode = null
+                activeWatchLogEntry = resolved.entry
+                snackbarHostState.showSnackbar(
+                    "Resolved ${resolved.matchedViaLabel}: ${resolved.entry.catalog.title} (${resolved.entry.catalog.earthId.canonicalName})"
+                )
+            }
+            is com.multiverse.continuity.domain.continuity.ResolvedIncomingShare.ChronologyPack -> {
+                val snap = container.settingsDataStore.getSnapshot()
+                val updatedJson = com.multiverse.continuity.domain.continuity.ChronologyCutWorkshopEngine
+                    .encodeUpsertedCustomPack(snap.customChronologyPacksJson, resolved.pack)
+                container.settingsDataStore.setCustomChronologyPacksJson(updatedJson)
+                container.settingsDataStore.setActiveChronologyCutPackId(resolved.pack.packId)
+                WearSyncBridge.pushSnapshotToWatch(appContext)
+                currentTab = MainTab.TIMELINE
+                snackbarHostState.showSnackbar(
+                    "Imported & activated .mctpack cut: ${resolved.pack.title} (${resolved.pack.orderedTmdbIds.size} chapters)!"
+                )
+            }
+            is com.multiverse.continuity.domain.continuity.ResolvedIncomingShare.CoWatchCode -> {
+                prepTargetOverrideId = null
+                requestedPlanSection = PlanHubSection.WATCH_PARTY
+                currentTab = MainTab.PREP
+                settingsViewModel.comparePartnerPairingCode(resolved.rawPayload)
+                snackbarHostState.showSnackbar("Matched shared Co-Watch pairing code!")
+            }
+            is com.multiverse.continuity.domain.continuity.ResolvedIncomingShare.CustomWatchlistCode -> {
+                runCatching {
+                    WatchStateBackupManager.decodeCustomWatchlistShareCode(resolved.rawPayload)
+                }.onSuccess { imported ->
+                    timelineViewModel.saveCustomWatchlist(imported)
+                    prepTargetOverrideId = null
+                    requestedPlanSection = PlanHubSection.PLAYLISTS
+                    currentTab = MainTab.PREP
+                    snackbarHostState.showSnackbar("Imported shared watchlist: ${imported.name}!")
+                }
+            }
+            null -> {
+                snackbarHostState.showSnackbar("Could not match shared link to a Marvel continuity entry.")
             }
         }
     }

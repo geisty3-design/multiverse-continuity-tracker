@@ -2924,7 +2924,194 @@ class LoreAndPosterTest {
         val commCsv = w19.toggleCommentaryWatchedCsv("", "default", "movie:1726")
         assertTrue(w19.isCommentaryWatched(commCsv, "default", "movie:1726"))
     }
+
+    @Test
+    fun `Major Wave 20 mctpack Chronology Cut Workshop, On-Device Gemini Nano, Universal Link Resolver, AGSL Shader Policy, and AES-256-GCM mctvault Master Archive work accurately`() = runTest {
+        fun testEntry(
+            id: String,
+            title: String,
+            sortKey: Double,
+            earth: EarthId = EarthId.EARTH_616,
+            watched: Boolean = false,
+            pinnedOverride: Double? = null,
+            rawTmdbNumericId: Int? = null,
+            parentSeriesId: Int? = null,
+            seasonNumber: Int? = null,
+            prereqs: List<String> = emptyList()
+        ) = TimelineEntryRelation(
+            catalog = MediaCatalogEntity(
+                tmdbId = id,
+                mediaType = if (id.startsWith("tv:")) MediaType.TV else MediaType.MOVIE,
+                title = title,
+                posterUrl = null,
+                releaseDate = "2026-12-18",
+                productionStudio = "Marvel Studios",
+                earthId = earth,
+                inUniverseYearStart = 2027,
+                chronologicalSortKey = sortKey,
+                narrativeMultiverseSortKey = sortKey,
+                placementSource = if (pinnedOverride != null) PlacementSource.USER_PINNED else PlacementSource.CURATED,
+                placementReasoning = "Multiverse incursion convergence.",
+                postCreditsCount = 2,
+                postCreditsHint = "Doctor Doom steps through the incursion breach.",
+                rawTmdbNumericId = rawTmdbNumericId,
+                parentSeriesTmdbId = parentSeriesId,
+                seasonNumber = seasonNumber,
+                prerequisiteTmdbIds = prereqs
+            ),
+            watchState = if (watched || pinnedOverride != null) {
+                UserWatchStateEntity(
+                    tmdbId = id,
+                    isWatched = watched,
+                    watchedDate = if (watched) "2026-12-20" else null,
+                    customSortOverrideKey = pinnedOverride,
+                    continuityNotes = if (watched) "Key Latveria lead-in!" else ""
+                )
+            } else {
+                null
+            }
+        )
+
+        val entries = listOf(
+            testEntry("movie:1726", "Iron Man", 10.0, watched = true, rawTmdbNumericId = 1726),
+            testEntry("movie:533535", "Deadpool & Wolverine", 110.0, earth = EarthId.EARTH_10005, watched = true, rawTmdbNumericId = 533535),
+            testEntry("movie:617126", "The Fantastic Four: First Steps", 120.0, earth = EarthId.EARTH_828, watched = true, rawTmdbNumericId = 617126),
+            testEntry("tv:202555:s1", "Daredevil: Born Again Season 1", 125.0, parentSeriesId = 202555, seasonNumber = 1),
+            testEntry("tv:202555:s2", "Daredevil: Born Again Season 2", 130.0, parentSeriesId = 202555, seasonNumber = 2),
+            testEntry("movie:1003596", "Avengers: Doomsday", 140.0, rawTmdbNumericId = 1003596, prereqs = listOf("movie:533535", "movie:617126")),
+            testEntry("movie:1003598", "Avengers: Secret Wars", 150.0, rawTmdbNumericId = 1003598, pinnedOverride = 0.001)
+        )
+
+        // 1. Chronology Cut Workshop (.mctpack overlays, MCTPACK1: tokens & USER_PINNED preservation)
+        val workshop = com.multiverse.continuity.domain.continuity.ChronologyCutWorkshopEngine
+        assertEquals(5, workshop.BUILT_IN_PACKS.size)
+        val customPack = workshop.createCustomPack(
+            title = "Doomsday Rehearsal Cut",
+            author = "Chris",
+            description = "Focused 3-chapter incursion sprint.",
+            strictSubsetOnly = true,
+            orderedTmdbIds = listOf("movie:617126", "movie:533535", "movie:1003596")
+        )
+        val shareToken = workshop.encodeMctPackShareToken(customPack)
+        assertTrue(shareToken.startsWith("MCTPACK1:"))
+        val decodedPack = workshop.decodeMctPack(shareToken)
+        assertNotNull(decodedPack)
+        assertEquals(listOf("movie:617126", "movie:533535", "movie:1003596"), decodedPack!!.orderedTmdbIds)
+
+        val overlaidSubset = workshop.applyPackOverlay(entries, customPack)
+        assertEquals(listOf("movie:617126", "movie:533535", "movie:1003596"), overlaidSubset.map { it.catalog.tmdbId })
+
+        // Non-subset pack respects USER_PINNED customSortOverrideKey = 0.001 on Secret Wars!
+        val nonSubsetPack = customPack.copy(strictSubsetOnly = false)
+        val overlaidFull = workshop.applyPackOverlay(entries, nonSubsetPack)
+        assertEquals("movie:1003598", overlaidFull.first().catalog.tmdbId)
+        assertEquals("movie:617126", overlaidFull[1].catalog.tmdbId)
+
+        // 2. On-Device Gemini Nano (Zero-Key Local AI Primer & Placement)
+        val nano = com.multiverse.continuity.domain.lore.OnDeviceGeminiNanoBridge
+        val cap = nano.probeCapability(context = null)
+        assertTrue(cap.statusHeadline.contains("Local") || cap.statusHeadline.contains("AICore"))
+
+        val doomsdayEntry = entries.first { it.catalog.tmdbId == "movie:1003596" }
+        val localPrimer = nano.synthesizeZeroKeyPrimer(null, doomsdayEntry, entries)
+        assertTrue(localPrimer.isPoweredByGemini)
+        assertTrue(localPrimer.spoilerShieldActive)
+        assertTrue(localPrimer.answerMarkdown.contains("First Steps"))
+        assertTrue(localPrimer.answerMarkdown.contains("Key Latveria lead-in!"))
+
+        val anchors = entries.map {
+            com.multiverse.continuity.domain.placement.TimelineAnchorSummary(
+                tmdbId = it.catalog.tmdbId,
+                title = it.catalog.title,
+                earthId = it.catalog.earthId,
+                inUniverseYearStart = it.catalog.inUniverseYearStart,
+                chronologicalSortKey = it.catalog.chronologicalSortKey,
+                narrativeMultiverseSortKey = it.catalog.narrativeMultiverseSortKey,
+                releaseDate = it.catalog.releaseDate,
+                collectionId = null,
+                parentSeriesTmdbId = it.catalog.parentSeriesTmdbId,
+                seasonNumber = it.catalog.seasonNumber
+            )
+        }
+        val f4Candidate = com.multiverse.continuity.domain.placement.DiscoveredTmdbCandidate(
+            canonicalTmdbKey = "movie:999828",
+            rawTmdbId = 999828,
+            mediaType = MediaType.MOVIE,
+            title = "Fantastic Four: First Steps Epilogue",
+            posterUrl = null,
+            releaseDate = "2027-07-01",
+            productionStudio = "Marvel Studios",
+            overview = "Reed Richards returns to retro-futuristic Earth-828 before Battleworld.",
+            topCast = listOf("Pedro Pascal", "Vanessa Kirby")
+        )
+        val nanoPlacement = nano.resolveZeroKeyPlacement(null, f4Candidate, anchors)
+        assertEquals(EarthId.EARTH_828, nanoPlacement.earthId)
+        assertEquals(PlacementSource.AUTO_GEMINI, nanoPlacement.placementSource)
+
+        // 3. Universal Marvel Link Resolver (TMDB, IMDb, YouTube Trailer, Disney+, MCTPACK1:)
+        val resolver = com.multiverse.continuity.domain.continuity.UniversalMarvelLinkResolver
+        val tmdbHit = resolver.resolveIncomingPayload("https://www.themoviedb.org/movie/1003596-avengers-doomsday", "", entries)
+        assertTrue(tmdbHit is com.multiverse.continuity.domain.continuity.ResolvedIncomingShare.CatalogTarget)
+        assertEquals("movie:1003596", (tmdbHit as com.multiverse.continuity.domain.continuity.ResolvedIncomingShare.CatalogTarget).entry.catalog.tmdbId)
+
+        val tvSeasonHit = resolver.resolveIncomingPayload("https://www.themoviedb.org/tv/202555-daredevil-born-again/season/2", "", entries)
+        assertEquals("tv:202555:s2", (tvSeasonHit as com.multiverse.continuity.domain.continuity.ResolvedIncomingShare.CatalogTarget).entry.catalog.tmdbId)
+
+        val imdbHit = resolver.resolveIncomingPayload("Check this out https://www.imdb.com/title/tt6263850/?ref_=nv_sr_srsg_0", "", entries)
+        assertEquals("movie:533535", (imdbHit as com.multiverse.continuity.domain.continuity.ResolvedIncomingShare.CatalogTarget).entry.catalog.tmdbId)
+
+        val ytHit = resolver.resolveIncomingPayload(
+            rawText = "https://youtu.be/dQw4w9WgXcQ",
+            subjectText = "Marvel Studios' Avengers: Doomsday | Official IMAX Trailer",
+            entries = entries
+        )
+        assertEquals("movie:1003596", (ytHit as com.multiverse.continuity.domain.continuity.ResolvedIncomingShare.CatalogTarget).entry.catalog.tmdbId)
+
+        val packHit = resolver.resolveIncomingPayload("Import my cut! $shareToken", "", entries)
+        assertTrue(packHit is com.multiverse.continuity.domain.continuity.ResolvedIncomingShare.ChronologyPack)
+
+        // 4. Battery-Aware 120Hz AGSL Cosmic Shader Policy
+        val shaderPolicy = com.multiverse.continuity.ui.theme.AgslCosmicShaderPolicy
+        assertTrue(shaderPolicy.shouldActivateShader(userEnabled = true, pureAmoledBlack = false, isPowerSaveMode = false, animatorDurationScale = 1f, sdkInt = 34))
+        assertFalse("Must disable on #000000 AMOLED", shaderPolicy.shouldActivateShader(userEnabled = true, pureAmoledBlack = true, isPowerSaveMode = false, animatorDurationScale = 1f, sdkInt = 34))
+        assertFalse("Must disable on Battery Saver", shaderPolicy.shouldActivateShader(userEnabled = true, pureAmoledBlack = false, isPowerSaveMode = true, animatorDurationScale = 1f, sdkInt = 34))
+        assertFalse("Must disable on Reduced Motion", shaderPolicy.shouldActivateShader(userEnabled = true, pureAmoledBlack = false, isPowerSaveMode = false, animatorDurationScale = 0f, sdkInt = 34))
+        assertFalse("Must require API 33+", shaderPolicy.shouldActivateShader(userEnabled = true, pureAmoledBlack = false, isPowerSaveMode = false, animatorDurationScale = 1f, sdkInt = 31))
+
+        // 5. Unified AES-256-GCM Encrypted .mctvault Master Archive Round-Trip
+        val masterVault = com.multiverse.continuity.data.repository.MasterVaultArchiveEngine
+        val sampleMaster = com.multiverse.continuity.data.repository.MasterVaultPayload(
+            exportedAtEpochMs = 1798850000000L,
+            activeProfileId = "profile_partner",
+            activeProfileName = "Partner Marathon",
+            activeProfileBadge = "TVA",
+            activeWatchStates = entries.mapNotNull { it.watchState },
+            allViewerProfiles = listOf(
+                com.multiverse.continuity.data.local.entity.ViewerProfileEntity("default", "Primary Canon", "616", "[]", 100L),
+                com.multiverse.continuity.data.local.entity.ViewerProfileEntity("profile_partner", "Partner Marathon", "TVA", "[]", 200L)
+            ),
+            customChronologyPacksJson = workshop.encodeUpsertedCustomPack("", customPack),
+            activeChronologyCutPackId = customPack.packId,
+            bestAllTimeQuizStreak = 24
+        )
+        val encryptedArchive = masterVault.encodeMasterVaultArchive(sampleMaster, passphrase = "SacredTimelineVault9")
+        assertTrue(encryptedArchive.contains("MCTVAULT1"))
+        assertFalse("Encrypted .mctvault must not leak plaintext profile names", encryptedArchive.contains("Partner Marathon"))
+
+        val (restoredMaster, wasEnc) = masterVault.decodeMasterVaultArchive(encryptedArchive, passphrase = "SacredTimelineVault9")
+        assertTrue(wasEnc)
+        assertEquals(2, restoredMaster.allViewerProfiles.size)
+        assertEquals("Partner Marathon", restoredMaster.activeProfileName)
+        assertEquals(customPack.packId, restoredMaster.activeChronologyCutPackId)
+        assertEquals(24, restoredMaster.bestAllTimeQuizStreak)
+
+        val wrongPassFailed = runCatching {
+            masterVault.decodeMasterVaultArchive(encryptedArchive, passphrase = "WrongPassword")
+        }.isFailure
+        assertTrue("Wrong passphrase must fail GCM authentication", wrongPassFailed)
+    }
 }
+
 
 
 

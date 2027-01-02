@@ -1,5 +1,6 @@
 package com.multiverse.continuity.ui.timeline
 
+import com.multiverse.continuity.ui.theme.agslCosmicLoomAccent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -232,6 +233,7 @@ fun TimelineScreen(
     var isMultiSelectMode by remember { mutableStateOf(false) }
     var selectedBatchIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showMultiSelectBatchSheet by remember { mutableStateOf(false) }
+    var showChronologyCutWorkshop by remember { mutableStateOf(false) }
     var didHydrateSavedOrgs by remember { mutableStateOf(false) }
 
     val expandedOrgs = remember {
@@ -320,7 +322,8 @@ fun TimelineScreen(
         state.filterMode,
         state.kidSafeFamilyMode,
         state.includeExpandedLegacyLayer,
-        state.disabledMultiverseBranches
+        state.disabledMultiverseBranches,
+        state.activeChronologyCutPack
     ) {
         var count = 0
         if (state.selectedOrganization != null) count++
@@ -330,6 +333,7 @@ fun TimelineScreen(
         if (state.kidSafeFamilyMode) count++
         if (!state.includeExpandedLegacyLayer) count++
         count += state.disabledMultiverseBranches.size
+        if (state.activeChronologyCutPack != null) count++
         count
     }
 
@@ -616,6 +620,18 @@ fun TimelineScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        state.activeChronologyCutPack?.let { pack ->
+                            InputChip(
+                                selected = true,
+                                onClick = { showChronologyCutWorkshop = true },
+                                label = {
+                                    Text(
+                                        text = "${pack.badgeEmoji} ${pack.title} (.mctpack)",
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
+                            )
+                        }
                         state.selectedOrganization?.let { org ->
                             InputChip(
                                 selected = true,
@@ -1040,7 +1056,18 @@ fun TimelineScreen(
             onOpenCustomEntryCreator = {
                 showFiltersSheet = false
                 showCustomEntryCreator = true
+            },
+            onOpenChronologyWorkshop = {
+                showFiltersSheet = false
+                showChronologyCutWorkshop = true
             }
+        )
+    }
+
+    if (showChronologyCutWorkshop) {
+        ChronologyCutWorkshopSheet(
+            currentVisibleOrderedEntries = state.orderedEntries,
+            onDismiss = { showChronologyCutWorkshop = false }
         )
     }
 
@@ -1192,6 +1219,7 @@ private fun TimelineFiltersBottomSheet(
     onToggleExpandedLegacyLayer: (Boolean) -> Unit,
     onToggleMultiverseBranch: (MultiverseBranchLayer, Boolean) -> Unit = { _, _ -> },
     onOpenCustomEntryCreator: () -> Unit,
+    onOpenChronologyWorkshop: () -> Unit = {},
     onResetAllFilters: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -1555,6 +1583,16 @@ private fun TimelineFiltersBottomSheet(
                 }
             }
 
+            FilledTonalButton(
+                onClick = onOpenChronologyWorkshop,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                val cutLabel = state.activeChronologyCutPack?.let {
+                    "${it.badgeEmoji} Active Cut: ${it.title} (.mctpack)"
+                } ?: "🎞️ Chronology Cut Workshop (.mctpack Overlays)"
+                Text(cutLabel)
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1789,6 +1827,11 @@ private fun UpNextSpotlightCard(
     val nextEpMeta = entry.nextUnwatchedEpisodeMeta
     val canStepEp = entry.isTvMultiEpisode && (entry.effectiveWatchedEpisodes + 1) < entry.totalEpisodes
     val streamer = remember(entry.catalog.tmdbId) { StreamerDeepLinker.resolvePrimaryTarget(entry.catalog) }
+    val liveSettingsFlow = remember(context) {
+        (context.applicationContext as? com.multiverse.continuity.MultiverseApplication)
+            ?.container?.settingsDataStore?.settingsFlow
+    }
+    val liveSettings = liveSettingsFlow?.collectAsStateWithLifecycle(initialValue = null)?.value
 
     Card(
         shape = RoundedCornerShape(18.dp),
@@ -1805,7 +1848,15 @@ private fun UpNextSpotlightCard(
             .clickable(onClick = onOpenDetails)
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .agslCosmicLoomAccent(
+                    enabled = liveSettings?.agslCosmicShadersEnabled ?: true,
+                    pureAmoledBlack = liveSettings?.pureAmoledBlack ?: false,
+                    primaryAccent = MaterialTheme.colorScheme.primary,
+                    secondaryAccent = MaterialTheme.colorScheme.tertiary
+                )
+                .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
