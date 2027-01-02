@@ -33,7 +33,7 @@ import com.multiverse.continuity.data.local.entity.ViewerProfileEntity
         SyncChangelogEntity::class,
         MultiverseSearchFtsEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = true
 )
 @TypeConverters(RoomConverters::class)
@@ -179,6 +179,18 @@ abstract class MultiverseDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Wave 21 (v10.1.0) Disney+ Cinematic Photography Pack:
+         * Non-destructive Room v8 migration adding widescreen 16:9 `backdropUrl` to `media_catalog`
+         * and 16:9 episode `stillUrl` to `episode_details` while keeping all watch logs untouched.
+         */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE media_catalog ADD COLUMN backdropUrl TEXT")
+                db.execSQL("ALTER TABLE episode_details ADD COLUMN stillUrl TEXT")
+            }
+        }
+
         @Volatile
         private var INSTANCE: MultiverseDatabase? = null
 
@@ -195,7 +207,8 @@ abstract class MultiverseDatabase : RoomDatabase() {
                         MIGRATION_3_4,
                         MIGRATION_4_5,
                         MIGRATION_5_6,
-                        MIGRATION_6_7
+                        MIGRATION_6_7,
+                        MIGRATION_7_8
                     )
                     .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = false)
                     .build()

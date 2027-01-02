@@ -125,7 +125,8 @@ data class TimelineUiState(
     val upNextOrganization: MarvelOrganization = MarvelOrganization.MARVEL_STUDIOS,
     val totalCatalogCount: Int = 0,
     val watchedCount: Int = 0,
-    val unconfirmedAutoPlacedCount: Int = 0
+    val unconfirmedAutoPlacedCount: Int = 0,
+    val episodeStillUrlsByKey: Map<String, String> = emptyMap()
 ) {
     val isDragReorderSupported: Boolean
         get() = !sectionedByOrganization &&
@@ -208,8 +209,9 @@ class TimelineViewModel(
         repository.timelineEntriesFlow,
         settingsDataStore.settingsFlow,
         selectedViewMode,
-        controlsFlow
-    ) { allDbEntries, settings, mode, ctrl ->
+        controlsFlow,
+        repository.episodeStillsMapFlow
+    ) { allDbEntries, settings, mode, ctrl, episodeStillsMap ->
         val disabledBranches = AlternateCutAndBranchEngine.parseDisabledBranches(
             settings.disabledMultiverseBranchesCsv
         )
@@ -417,7 +419,8 @@ class TimelineViewModel(
             upNextOrganization = upNextOrg,
             totalCatalogCount = layerFiltered.size,
             watchedCount = layerFiltered.count { it.isWatched },
-            unconfirmedAutoPlacedCount = layerFiltered.count { it.showNewAutoPlacedBadge }
+            unconfirmedAutoPlacedCount = layerFiltered.count { it.showNewAutoPlacedBadge },
+            episodeStillUrlsByKey = episodeStillsMap
         )
     }.stateIn(
         scope = viewModelScope,

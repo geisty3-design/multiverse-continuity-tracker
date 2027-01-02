@@ -24,7 +24,8 @@ data class DiscoveredTmdbCandidate(
     val collectionName: String? = null,
     val parentSeriesTmdbId: Int? = null,
     val parentSeriesTitle: String? = null,
-    val seasonNumber: Int? = null
+    val seasonNumber: Int? = null,
+    val backdropUrl: String? = null
 )
 
 /**

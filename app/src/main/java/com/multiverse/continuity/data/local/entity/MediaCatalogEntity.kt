@@ -70,5 +70,7 @@ data class MediaCatalogEntity(
     @ColumnInfo(defaultValue = "''")
     val contentRating: String = "",
     @ColumnInfo(defaultValue = "0")
-    val isCustomUserEntry: Boolean = false
+    val isCustomUserEntry: Boolean = false,
+    @ColumnInfo(defaultValue = "NULL")
+    val backdropUrl: String? = null
 )

@@ -19,6 +19,7 @@ import com.multiverse.continuity.domain.placement.DiscoveredTmdbCandidate
 import com.multiverse.continuity.domain.placement.TimelineAnchorSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -62,6 +63,16 @@ class MultiverseRepository(
 
     val viewerProfilesFlow: Flow<List<com.multiverse.continuity.data.local.entity.ViewerProfileEntity>> =
         vaultAndLoreDao?.observeViewerProfiles() ?: kotlinx.coroutines.flow.flowOf(emptyList())
+
+    val episodeStillsMapFlow: Flow<Map<String, String>> =
+        episodeDetailDao?.observeAllEpisodes()
+            ?.map { list ->
+                list.mapNotNull { ep ->
+                    val url = ep.stillUrl?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    ep.episodeKey to url
+                }.toMap()
+            }
+            ?: kotlinx.coroutines.flow.flowOf(emptyMap())
 
     suspend fun saveCustomWatchlist(watchlist: com.multiverse.continuity.data.local.entity.CustomWatchlistEntity) {
         customWatchlistDao.upsertWatchlist(watchlist)
@@ -123,7 +134,8 @@ class MultiverseRepository(
                         runtimeMinutes = dto.runtime?.takeIf { it > 0 }
                             ?: offlineMeta.runtimeMinutes
                             ?: perEpDefaultRuntime,
-                        overview = dto.overview.ifBlank { offlineMeta.synopsis }
+                        overview = dto.overview.ifBlank { offlineMeta.synopsis },
+                        stillUrl = TmdbApiService.buildEpisodeStillUrl(dto.stillPath)
                     )
                 }
                 episodeDetailDao?.upsertAll(entities)
@@ -584,7 +596,8 @@ class MultiverseRepository(
                             sagaName = "Multiverse Saga",
                             runtimeMinutes = (detail.runtime ?: 125).coerceAtLeast(15),
                             totalEpisodes = 1,
-                            postCreditsCount = if (candidate.mediaType == MediaType.MOVIE) 2 else 0
+                            postCreditsCount = if (candidate.mediaType == MediaType.MOVIE) 2 else 0,
+                            backdropUrl = candidate.backdropUrl
                         )
                         mediaCatalogDao.upsertCatalogPreservingPins(
                             items = listOf(newEntity),
@@ -684,7 +697,8 @@ class MultiverseRepository(
                                 sagaName = "Multiverse Saga",
                                 runtimeMinutes = epCount * 44,
                                 totalEpisodes = epCount,
-                                prerequisiteTmdbIds = listOfNotNull(predecessorKey)
+                                prerequisiteTmdbIds = listOfNotNull(predecessorKey),
+                                backdropUrl = candidate.backdropUrl
                             )
                             mediaCatalogDao.upsertCatalogPreservingPins(
                                 items = listOf(newEntity),
@@ -1029,6 +1043,7 @@ class MultiverseRepository(
         now: Long
     ): Boolean {
         val freshPoster = TmdbApiService.buildPosterUrl(detail.posterPath) ?: existing.posterUrl
+        val freshBackdrop = TmdbApiService.buildBackdropUrl(detail.backdropPath) ?: existing.backdropUrl
         val freshRelease = detail.releaseDate?.takeIf { it.isNotBlank() } ?: existing.releaseDate
         val studio = if (existing.placementSource == PlacementSource.CURATED) {
             existing.productionStudio
@@ -1037,6 +1052,7 @@ class MultiverseRepository(
         }
         val freshRuntime = detail.runtime?.takeIf { it > 0 } ?: existing.runtimeMinutes
         val changed = freshPoster != existing.posterUrl ||
+            freshBackdrop != existing.backdropUrl ||
             freshRelease != existing.releaseDate ||
             detail.title != existing.title ||
             freshRuntime != existing.runtimeMinutes
@@ -1084,7 +1100,8 @@ class MultiverseRepository(
             isExpandedLegacyLayer = existing.isExpandedLegacyLayer,
             episodeRangeLabel = existing.episodeRangeLabel,
             crossoverHandoffNote = existing.crossoverHandoffNote,
-            updatedAtEpochMs = now
+            updatedAtEpochMs = now,
+            backdropUrl = freshBackdrop
         )
         return changed
     }
@@ -1097,6 +1114,7 @@ class MultiverseRepository(
         now: Long
     ): Boolean {
         val freshPoster = TmdbApiService.buildPosterUrl(season.posterPath ?: detail.posterPath) ?: existing.posterUrl
+        val freshBackdrop = TmdbApiService.buildBackdropUrl(detail.backdropPath) ?: existing.backdropUrl
         val freshAirDate = if (isSplitSeasonBlock && !existing.releaseDate.isNullOrBlank()) {
             existing.releaseDate
         } else {
@@ -1115,6 +1133,7 @@ class MultiverseRepository(
             season.episodeCount.takeIf { it > 0 } ?: existing.totalEpisodes
         }
         val changed = freshPoster != existing.posterUrl ||
+            freshBackdrop != existing.backdropUrl ||
             freshAirDate != existing.releaseDate ||
             freshEpisodes != existing.totalEpisodes
 
@@ -1155,7 +1174,8 @@ class MultiverseRepository(
             isExpandedLegacyLayer = existing.isExpandedLegacyLayer,
             episodeRangeLabel = existing.episodeRangeLabel,
             crossoverHandoffNote = existing.crossoverHandoffNote,
-            updatedAtEpochMs = now
+            updatedAtEpochMs = now,
+            backdropUrl = freshBackdrop
         )
         return changed
     }
@@ -1201,7 +1221,8 @@ class MultiverseRepository(
                 if (!it.character.isNullOrBlank()) "${it.name} (${it.character})" else it.name
             }.orEmpty(),
             collectionId = belongsToCollection?.id,
-            collectionName = belongsToCollection?.name
+            collectionName = belongsToCollection?.name,
+            backdropUrl = TmdbApiService.buildBackdropUrl(backdropPath)
         )
     }
 
@@ -1229,7 +1250,8 @@ class MultiverseRepository(
             }.orEmpty(),
             parentSeriesTmdbId = id,
             parentSeriesTitle = name,
-            seasonNumber = season.seasonNumber
+            seasonNumber = season.seasonNumber,
+            backdropUrl = TmdbApiService.buildBackdropUrl(backdropPath)
         )
     }
 }

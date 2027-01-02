@@ -13,8 +13,8 @@ android {
         applicationId = "com.multiverse.continuity.tv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 100002
-        versionName = "10.0.0"
+        versionCode = 100102
+        versionName = "10.1.0"
     }
 
     sourceSets {

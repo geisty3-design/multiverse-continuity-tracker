@@ -22,6 +22,8 @@ data class TmdbDiscoverMovieItemDto(
     val overview: String = "",
     @SerialName("poster_path")
     val posterPath: String? = null,
+    @SerialName("backdrop_path")
+    val backdropPath: String? = null,
     @SerialName("release_date")
     val releaseDate: String? = null
 )
@@ -33,6 +35,8 @@ data class TmdbDiscoverTvItemDto(
     val overview: String = "",
     @SerialName("poster_path")
     val posterPath: String? = null,
+    @SerialName("backdrop_path")
+    val backdropPath: String? = null,
     @SerialName("first_air_date")
     val firstAirDate: String? = null
 )
@@ -45,6 +49,8 @@ data class TmdbMovieDetailDto(
     val runtime: Int? = null,
     @SerialName("poster_path")
     val posterPath: String? = null,
+    @SerialName("backdrop_path")
+    val backdropPath: String? = null,
     @SerialName("release_date")
     val releaseDate: String? = null,
     @SerialName("belongs_to_collection")
@@ -61,6 +67,8 @@ data class TmdbTvDetailDto(
     val overview: String = "",
     @SerialName("poster_path")
     val posterPath: String? = null,
+    @SerialName("backdrop_path")
+    val backdropPath: String? = null,
     @SerialName("first_air_date")
     val firstAirDate: String? = null,
     @SerialName("production_companies")
@@ -149,7 +157,9 @@ data class TmdbEpisodeDto(
     val overview: String = "",
     @SerialName("air_date")
     val airDate: String? = null,
-    val runtime: Int? = null
+    val runtime: Int? = null,
+    @SerialName("still_path")
+    val stillPath: String? = null
 )
 
 @Serializable
@@ -238,6 +248,8 @@ interface TmdbApiService {
     companion object {
         const val BASE_URL = "https://api.themoviedb.org/"
         const val IMAGE_W500_PREFIX = "https://image.tmdb.org/t/p/w500"
+        const val IMAGE_W780_PREFIX = "https://image.tmdb.org/t/p/w780"
+        const val IMAGE_W1280_PREFIX = "https://image.tmdb.org/t/p/w1280"
 
         // Marvel Studios (420), Marvel Entertainment (7505), Marvel Animation (13252), Marvel Television (38679)
         const val MARVEL_COMPANIES_PIPE_QUERY = "420|7505|13252|38679"
@@ -249,5 +261,11 @@ interface TmdbApiService {
 
         fun buildPosterUrl(posterPath: String?): String? =
             posterPath?.takeIf { it.startsWith("/") }?.let { "$IMAGE_W500_PREFIX$it" }
+
+        fun buildBackdropUrl(backdropPath: String?): String? =
+            backdropPath?.takeIf { it.startsWith("/") }?.let { "$IMAGE_W1280_PREFIX$it" }
+
+        fun buildEpisodeStillUrl(stillPath: String?): String? =
+            stillPath?.takeIf { it.startsWith("/") }?.let { "$IMAGE_W780_PREFIX$it" }
     }
 }

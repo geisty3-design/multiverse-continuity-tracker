@@ -125,7 +125,7 @@ class AppContainer(
     )
 }
 
-class MultiverseApplication : Application() {
+class MultiverseApplication : Application(), coil.ImageLoaderFactory {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     lateinit var container: AppContainer
@@ -139,11 +139,31 @@ class MultiverseApplication : Application() {
             WearSyncBridge.pushSnapshotToWatch(this@MultiverseApplication)
             com.multiverse.continuity.data.remote.ZeroKeyPosterHydrator.hydrateMissingPostersInBackground(
                 mediaCatalogDao = container.database.mediaCatalogDao(),
-                okHttpClient = container.okHttpClient
+                okHttpClient = container.okHttpClient,
+                episodeDetailDao = container.database.episodeDetailDao()
             )
         }
         SyncScheduler.schedulePeriodicBackgroundSync(this)
         PremiereAlertWorker.scheduleDailyPremiereAlerts(this)
         com.multiverse.continuity.sync.RollingBackupWorker.scheduleWeeklyRollingBackup(this)
+    }
+
+    override fun newImageLoader(): coil.ImageLoader {
+        return coil.ImageLoader.Builder(this)
+            .okHttpClient { container.okHttpClient }
+            .memoryCache {
+                coil.memory.MemoryCache.Builder(this)
+                    .maxSizePercent(0.25)
+                    .build()
+            }
+            .diskCache {
+                coil.disk.DiskCache.Builder()
+                    .directory(cacheDir.resolve("disney_plus_media_cache"))
+                    .maxSizeBytes(250L * 1024L * 1024L) // 250 MB persistent offline photo LRU cache
+                    .build()
+            }
+            .respectCacheHeaders(false)
+            .crossfade(220)
+            .build()
     }
 }

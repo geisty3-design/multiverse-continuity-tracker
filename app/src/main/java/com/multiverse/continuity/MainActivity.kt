@@ -988,6 +988,7 @@ private fun MultiverseAppShell(
             DisneyPlusTitleDetailSheet(
                 entry = liveEntry,
                 allActiveEntries = state.activeEntries,
+                episodeStillUrlsByKey = state.episodeStillUrlsByKey,
                 onDismiss = {
                     activeDetailFocusEpisode = null
                     activeDetailEntry = null

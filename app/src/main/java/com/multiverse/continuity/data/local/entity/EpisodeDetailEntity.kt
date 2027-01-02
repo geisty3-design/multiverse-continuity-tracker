@@ -24,5 +24,6 @@ data class EpisodeDetailEntity(
     val title: String,
     val airDate: String? = null,
     val runtimeMinutes: Int = 44,
-    val overview: String = ""
+    val overview: String = "",
+    val stillUrl: String? = null
 )

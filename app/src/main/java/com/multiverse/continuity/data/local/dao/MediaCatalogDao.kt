@@ -39,6 +39,7 @@ interface MediaCatalogDao {
         UPDATE media_catalog
         SET title = :title,
             posterUrl = COALESCE(:posterUrl, posterUrl),
+            backdropUrl = COALESCE(:backdropUrl, backdropUrl),
             releaseDate = COALESCE(:releaseDate, releaseDate),
             productionStudio = CASE WHEN :productionStudio != '' THEN :productionStudio ELSE productionStudio END,
             overview = CASE WHEN :overview != '' THEN :overview ELSE overview END,
@@ -80,7 +81,8 @@ interface MediaCatalogDao {
         isExpandedLegacyLayer: Boolean,
         episodeRangeLabel: String,
         crossoverHandoffNote: String,
-        updatedAtEpochMs: Long
+        updatedAtEpochMs: Long,
+        backdropUrl: String? = null
     )
 
     @Query(
@@ -151,6 +153,15 @@ interface MediaCatalogDao {
     )
     suspend fun updatePosterUrlIfMissing(tmdbId: String, posterUrl: String)
 
+    @Query(
+        """
+        UPDATE media_catalog
+        SET backdropUrl = :backdropUrl
+        WHERE tmdbId = :tmdbId AND (backdropUrl IS NULL OR backdropUrl = '')
+        """
+    )
+    suspend fun updateBackdropUrlIfMissing(tmdbId: String, backdropUrl: String)
+
     /**
      * Safely merges seed, manifest, or TMDB-discovered items without ever issuing a SQLite DELETE
      * (protecting [com.multiverse.continuity.data.local.entity.UserWatchStateEntity]) and without
@@ -187,7 +198,8 @@ interface MediaCatalogDao {
                     isExpandedLegacyLayer = item.isExpandedLegacyLayer,
                     episodeRangeLabel = item.episodeRangeLabel,
                     crossoverHandoffNote = item.crossoverHandoffNote,
-                    updatedAtEpochMs = item.lastUpdatedEpochMs
+                    updatedAtEpochMs = item.lastUpdatedEpochMs,
+                    backdropUrl = item.backdropUrl
                 )
                 if (overwriteExistingPlacement) {
                     updatePlacementIfNotUserPinned(

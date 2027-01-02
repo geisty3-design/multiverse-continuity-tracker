@@ -3161,6 +3161,79 @@ class LoreAndPosterTest {
         assertEquals(17, nextEp!!.first)
         assertTrue(nextEp.second.title.contains("Turn, Turn, Turn"))
     }
+
+    @Test
+    fun `Wave 21 v10_1_0 Disney+ Cinematic Photography Pack widescreen backdrops, episode still URL builders, and zero-key title normalization resolve accurately`() {
+        // 1. TMDB w1280 backdrop & w780 episode still URL builders
+        assertEquals(
+            "https://image.tmdb.org/t/p/w1280/hero_scene.jpg",
+            com.multiverse.continuity.data.remote.tmdb.TmdbApiService.buildBackdropUrl("/hero_scene.jpg")
+        )
+        assertEquals(
+            "https://image.tmdb.org/t/p/w780/ep17_still.jpg",
+            com.multiverse.continuity.data.remote.tmdb.TmdbApiService.buildEpisodeStillUrl("/ep17_still.jpg")
+        )
+        assertEquals(null, com.multiverse.continuity.data.remote.tmdb.TmdbApiService.buildBackdropUrl(null))
+        assertEquals(null, com.multiverse.continuity.data.remote.tmdb.TmdbApiService.buildEpisodeStillUrl(""))
+
+        // 2. ZeroKeyPosterHydrator title normalization shares series lookup across split crossover blocks
+        val sampleSplit = MediaCatalogEntity(
+            tmdbId = "tv:1403:s1:e17-22",
+            mediaType = MediaType.TV,
+            title = "Agents of S.H.I.E.L.D. Season 1 (Eps 17–22)",
+            posterUrl = "https://upload.wikimedia.org/poster.jpg",
+            backdropUrl = "https://upload.wikimedia.org/widescreen_backdrop.jpg",
+            releaseDate = "2014-04-08",
+            productionStudio = "Marvel Television / ABC",
+            earthId = EarthId.EARTH_616,
+            inUniverseYearStart = 2014,
+            chronologicalSortKey = 21.0,
+            narrativeMultiverseSortKey = 21.0,
+            placementSource = PlacementSource.CURATED,
+            placementReasoning = "Post-Winter Soldier HYDRA arc",
+            parentSeriesTmdbId = 1403,
+            seasonNumber = 1,
+            totalEpisodes = 6
+        )
+        assertEquals(
+            "Agents of S.H.I.E.L.D.",
+            com.multiverse.continuity.data.remote.ZeroKeyPosterHydrator.normalizeBaseLookupTitle(sampleSplit)
+        )
+        val slugs = com.multiverse.continuity.data.remote.ZeroKeyPosterHydrator.buildWikipediaSlugCandidates(
+            sampleSplit,
+            "Agents of S.H.I.E.L.D."
+        )
+        assertTrue(slugs.contains("Agents of S.H.I.E.L.D._season_1"))
+        assertTrue(slugs.contains("Agents of S.H.I.E.L.D._(TV_series)"))
+
+        // 3. Episode still fallback chain: persistedEpisodeStillUrl -> series pool / backdropUrl -> posterUrl
+        assertEquals(
+            "https://image.tmdb.org/t/p/w780/turn_turn_turn.jpg",
+            com.multiverse.continuity.data.remote.ZeroKeyPosterHydrator.resolveBestEpisodeStillUrl(
+                catalog = sampleSplit,
+                episodeNumber = 17,
+                persistedEpisodeStillUrl = "https://image.tmdb.org/t/p/w780/turn_turn_turn.jpg"
+            )
+        )
+        assertEquals(
+            "https://upload.wikimedia.org/widescreen_backdrop.jpg",
+            com.multiverse.continuity.data.remote.ZeroKeyPosterHydrator.resolveBestEpisodeStillUrl(
+                catalog = sampleSplit,
+                episodeNumber = 17,
+                persistedEpisodeStillUrl = null
+            )
+        )
+
+        val epEntity = com.multiverse.continuity.data.local.entity.EpisodeDetailEntity(
+            episodeKey = "tv:1403:s1:e17",
+            seriesTmdbId = 1403,
+            seasonNumber = 1,
+            episodeNumber = 17,
+            title = "Turn, Turn, Turn",
+            stillUrl = "https://image.tmdb.org/t/p/w780/turn_turn_turn.jpg"
+        )
+        assertEquals("https://image.tmdb.org/t/p/w780/turn_turn_turn.jpg", epEntity.stillUrl)
+    }
 }
 
 

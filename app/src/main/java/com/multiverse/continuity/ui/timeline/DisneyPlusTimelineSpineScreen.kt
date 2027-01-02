@@ -77,6 +77,7 @@ import com.multiverse.continuity.core.model.TimelineViewMode
 import com.multiverse.continuity.data.local.entity.TimelineEntryRelation
 import com.multiverse.continuity.data.repository.EpisodePacingTag
 import com.multiverse.continuity.data.repository.OfflineEpisodeCatalog
+import com.multiverse.continuity.ui.components.DisneyPlusEpisodeStillThumbnail
 import com.multiverse.continuity.ui.components.MultiversePosterThumbnail
 import com.multiverse.continuity.ui.theme.DisneyPlusActiveSpineCard
 import com.multiverse.continuity.ui.theme.DisneyPlusBgDeep
@@ -372,6 +373,7 @@ fun DisneyPlusTimelineSpineScreen(
                                     isLastInSpine = idx == earthItems.lastIndex,
                                     previousNodeWatched = prevWatched,
                                     isEpisodeDrawerExpanded = isEpExpanded,
+                                    episodeStillUrlsByKey = state.episodeStillUrlsByKey,
                                     onToggleEpisodeDrawer = {
                                         expandedEpisodeBlocks[entry.catalog.tmdbId] = !isEpExpanded
                                     },
@@ -419,6 +421,7 @@ fun DisneyPlusTimelineSpineScreen(
                             isLastInSpine = idx == state.orderedEntries.lastIndex,
                             previousNodeWatched = prevWatched,
                             isEpisodeDrawerExpanded = isEpExpanded,
+                            episodeStillUrlsByKey = state.episodeStillUrlsByKey,
                             onToggleEpisodeDrawer = {
                                 expandedEpisodeBlocks[entry.catalog.tmdbId] = !isEpExpanded
                             },
@@ -651,6 +654,7 @@ private fun DisneyPlusSpineTimelineRow(
     isLastInSpine: Boolean,
     previousNodeWatched: Boolean,
     isEpisodeDrawerExpanded: Boolean,
+    episodeStillUrlsByKey: Map<String, String>,
     onToggleEpisodeDrawer: () -> Unit,
     onOpenDetails: (Int?) -> Unit,
     onPrimaryCheckAction: () -> Unit,
@@ -1036,6 +1040,7 @@ private fun DisneyPlusSpineTimelineRow(
                 ) {
                     InlineEpisodeSubSpineList(
                         entry = entry,
+                        episodeStillUrlsByKey = episodeStillUrlsByKey,
                         onToggleEpisode = onToggleSpecificEpisode,
                         onOpenFullDetail = { ep -> onOpenDetails(ep) },
                         onMarkAllWatched = onMarkWholeBlockWatched
@@ -1049,6 +1054,7 @@ private fun DisneyPlusSpineTimelineRow(
 @Composable
 private fun InlineEpisodeSubSpineList(
     entry: TimelineEntryRelation,
+    episodeStillUrlsByKey: Map<String, String>,
     onToggleEpisode: (Int) -> Unit,
     onOpenFullDetail: (Int?) -> Unit,
     onMarkAllWatched: () -> Unit
@@ -1071,7 +1077,7 @@ private fun InlineEpisodeSubSpineList(
         modifier = Modifier
             .fillMaxWidth()
             .background(Color(0xFF101522))
-            .padding(start = 24.dp, end = 12.dp, top = 4.dp, bottom = 10.dp)
+            .padding(start = 20.dp, end = 12.dp, top = 4.dp, bottom = 10.dp)
     ) {
         HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
         Spacer(modifier = Modifier.height(6.dp))
@@ -1082,33 +1088,33 @@ private fun InlineEpisodeSubSpineList(
             }
             val isEpChecked = epNum in checkedSet
             val isNextEp = epNum == nextEpNum
+            val epKey = "tv:$seriesId:s$seasonNum:e$epNum"
+            val persistedStill = episodeStillUrlsByKey[epKey]
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onToggleEpisode(epNum) }
-                    .padding(vertical = 7.dp),
+                    .padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Sub-branch L-connector & dot
                 Canvas(
                     modifier = Modifier
-                        .width(26.dp)
-                        .height(28.dp)
+                        .width(22.dp)
+                        .height(50.dp)
                 ) {
                     val trunkX = 4.dp.toPx()
-                    val dotX = 20.dp.toPx()
+                    val dotX = 16.dp.toPx()
                     val midY = size.height / 2f
                     val lineCol = if (isEpChecked || isNextEp) DisneyPlusCyan.copy(alpha = 0.6f) else Color(0xFF394259)
 
-                    // Vertical sub-trunk
                     drawLine(
                         color = lineCol,
                         start = Offset(trunkX, 0f),
                         end = Offset(trunkX, if (idx == episodeNumbers.lastIndex) midY else size.height),
                         strokeWidth = 1.5.dp.toPx()
                     )
-                    // Horizontal branch to dot
                     drawLine(
                         color = lineCol,
                         start = Offset(trunkX, midY),
@@ -1120,16 +1126,32 @@ private fun InlineEpisodeSubSpineList(
                             isEpChecked || isNextEp -> DisneyPlusCyan
                             else -> Color(0xFF525D78)
                         },
-                        radius = if (isNextEp) 3.8.dp.toPx() else 2.8.dp.toPx(),
+                        radius = if (isNextEp) 3.6.dp.toPx() else 2.6.dp.toPx(),
                         center = Offset(dotX, midY)
                     )
                 }
 
                 Spacer(modifier = Modifier.width(6.dp))
 
+                // Disney+ 16:9 Rounded Episode Still Photograph
+                DisneyPlusEpisodeStillThumbnail(
+                    catalog = entry.catalog,
+                    episodeNumber = epNum,
+                    isWatched = isEpChecked,
+                    isCurrentNextEp = isNextEp,
+                    persistedStillUrl = persistedStill,
+                    cornerRadius = 7.dp,
+                    modifier = Modifier
+                        .width(88.dp)
+                        .height(50.dp)
+                        .clickable { onOpenFullDetail(epNum) }
+                )
+
+                Spacer(modifier = Modifier.width(10.dp))
+
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "E$epNum • ${meta.title}",
+                        text = "$epNum. ${meta.title}",
                         fontSize = 13.5.sp,
                         fontWeight = if (isNextEp) FontWeight.Bold else FontWeight.SemiBold,
                         color = if (isEpChecked) DisneyPlusSubhead.copy(alpha = 0.78f) else DisneyPlusIceWhite,
