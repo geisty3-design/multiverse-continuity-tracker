@@ -1,11 +1,5 @@
 package com.multiverse.continuity.ui.components
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,10 +21,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -60,33 +51,16 @@ import com.multiverse.continuity.ui.theme.DisneyPlusIceWhite
 import com.multiverse.continuity.ui.theme.DisneyPlusSlate
 
 /**
- * Calm Midnight-Navy subtle shimmer placeholder shown briefly while Coil fetches a poster or still
- * for the first time before it lands in the 250 MB disk cache.
+ * Calm Midnight-Navy placeholder surface paired with Coil's 220ms crossfade (zero infinite-animation overhead).
  */
 @Composable
 fun DisneyPlusMidnightShimmer(
     modifier: Modifier = Modifier
 ) {
-    val transition = rememberInfiniteTransition(label = "disneyShimmer")
-    val progress by transition.animateFloat(
-        initialValue = -0.5f,
-        targetValue = 1.5f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1500, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "shimmerX"
-    )
     Box(
         modifier = modifier.background(
-            Brush.linearGradient(
-                colors = listOf(
-                    Color(0xFF151926),
-                    Color(0xFF232A3E),
-                    Color(0xFF151926)
-                ),
-                start = Offset(x = progress * 400f, y = 0f),
-                end = Offset(x = (progress + 0.5f) * 400f, y = 260f)
+            Brush.verticalGradient(
+                colors = listOf(Color(0xFF1A2033), Color(0xFF121623))
             )
         )
     )
@@ -94,8 +68,7 @@ fun DisneyPlusMidnightShimmer(
 
 /**
  * Disney+-style 2:3 Poster Thumbnail:
- * - Smooth Coil crossfade `AsyncImage` filling edge-to-edge when `posterUrl` is available,
- *   with a calm Midnight Navy shimmer while loading.
+ * - Smooth Coil crossfade `AsyncImage` filling edge-to-edge when `posterUrl` is available.
  * - Clean, editorial dark midnight-navy key-art card (with subtle atmospheric spotlight,
  *   studio kicker, clean centered movie/series title, and release year) while offline —
  *   no clashing rainbow borders or cryptic codes.
@@ -144,10 +117,6 @@ fun MultiversePosterThumbnail(
         }
     }
 
-    var isImageLoading by remember(catalog.posterUrl) {
-        mutableStateOf(!catalog.posterUrl.isNullOrBlank())
-    }
-
     Box(
         modifier = modifier
             .clip(shape)
@@ -163,23 +132,26 @@ fun MultiversePosterThumbnail(
             .border(1.dp, DisneyPlusGlassBorder, shape),
         contentAlignment = Alignment.Center
     ) {
-        // Subtle top-right radial theatrical spotlight
+        // Guard against 0-size animation frames so RadialGradient radius is always strictly > 0
         Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        subtleGlow.copy(alpha = 0.55f),
-                        Color.Transparent
+            if (size.width > 1f && size.height > 1f) {
+                val safeRadius = (size.maxDimension * 0.7f).coerceAtLeast(1f)
+                val centerPt = Offset(size.width * 0.78f, size.height * 0.18f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            subtleGlow.copy(alpha = 0.55f),
+                            Color.Transparent
+                        ),
+                        center = centerPt,
+                        radius = safeRadius
                     ),
-                    center = Offset(size.width * 0.78f, size.height * 0.18f),
-                    radius = size.maxDimension * 0.7f
-                ),
-                radius = size.maxDimension * 0.7f,
-                center = Offset(size.width * 0.78f, size.height * 0.18f)
-            )
+                    radius = safeRadius,
+                    center = centerPt
+                )
+            }
         }
 
-        // Clean editorial fallback typography (visible when offline or before image draws)
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -217,10 +189,6 @@ fun MultiversePosterThumbnail(
             )
         }
 
-        if (isImageLoading) {
-            DisneyPlusMidnightShimmer(modifier = Modifier.fillMaxSize())
-        }
-
         if (!catalog.posterUrl.isNullOrBlank()) {
             val imageReq = remember(catalog.posterUrl, context) {
                 ImageRequest.Builder(context)
@@ -232,8 +200,6 @@ fun MultiversePosterThumbnail(
                 model = imageReq,
                 contentDescription = "${catalog.title} poster",
                 contentScale = ContentScale.Crop,
-                onSuccess = { isImageLoading = false },
-                onError = { isImageLoading = false },
                 modifier = Modifier.fillMaxSize()
             )
             Box(
@@ -265,7 +231,6 @@ fun DisneyPlusWidescreenBackdrop(
     val usingBackdrop = remember(catalog?.backdropUrl) {
         !catalog?.backdropUrl.isNullOrBlank()
     }
-    var isLoading by remember(bestUrl) { mutableStateOf(!bestUrl.isNullOrBlank()) }
 
     Box(
         modifier = modifier.background(
@@ -278,24 +243,23 @@ fun DisneyPlusWidescreenBackdrop(
             )
         )
     ) {
-        // Atmospheric radial cyan/indigo spotlight when offline
         Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        DisneyPlusCyan.copy(alpha = 0.20f),
-                        Color.Transparent
+            if (size.width > 1f && size.height > 1f) {
+                val safeRadius = (size.maxDimension * 0.72f).coerceAtLeast(1f)
+                val centerPt = Offset(size.width * 0.72f, size.height * 0.24f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            DisneyPlusCyan.copy(alpha = 0.20f),
+                            Color.Transparent
+                        ),
+                        center = centerPt,
+                        radius = safeRadius
                     ),
-                    center = Offset(size.width * 0.72f, size.height * 0.24f),
-                    radius = size.maxDimension * 0.72f
-                ),
-                radius = size.maxDimension * 0.72f,
-                center = Offset(size.width * 0.72f, size.height * 0.24f)
-            )
-        }
-
-        if (isLoading) {
-            DisneyPlusMidnightShimmer(modifier = Modifier.fillMaxSize())
+                    radius = safeRadius,
+                    center = centerPt
+                )
+            }
         }
 
         if (!bestUrl.isNullOrBlank()) {
@@ -310,15 +274,12 @@ fun DisneyPlusWidescreenBackdrop(
                 contentDescription = catalog?.title,
                 contentScale = ContentScale.Crop,
                 alignment = if (usingBackdrop) Alignment.Center else Alignment.TopCenter,
-                onSuccess = { isLoading = false },
-                onError = { isLoading = false },
                 modifier = Modifier
                     .fillMaxSize()
                     .alpha(if (usingBackdrop) imageAlpha else (imageAlpha * 0.78f))
             )
         }
 
-        // Authentic Disney+ top-and-bottom Midnight Navy theatrical vignette fade
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -337,10 +298,7 @@ fun DisneyPlusWidescreenBackdrop(
 }
 
 /**
- * Disney+ 16:9 Rounded Episode Still Thumbnail (default 104x58dp) for inline Timeline & Detail episode rows:
- * - Shows official 16:9 episode still (from TMDB `stillUrl`, zero-key Wikipedia landscape stills pool, or series backdrop)
- * - Subtle `E17` corner badge + thin 2.5dp bottom `#22D3EE` cyan progress bar when watched or active Next Up
- * - Zero text clutter
+ * Disney+ 16:9 Rounded Episode Still Thumbnail (default 104x58dp) for inline Timeline & Detail episode rows.
  */
 @Composable
 fun DisneyPlusEpisodeStillThumbnail(
@@ -361,7 +319,6 @@ fun DisneyPlusEpisodeStillThumbnail(
             persistedEpisodeStillUrl = persistedStillUrl
         )
     }
-    var isLoading by remember(stillUrl) { mutableStateOf(!stillUrl.isNullOrBlank()) }
 
     Box(
         modifier = modifier
@@ -378,10 +335,6 @@ fun DisneyPlusEpisodeStillThumbnail(
             ),
         contentAlignment = Alignment.Center
     ) {
-        if (isLoading) {
-            DisneyPlusMidnightShimmer(modifier = Modifier.fillMaxSize())
-        }
-
         if (!stillUrl.isNullOrBlank()) {
             val req = remember(stillUrl, context) {
                 ImageRequest.Builder(context)
@@ -393,8 +346,6 @@ fun DisneyPlusEpisodeStillThumbnail(
                 model = req,
                 contentDescription = "Episode $episodeNumber still",
                 contentScale = ContentScale.Crop,
-                onSuccess = { isLoading = false },
-                onError = { isLoading = false },
                 modifier = Modifier
                     .fillMaxSize()
                     .alpha(if (isWatched) 0.58f else 0.94f)
@@ -408,7 +359,6 @@ fun DisneyPlusEpisodeStillThumbnail(
             )
         }
 
-        // Bottom subtle vignette for legibility
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -421,7 +371,6 @@ fun DisneyPlusEpisodeStillThumbnail(
                 )
         )
 
-        // Subtle center play icon on the active Next Up episode, or quiet corner E# pill
         if (isCurrentNextEp && !isWatched) {
             Box(
                 modifier = Modifier
@@ -450,7 +399,6 @@ fun DisneyPlusEpisodeStillThumbnail(
                 .padding(start = 6.dp, bottom = if (isWatched || isCurrentNextEp) 5.dp else 3.dp)
         )
 
-        // Thin Disney+ cyan bottom progress bar on watched or active episode
         if (isWatched || isCurrentNextEp) {
             Box(
                 modifier = Modifier
@@ -482,11 +430,12 @@ fun DisneyPlusPosterCard(
     cornerRadius: Dp = 12.dp
 ) {
     val shape = RoundedCornerShape(cornerRadius)
-    val progress = when {
+    val rawProgress = when {
         entry.isWatched -> 1f
         entry.isTvMultiEpisode -> entry.episodeProgressFraction
         else -> 0f
     }
+    val progress = rawProgress.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
 
     Box(
         modifier = modifier

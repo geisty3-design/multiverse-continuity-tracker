@@ -3233,6 +3233,29 @@ class LoreAndPosterTest {
             stillUrl = "https://image.tmdb.org/t/p/w780/turn_turn_turn.jpg"
         )
         assertEquals("https://image.tmdb.org/t/p/w780/turn_turn_turn.jpg", epEntity.stillUrl)
+
+        // 4. Regression Guard (v10.1.1): Nullable ALTER TABLE columns (`backdropUrl`, `stillUrl`, `posterUrl`)
+        // must NEVER carry @ColumnInfo(defaultValue = "NULL"), which causes Room TableInfo validation crashes on upgrade
+        val backdropField = MediaCatalogEntity::class.java.getDeclaredField("backdropUrl")
+        val backdropColInfo = backdropField.getAnnotation(androidx.room.ColumnInfo::class.java)
+        assertTrue(
+            "backdropUrl must not declare @ColumnInfo(defaultValue='NULL')",
+            backdropColInfo == null || backdropColInfo.defaultValue == androidx.room.ColumnInfo.VALUE_UNSPECIFIED
+        )
+        val stillField = com.multiverse.continuity.data.local.entity.EpisodeDetailEntity::class.java.getDeclaredField("stillUrl")
+        val stillColInfo = stillField.getAnnotation(androidx.room.ColumnInfo::class.java)
+        assertTrue(
+            "stillUrl must not declare @ColumnInfo(defaultValue='NULL')",
+            stillColInfo == null || stillColInfo.defaultValue == androidx.room.ColumnInfo.VALUE_UNSPECIFIED
+        )
+
+        // Verify idempotent Room v9 migration hops cover 7->8, 8->9, and direct 7->9
+        assertEquals(7, com.multiverse.continuity.data.local.MultiverseDatabase.MIGRATION_7_8.startVersion)
+        assertEquals(8, com.multiverse.continuity.data.local.MultiverseDatabase.MIGRATION_7_8.endVersion)
+        assertEquals(8, com.multiverse.continuity.data.local.MultiverseDatabase.MIGRATION_8_9.startVersion)
+        assertEquals(9, com.multiverse.continuity.data.local.MultiverseDatabase.MIGRATION_8_9.endVersion)
+        assertEquals(7, com.multiverse.continuity.data.local.MultiverseDatabase.MIGRATION_7_9.startVersion)
+        assertEquals(9, com.multiverse.continuity.data.local.MultiverseDatabase.MIGRATION_7_9.endVersion)
     }
 }
 

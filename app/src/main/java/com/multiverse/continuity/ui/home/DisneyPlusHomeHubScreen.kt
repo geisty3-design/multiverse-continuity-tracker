@@ -379,13 +379,15 @@ private fun DisneyPlusHeroSpotlightPager(
             pageSpacing = 12.dp,
             modifier = Modifier.fillMaxWidth()
         ) { pageIdx ->
-            val slide = slides[pageIdx]
-            ContinueInContinuityHeroCard(
-                slide = slide,
-                overallProgressFraction = overallProgressFraction,
-                onAdvance = { onAdvanceEntry(slide.entry) },
-                onOpenDetails = { onOpenDetails(slide.entry) }
-            )
+            val slide = slides.getOrNull(pageIdx) ?: slides.firstOrNull()
+            if (slide != null) {
+                ContinueInContinuityHeroCard(
+                    slide = slide,
+                    overallProgressFraction = overallProgressFraction,
+                    onAdvance = { onAdvanceEntry(slide.entry) },
+                    onOpenDetails = { onOpenDetails(slide.entry) }
+                )
+            }
         }
 
         // Authentic Disney+ capsule indicator dots

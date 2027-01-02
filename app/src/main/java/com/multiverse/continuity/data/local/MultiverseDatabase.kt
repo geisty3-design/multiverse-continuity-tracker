@@ -33,7 +33,7 @@ import com.multiverse.continuity.data.local.entity.ViewerProfileEntity
         SyncChangelogEntity::class,
         MultiverseSearchFtsEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 @TypeConverters(RoomConverters::class)
@@ -179,15 +179,50 @@ abstract class MultiverseDatabase : RoomDatabase() {
             }
         }
 
+        private fun addColumnIfMissing(
+            db: SupportSQLiteDatabase,
+            tableName: String,
+            columnName: String,
+            sqlTypeAndConstraints: String
+        ) {
+            var exists = false
+            db.query("PRAGMA table_info(`$tableName`)").use { cursor ->
+                val nameColIdx = cursor.getColumnIndex("name")
+                while (cursor.moveToNext()) {
+                    if (nameColIdx >= 0 && cursor.getString(nameColIdx).equals(columnName, ignoreCase = true)) {
+                        exists = true
+                        break
+                    }
+                }
+            }
+            if (!exists) {
+                db.execSQL("ALTER TABLE `$tableName` ADD COLUMN `$columnName` $sqlTypeAndConstraints")
+            }
+        }
+
         /**
-         * Wave 21 (v10.1.0) Disney+ Cinematic Photography Pack:
-         * Non-destructive Room v8 migration adding widescreen 16:9 `backdropUrl` to `media_catalog`
+         * Wave 21 (v10.1.0 / v10.1.1) Disney+ Cinematic Photography Pack:
+         * Non-destructive, idempotent Room migrations adding widescreen 16:9 `backdropUrl` to `media_catalog`
          * and 16:9 episode `stillUrl` to `episode_details` while keeping all watch logs untouched.
          */
         val MIGRATION_7_8 = object : Migration(7, 8) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE media_catalog ADD COLUMN backdropUrl TEXT")
-                db.execSQL("ALTER TABLE episode_details ADD COLUMN stillUrl TEXT")
+                addColumnIfMissing(db, "media_catalog", "backdropUrl", "TEXT")
+                addColumnIfMissing(db, "episode_details", "stillUrl", "TEXT")
+            }
+        }
+
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                addColumnIfMissing(db, "media_catalog", "backdropUrl", "TEXT")
+                addColumnIfMissing(db, "episode_details", "stillUrl", "TEXT")
+            }
+        }
+
+        val MIGRATION_7_9 = object : Migration(7, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                addColumnIfMissing(db, "media_catalog", "backdropUrl", "TEXT")
+                addColumnIfMissing(db, "episode_details", "stillUrl", "TEXT")
             }
         }
 
@@ -208,7 +243,9 @@ abstract class MultiverseDatabase : RoomDatabase() {
                         MIGRATION_4_5,
                         MIGRATION_5_6,
                         MIGRATION_6_7,
-                        MIGRATION_7_8
+                        MIGRATION_7_8,
+                        MIGRATION_8_9,
+                        MIGRATION_7_9
                     )
                     .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = false)
                     .build()

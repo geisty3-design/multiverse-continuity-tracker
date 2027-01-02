@@ -38,6 +38,8 @@ class MultiverseUpNextWidgetProvider : AppWidgetProvider() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 renderWidgetsInternal(context, appWidgetManager, appWidgetIds)
+            } catch (_: Throwable) {
+                // Prevent background widget refresh errors from crashing the process
             } finally {
                 pendingResult.finish()
             }
@@ -66,6 +68,8 @@ class MultiverseUpNextWidgetProvider : AppWidgetProvider() {
                             ComponentName(context, MultiverseUpNextWidgetProvider::class.java)
                         )
                         renderWidgetsInternal(context, mgr, ids)
+                    } catch (_: Throwable) {
+                        // Safe no-op on transient background errors
                     } finally {
                         pendingResult.finish()
                     }
@@ -83,6 +87,8 @@ class MultiverseUpNextWidgetProvider : AppWidgetProvider() {
                         if (ids.isNotEmpty()) {
                             renderWidgetsInternal(context, mgr, ids)
                         }
+                    } catch (_: Throwable) {
+                        // Safe no-op on transient background errors
                     } finally {
                         pendingResult.finish()
                     }

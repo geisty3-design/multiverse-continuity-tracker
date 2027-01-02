@@ -126,7 +126,10 @@ class AppContainer(
 }
 
 class MultiverseApplication : Application(), coil.ImageLoaderFactory {
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val appExceptionHandler = kotlinx.coroutines.CoroutineExceptionHandler { _, _ ->
+        // Never allow background hydration or Wearable sync exceptions to crash the foreground process
+    }
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + appExceptionHandler)
 
     lateinit var container: AppContainer
         private set
@@ -135,35 +138,43 @@ class MultiverseApplication : Application(), coil.ImageLoaderFactory {
         super.onCreate()
         container = AppContainer(this, appScope)
         appScope.launch {
-            container.repository.ensureSeedCatalogLoaded()
-            WearSyncBridge.pushSnapshotToWatch(this@MultiverseApplication)
-            com.multiverse.continuity.data.remote.ZeroKeyPosterHydrator.hydrateMissingPostersInBackground(
-                mediaCatalogDao = container.database.mediaCatalogDao(),
-                okHttpClient = container.okHttpClient,
-                episodeDetailDao = container.database.episodeDetailDao()
-            )
+            runCatching { container.repository.ensureSeedCatalogLoaded() }
+            runCatching { WearSyncBridge.pushSnapshotToWatch(this@MultiverseApplication) }
+            runCatching {
+                com.multiverse.continuity.data.remote.ZeroKeyPosterHydrator.hydrateMissingPostersInBackground(
+                    mediaCatalogDao = container.database.mediaCatalogDao(),
+                    okHttpClient = container.okHttpClient,
+                    episodeDetailDao = container.database.episodeDetailDao()
+                )
+            }
         }
-        SyncScheduler.schedulePeriodicBackgroundSync(this)
-        PremiereAlertWorker.scheduleDailyPremiereAlerts(this)
-        com.multiverse.continuity.sync.RollingBackupWorker.scheduleWeeklyRollingBackup(this)
+        runCatching { SyncScheduler.schedulePeriodicBackgroundSync(this) }
+        runCatching { PremiereAlertWorker.scheduleDailyPremiereAlerts(this) }
+        runCatching { com.multiverse.continuity.sync.RollingBackupWorker.scheduleWeeklyRollingBackup(this) }
     }
 
     override fun newImageLoader(): coil.ImageLoader {
-        return coil.ImageLoader.Builder(this)
-            .okHttpClient { container.okHttpClient }
-            .memoryCache {
-                coil.memory.MemoryCache.Builder(this)
-                    .maxSizePercent(0.25)
-                    .build()
-            }
-            .diskCache {
-                coil.disk.DiskCache.Builder()
-                    .directory(cacheDir.resolve("disney_plus_media_cache"))
-                    .maxSizeBytes(250L * 1024L * 1024L) // 250 MB persistent offline photo LRU cache
-                    .build()
-            }
-            .respectCacheHeaders(false)
-            .crossfade(220)
-            .build()
+        return runCatching {
+            coil.ImageLoader.Builder(this)
+                .okHttpClient {
+                    if (::container.isInitialized) container.okHttpClient else OkHttpClient()
+                }
+                .memoryCache {
+                    coil.memory.MemoryCache.Builder(this)
+                        .maxSizePercent(0.25)
+                        .build()
+                }
+                .diskCache {
+                    coil.disk.DiskCache.Builder()
+                        .directory(cacheDir.resolve("disney_plus_media_cache"))
+                        .maxSizeBytes(250L * 1024L * 1024L) // 250 MB persistent offline photo LRU cache
+                        .build()
+                }
+                .respectCacheHeaders(false)
+                .crossfade(220)
+                .build()
+        }.getOrElse {
+            coil.ImageLoader(this)
+        }
     }
 }
