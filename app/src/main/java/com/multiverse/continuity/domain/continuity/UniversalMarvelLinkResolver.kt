@@ -140,9 +140,9 @@ object UniversalMarvelLinkResolver {
     )
 
     private val TMDB_MOVIE_REGEX = Regex("""(?:themoviedb\.org|tmdb\.org)/movie/(\d+)""", RegexOption.IGNORE_CASE)
-    private val TMDB_TV_REGEX = Regex("""(?:themoviedb\.org|tmdb\.org)/tv/(\d+)(?:/season/(\d+))?""", RegexOption.IGNORE_CASE)
+    private val TMDB_TV_REGEX = Regex("""(?:themoviedb\.org|tmdb\.org)/tv/(\d+)(?:-[^/\s?#]+)?(?:/season/(\d+))?""", RegexOption.IGNORE_CASE)
     private val IMDB_TT_REGEX = Regex("""\b(tt\d{7,9})\b""", RegexOption.IGNORE_CASE)
-    private val SEASON_NUM_REGEX = Regex("""\b(?:season|s)\s*(\d{1,2})\b""", RegexOption.IGNORE_CASE)
+    private val SEASON_NUM_REGEX = Regex("""(?:\b|/)(?:season|s)[\s/_-]*(\d{1,2})\b""", RegexOption.IGNORE_CASE)
 
     private val URL_SLUG_REGEX = Regex(
         """(?:disneyplus\.com/(?:[\w-]+/)?(?:movies|series|browse)/|marvel\.com/(?:movies|tv-shows)/|letterboxd\.com/film/|themoviedb\.org/(?:movie|tv)/\d+-)([a-z0-9-]+)""",

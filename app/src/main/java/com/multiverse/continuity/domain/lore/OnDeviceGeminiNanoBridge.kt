@@ -57,9 +57,12 @@ object OnDeviceGeminiNanoBridge {
     private val fallbackHeuristicResolver = HeuristicTimelinePlacementResolver()
 
     fun probeCapability(context: Context?): GeminiNanoCapabilityReport {
-        val modelName = runCatching { "${Build.MANUFACTURER} ${Build.MODEL}".trim() }
-            .getOrDefault("Android Device")
-            .ifBlank { "Android Device" }
+        val modelName = runCatching {
+            listOfNotNull(Build.MANUFACTURER, Build.MODEL)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+                .joinToString(" ")
+        }.getOrDefault("Android Device").ifBlank { "Android Device" }
         val sdkInt = runCatching { Build.VERSION.SDK_INT }.getOrDefault(34)
 
         var aicoreInstalled = false

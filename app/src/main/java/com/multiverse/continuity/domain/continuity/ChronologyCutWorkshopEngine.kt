@@ -336,9 +336,10 @@ object ChronologyCutWorkshopEngine {
         // 2. Check MCTPACK1: token or multiverse://mctpack?code=MCTPACK1:... deep-link
         val b64Token = when {
             trimmed.startsWith(SHARE_PREFIX, ignoreCase = true) ->
-                trimmed.substring(SHARE_PREFIX.length).trim()
+                trimmed.substring(SHARE_PREFIX.length).trim().substringBefore(" ").substringBefore("\n")
             trimmed.contains("MCTPACK1:", ignoreCase = true) ->
-                trimmed.substringAfter("MCTPACK1:").substringBefore("&").trim()
+                Regex("""MCTPACK1:([A-Za-z0-9_-]+)""", RegexOption.IGNORE_CASE)
+                    .find(trimmed)?.groupValues?.getOrNull(1).orEmpty()
             else -> return null
         }
 
