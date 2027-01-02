@@ -3034,8 +3034,8 @@ class LoreAndPosterTest {
             )
         }
         val f4Candidate = com.multiverse.continuity.domain.placement.DiscoveredTmdbCandidate(
-            canonicalTmdbKey = "movie:999828",
-            rawTmdbId = 999828,
+            tmdbId = "movie:999828",
+            rawTmdbNumericId = 999828,
             mediaType = MediaType.MOVIE,
             title = "Fantastic Four: First Steps Epilogue",
             posterUrl = null,
