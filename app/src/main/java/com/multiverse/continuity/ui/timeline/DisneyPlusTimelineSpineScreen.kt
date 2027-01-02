@@ -160,7 +160,7 @@ fun DisneyPlusTimelineSpineScreen(
     val spineSubLabel = remember(
         state.viewMode,
         state.watchedCount,
-        state.totalCount,
+        state.totalCatalogCount,
         state.activeChronologyCutPack,
         state.selectedOrganization
     ) {
@@ -177,7 +177,7 @@ fun DisneyPlusTimelineSpineScreen(
                     TimelineViewMode.BY_EARTH -> "Grouped by Reality  •  "
                 }
             )
-            append("${state.watchedCount} of ${state.totalCount} Watched")
+            append("${state.watchedCount} of ${state.totalCatalogCount} Watched")
         }
     }
 

@@ -117,8 +117,8 @@ fun DisneyPlusProfileScreen(
         val totalMin = state.activeEntries.sumOf { it.watchedRuntimeMinutes }
         (totalMin / 60.0).roundToInt()
     }
-    val pct = remember(state.watchedCount, state.totalCount) {
-        if (state.totalCount <= 0) 0 else ((state.watchedCount * 100f) / state.totalCount).roundToInt()
+    val pct = remember(state.watchedCount, state.totalCatalogCount) {
+        if (state.totalCatalogCount <= 0) 0 else ((state.watchedCount * 100f) / state.totalCatalogCount).roundToInt()
     }
     val updateReady = latestRelease?.isNewer == true && latestRelease.apkDownloadUrl.isNotBlank()
 
@@ -268,7 +268,7 @@ fun DisneyPlusProfileScreen(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ProfileMetricColumn(value = "${state.watchedCount}/${state.totalCount}", label = "Chapters")
+            ProfileMetricColumn(value = "${state.watchedCount}/${state.totalCatalogCount}", label = "Chapters")
             Box(
                 modifier = Modifier
                     .width(1.dp)

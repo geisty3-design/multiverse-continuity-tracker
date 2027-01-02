@@ -171,8 +171,8 @@ fun DisneyPlusHomeHubScreen(
             .mapValues { (_, list) -> list.count { it.isWatched } to list.size }
     }
 
-    val overallFraction = remember(state.watchedCount, state.totalCount) {
-        if (state.totalCount <= 0) 0f else (state.watchedCount.toFloat() / state.totalCount.toFloat()).coerceIn(0f, 1f)
+    val overallFraction = remember(state.watchedCount, state.totalCatalogCount) {
+        if (state.totalCatalogCount <= 0) 0f else (state.watchedCount.toFloat() / state.totalCatalogCount.toFloat()).coerceIn(0f, 1f)
     }
 
     Box(
